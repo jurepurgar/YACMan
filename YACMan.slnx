@@ -2,7 +2,9 @@
   <Folder Name="/tests/">
     <Project Path="src/tests/YACMan.Core.Tests/YACMan.Core.Tests.csproj" />
   </Folder>
+  <Project Path="src/YACMan.Abstractions/YACMan.Abstractions.csproj" />
   <Project Path="src/YACMan.App/YACMan.App.csproj" />
   <Project Path="src/YACMan.Core/YACMan.Core.csproj" />
   <Project Path="src/YACMan.Rdp/YACMan.Rdp.csproj" />
+  <Project Path="src/YACMan.Secrets.Dpapi/YACMan.Secrets.Dpapi.csproj" />
 </Solution>

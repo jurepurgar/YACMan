@@ -1,0 +1,197 @@
+using YACMan.Core.ConnectionTree;
+using Xunit;
+
+namespace YACMan.Core.Tests;
+
+public class ConnectionWorkspaceTests
+{
+    private sealed record DisplaySettings(string Value, bool Enabled = true) : SettingsSection;
+    private sealed record TerminalSettings(string Value) : SettingsSection;
+    private sealed record UnsetSettings : SettingsSection;
+    private sealed record ProfileSection(ProfileReference Reference) : SettingsSection
+    {
+        public override IEnumerable<ProfileReference> ProfileReferences => [Reference];
+    }
+
+    private static SettingsOverrides Section(string value) => new([new DisplaySettings(value)]);
+
+    private static SettingsOverrides Profile(ProfileReference? reference) => new(credentials: new(reference));
+
+    [Fact]
+    public void SectionsResolveNearestWholeOverrideAndReportItsSource()
+    {
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host", overrides: Section("connection"));
+        ConnectionEntry sibling = new(Guid.NewGuid(), "Sibling", ConnectionType.Ssh, "host");
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry, sibling], Section("group"));
+        ConnectionDocument file = new(Guid.NewGuid(), "File", [group], Section("file"));
+        ConnectionWorkspace workspace = new([file], Section("global"));
+
+        Assert.Equal("connection", workspace.ResolveSection<DisplaySettings>(file.Id, entry.Id)!.Value.Value);
+        Assert.Equal(new SettingsSource(SettingsSourceKind.Node, file.Id, entry.Id), workspace.ResolveSection<DisplaySettings>(file.Id, entry.Id)!.Source);
+        Assert.Equal("group", workspace.ResolveSection<DisplaySettings>(file.Id, sibling.Id)!.Value.Value);
+        Assert.Equal(group.Id, workspace.ResolveSection<DisplaySettings>(file.Id, sibling.Id)!.Source.NodeId);
+        Assert.Equal(SettingsSourceKind.File, workspace.ResolveSection<DisplaySettings>(file.Id, null)!.Source.Kind);
+        Assert.Null(workspace.ResolveSection<UnsetSettings>(file.Id, entry.Id));
+    }
+
+    [Fact]
+    public void FilesInheritIndependentTypedSections()
+    {
+        ConnectionGroup firstGroup = new(Guid.NewGuid(), "Group", []);
+        ConnectionGroup secondGroup = new(Guid.NewGuid(), "Group", []);
+        ConnectionDocument first = new(Guid.NewGuid(), "First", [firstGroup], Section("one"));
+        ConnectionDocument second = new(Guid.NewGuid(), "Second", [secondGroup]);
+        ConnectionWorkspace workspace = new([first, second], new([new DisplaySettings("global"), new TerminalSettings("terminal")]));
+
+        Assert.Equal("one", workspace.ResolveSection<DisplaySettings>(first.Id, firstGroup.Id)!.Value.Value);
+        Assert.Equal("global", workspace.ResolveSection<DisplaySettings>(second.Id, secondGroup.Id)!.Value.Value);
+        Assert.Equal("terminal", workspace.ResolveSection<TerminalSettings>(first.Id, firstGroup.Id)!.Value.Value);
+        Assert.Equal(SettingsSourceKind.Global, workspace.ResolveSection<DisplaySettings>(second.Id, secondGroup.Id)!.Source.Kind);
+        Assert.Throws<KeyNotFoundException>(() => workspace.ResolveSection<DisplaySettings>(first.Id, secondGroup.Id));
+        Assert.Throws<KeyNotFoundException>(() => workspace.ResolveSection<DisplaySettings>(Guid.NewGuid(), null));
+    }
+
+    [Fact]
+    public void ExplicitSectionReplacesAllValuesAndDefaultHasItsOwnSource()
+    {
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host", overrides: new([new DisplaySettings("", false)]));
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry]);
+        ConnectionDocument file = new(Guid.NewGuid(), "File", [group]);
+        ConnectionWorkspace workspace = new([file], Section("global"));
+
+        Assert.Equal(new DisplaySettings("", false), workspace.ResolveSection<DisplaySettings>(file.Id, entry.Id)!.Value);
+        TerminalSettings defaults = new("default");
+        var result = workspace.ResolveSection(file.Id, entry.Id, defaults);
+        Assert.Same(defaults, result.Value);
+        Assert.Equal(SettingsSourceKind.ProtocolDefault, result.Source.Kind);
+        Assert.Throws<KeyNotFoundException>(() => workspace.ResolveSection(Guid.NewGuid(), null, defaults));
+    }
+
+    [Fact]
+    public void CredentialsInheritOverrideAndExplicitDisableSeparately()
+    {
+        ProfileReference global = new(Guid.NewGuid());
+        ProfileReference local = new(Guid.NewGuid(), Guid.NewGuid());
+        ConnectionEntry disabled = new(Guid.NewGuid(), "Disabled", ConnectionType.Rdp, "host", overrides: Profile(null));
+        ConnectionEntry inherited = new(Guid.NewGuid(), "Inherited", ConnectionType.Ssh, "host");
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [disabled, inherited], Profile(local));
+        ConnectionDocument file = new(local.FileId!.Value, "File", [group]);
+        ConnectionWorkspace workspace = new([file], Profile(global));
+
+        Assert.Equal(global, workspace.ResolveCredentials(file.Id, null)!.Value.Reference);
+        Assert.Equal(local, workspace.ResolveCredentials(file.Id, inherited.Id)!.Value.Reference);
+        Assert.Equal(group.Id, workspace.ResolveCredentials(file.Id, inherited.Id)!.Source.NodeId);
+        Assert.Null(workspace.ResolveCredentials(file.Id, disabled.Id)!.Value.Reference);
+        Assert.Equal(disabled.Id, workspace.ResolveCredentials(file.Id, disabled.Id)!.Source.NodeId);
+    }
+
+    [Fact]
+    public void MissingAndForeignProfileReferencesAreReportedWithoutBlockingOpening()
+    {
+        Guid fileId = Guid.NewGuid();
+        ProfileReference missing = new(Guid.NewGuid());
+        ProfileReference foreign = new(Guid.NewGuid(), Guid.NewGuid());
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host", overrides: Profile(missing));
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], Profile(foreign));
+        ConnectionDocument file = new(fileId, "File", [group]);
+        ConnectionWorkspace workspace = new([file]);
+
+        Assert.Equal(missing, workspace.ResolveCredentials(fileId, entry.Id)!.Value.Reference);
+        Assert.Contains(workspace.FindMissingProfiles(), issue => issue.Reference == missing && issue.Source.NodeId == entry.Id);
+        Assert.Contains(workspace.FindMissingProfiles(), issue => issue.Reference == foreign && issue.Source.NodeId == group.Id);
+        Assert.Equal(2, workspace.FindMissingProfiles().Count);
+        Assert.Throws<InvalidOperationException>(() => workspace.ResolveProfile(fileId, entry.Id));
+        Assert.Throws<InvalidOperationException>(() => workspace.ResolveProfile(fileId, group.Id));
+    }
+
+    [Fact]
+    public void ProfileResolutionUsesScopeEvenWhenIdsMatch()
+    {
+        Guid fileId = Guid.NewGuid();
+        Guid profileId = Guid.NewGuid();
+        CredentialProfile global = new(profileId, "Global");
+        CredentialProfile local = new(profileId, "Local");
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host", overrides: Profile(new(profileId, fileId)));
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry]);
+        ConnectionDocument file = new(fileId, "File", [group], profiles: [local]);
+        ConnectionWorkspace workspace = new([file], Profile(new(profileId)), [global]);
+        Assert.Same(global, workspace.ResolveProfile(fileId, group.Id));
+        Assert.Same(local, workspace.ResolveProfile(fileId, entry.Id));
+        Assert.Empty(workspace.FindMissingProfiles());
+        Assert.Throws<InvalidOperationException>(() => workspace.DeleteProfile(new(profileId)));
+        Assert.Throws<InvalidOperationException>(() => workspace.DeleteProfile(new(profileId, fileId)));
+    }
+
+    [Fact]
+    public void DeletionChecksDirectOverridesEvenWhenTheyAreShadowed()
+    {
+        CredentialProfile profile = new(Guid.NewGuid(), "Shared");
+        ProfileReference reference = new(profile.Id);
+        ConnectionEntry child = new(Guid.NewGuid(), "Child", ConnectionType.Rdp, "host", overrides: Profile(null));
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [child], Profile(reference));
+        ConnectionDocument file = new(Guid.NewGuid(), "File", [group]);
+        ConnectionWorkspace workspace = new([file], globalProfiles: [profile]);
+
+        Assert.Empty(workspace.FindMissingProfiles());
+        Assert.Throws<InvalidOperationException>(() => workspace.DeleteProfile(reference));
+        ConnectionWorkspace closed = new([], globalProfiles: [profile]);
+        ConnectionWorkspace deleted = closed.DeleteProfile(reference);
+        Assert.Empty(deleted.GlobalProfiles);
+        ConnectionWorkspace reopened = new([file], globalProfiles: deleted.GlobalProfiles);
+        Assert.Single(reopened.FindMissingProfiles());
+    }
+
+    [Fact]
+    public void FileProfilesAreScopedAndUnusedProfilesCanBeDeleted()
+    {
+        Guid firstId = Guid.NewGuid();
+        CredentialProfile profile = new(Guid.NewGuid(), "Profile");
+        ProfileReference local = new(profile.Id, firstId);
+        ConnectionDocument first = new(firstId, "First", [], profiles: [profile]);
+        ConnectionDocument second = new(Guid.NewGuid(), "Second", [], Profile(local));
+        ConnectionWorkspace workspace = new([first, second], globalProfiles: [new CredentialProfile(profile.Id, "Global")]);
+        Assert.Single(workspace.FindMissingProfiles());
+        Assert.Throws<InvalidOperationException>(() => workspace.DeleteProfile(local));
+
+        ConnectionWorkspace withoutReference = new([first], globalProfiles: workspace.GlobalProfiles);
+        ConnectionWorkspace deleted = withoutReference.DeleteProfile(local);
+        Assert.Empty(deleted.Files[0].Profiles);
+        Assert.Single(deleted.GlobalProfiles);
+        Assert.Single(withoutReference.Files[0].Profiles);
+    }
+
+    [Fact]
+    public void SectionProfileReferencesAreCheckedForScopeAndDeletion()
+    {
+        Guid fileId = Guid.NewGuid();
+        CredentialProfile profile = new(Guid.NewGuid(), "Gateway");
+        ProfileReference reference = new(profile.Id, fileId);
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host",
+            new([new ProfileSection(reference)]));
+        ConnectionDocument file = new(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [entry])], profiles: [profile]);
+        ConnectionWorkspace workspace = new([file]);
+        Assert.Empty(workspace.FindMissingProfiles());
+        Assert.Throws<InvalidOperationException>(() => workspace.DeleteProfile(reference));
+        ConnectionWorkspace missing = new([new ConnectionDocument(fileId, "File", file.Groups)]);
+        Assert.Equal(reference, Assert.Single(missing.FindMissingProfiles()).Reference);
+        Assert.Throws<ArgumentException>(() => new ConnectionWorkspace([], new([new ProfileSection(reference)])));
+    }
+
+    [Fact]
+    public void SnapshotsCopyCollectionsAndRejectDuplicates()
+    {
+        DisplaySettings original = new("original");
+        SettingsSection[] sections = [original];
+        SettingsOverrides settings = new(sections);
+        sections[0] = new DisplaySettings("changed");
+        Assert.Same(original, settings.GetSection<DisplaySettings>());
+        Assert.Throws<NotSupportedException>(() => ((IList<SettingsSection>)settings.Sections).Add(new UnsetSettings()));
+        Assert.Throws<ArgumentException>(() => new SettingsOverrides([original, new DisplaySettings("duplicate")]));
+        Assert.Throws<ArgumentNullException>(() => new SettingsOverrides([null!]));
+        ConnectionDocument file = new(Guid.NewGuid(), "File", []);
+        Assert.Throws<ArgumentException>(() => new ConnectionWorkspace([file, file]));
+        CredentialProfile profile = new(Guid.NewGuid(), "Profile");
+        Assert.Throws<ArgumentException>(() => new ConnectionDocument(Guid.NewGuid(), "File", [], profiles: [profile, profile]));
+        Assert.Throws<ArgumentException>(() => new ConnectionWorkspace([], Profile(new ProfileReference(Guid.NewGuid(), Guid.NewGuid()))));
+    }
+}

@@ -1,13 +1,13 @@
 # YACMan Design Document
 
-YACMan ("Yet Another Connection Manager") is an open-source, lightweight connection manager for Windows administrators. It is inspired by the workflow of Microsoft's RDCMan: a tree of servers on the left, sessions in tabs or tiles on the right. It deliberately stays small.
+YACMan ("Yet Another Connection Manager") is an open-source, lightweight connection manager for Windows administrators. It is inspired by the workflow of Microsoft's RDCMan: a tree of servers on the left and the selected session on the right. It deliberately stays small.
 
 This document records decisions and open questions. Each decision states its reason so it can be revisited.
 
 ## 1. Goals
 
-- A focused, RDCMan-like experience: group servers in a tree, connect, switch between sessions quickly.
-- Support several connection types behind one model: RDP and SSH now, other types later.
+- A focused, RDCMan-like experience: open multiple connection files, group servers in a tree, connect, and switch between sessions quickly.
+- Support several connection types behind one model: RDP first, SSH and other types later.
 - LAPS support (Windows LAPS and legacy LAPS) for retrieving local administrator passwords.
 - Import existing RDCMan `.rdg` files.
 - Provide server operations such as listing and logging off sessions through PowerShell remoting, with custom scripts planned later.
@@ -28,10 +28,10 @@ This document records decisions and open questions. Each decision states its rea
 | D3 | Language and runtime are **C# on .NET 10**. | Current runtime, good Windows and COM support. |
 | D4 | UI toolkit is **WinForms**. | The RDP ActiveX control is hosted natively by `AxHost`, so there is no airspace, key-routing or DPI mismatch. It also matches the RDCMan look. |
 | D5 | RDP uses the **Microsoft RDP ActiveX client (`mstscax.dll`, `MsRdpClient`)**. | It is the supported client with full feature coverage (clipboard, drive redirection, smart sizing, multi-monitor). It is a system component, so it is called, not redistributed. |
-| D6 | Minimum supported OS is **Windows Server 2019 / Windows 10 1809**. Only the RDP client interfaces available there are used. | Gives a single code path with no fallbacks for older clients. The exact interface versions are to be verified on a WS2019 machine. |
+| D6 | Minimum supported OS is **Windows Server 2019 / Windows 10 1809**. The minimum RDP ActiveX class is **9**; support classes 9, 10 and 11, preferring the highest available. | Preserve compatibility while allowing newer client capabilities where available. |
 | D7 | Target `net10.0-windows`, `win-x64` only. | Windows only, one architecture to test. |
 | D8 | The connection model is **protocol-agnostic**. RDP and SSH are two connection types behind one abstraction. | New types must be addable without changing the tree, storage or UI shell. See section 5. |
-| D9 | SSH implementation is **deferred**. | The terminal control is the hardest part of SSH and is not needed to settle the model. Candidates: SSH.NET with WebView2 + xterm.js, or a native-drawn terminal. |
+| D9 | SSH implementation is **deferred**. Plan to use SSH.NET for the SSH connection, a custom SkiaSharp-based renderer, and either [libghostty-vt-dotnet](https://github.com/deblasis/libghostty-vt-dotnet) or [XTerm.NET](https://github.com/tomlm/XTerm.NET) as the terminal engine. | The terminal control is the hardest part of SSH and is not needed to settle the model. Both candidates separate terminal emulation from rendering; the choice remains open. |
 | D10 | No code is copied from RDCMan, mRemoteNG or other managers. Behaviour is implemented from public documentation and observation. | Avoids licence and copyright issues. |
 | D11 | The `.rdg` format is read and written for interoperability only, from observed files and public docs. | Interoperability is allowed. The README may say "imports RDCMan `.rdg` files" as a factual reference. |
 | D12 | The README carries the disclaimer "Not affiliated with or endorsed by Microsoft". | Avoids implying an affiliation. |
@@ -41,54 +41,67 @@ This document records decisions and open questions. Each decision states its rea
 
 ## 4. Architecture
 
-The solution is split so that everything except the shell is free of UI types.
+The solution keeps the core free of UI types; the shell and RDP connection type use WinForms.
 
 ```
-YACMan.sln
+YACMan.slnx
   src/
-    YACMan.Core     Connection model, tree, storage, .rdg import, credential
-                    and LAPS abstractions. No UI references.
-    YACMan.Rdp      RDP connection type: AxHost wrapper over MsRdpClient and
-                    the RDP-specific settings.
-    YACMan.Ssh      SSH connection type (later).
-    YACMan.App      WinForms shell: tree, tabs/tiles, dialogs.
-  tests/
-    YACMan.Core.Tests
+    YACMan.Abstractions  Shared contracts for secret protection.
+    YACMan.Core          Connection models, JSON storage, tree and secret store. No UI references.
+    YACMan.Secrets.Dpapi Windows DPAPI secret protection provider.
+    YACMan.Rdp           RDP connection type: AxHost wrapper over MsRdpClient.
+    YACMan.Ssh           SSH connection type (later).
+    YACMan.App           WinForms shell: tree, session view, dialogs.
+    tests/
+      YACMan.Core.Tests
 ```
 
 Rules:
 
-- `Core` does not reference WinForms or any connection-type project.
-- Each connection type is its own project and plugs in through the interfaces in `Core`.
-- `App` is the only place that knows about all of them.
+- `Core` depends on shared abstractions, not concrete protectors, WinForms or connection-type projects.
+- Protector implementations depend on abstractions; the app references the implementations it will compose.
+- Protocol settings models and JSON storage live in Core, without a COM dependency.
+- Each connection type has its own client project. The app composes the applicable types and providers.
 
 ## 5. Connection model
 
 The central design requirement is that saving and handling connections works for any type.
 
-### 5.1 Tree
+### 5.1 Tree and inheritance
 
-A document holds a tree of nodes:
+The app can open multiple independent connection files at once. Each file is a top-level tree node and contains groups. Each group contains connections only, not other groups; connections cannot be directly under a file. A group can contain connections of different types, such as RDP and, later, SSH. Each connection is a leaf with a name, type, host and applicable settings.
 
-- **Group**: has a name, child nodes and *inheritable settings*.
-- **Connection**: a leaf with a name, a connection type, type-specific settings and optional overrides of inheritable settings.
+Inheritable settings have four levels: **global defaults -> file -> group -> connection**. Global defaults apply across files but are not themselves a file node. Each inheritable settings section is inherited or overridden as a whole; individual values within a section are not independently inherited. The nearest applicable section override determines its effective values. Inheritance must distinguish an absent override from an explicit value such as `false`, an empty value, or a request to disable an inherited feature. The UI must be able to show both the effective values and their source without copying inherited values into every child.
 
-As in RDCMan, settings are inherited from the parent group unless the node overrides them.
+Credentials and protocol-specific settings participate in this hierarchy. For example, a group can provide RDP defaults and future SSH defaults at the same time; a connection uses the settings for its own type. Settings for one protocol must not be discarded merely because a different connection type is selected.
+
+Implementation status: Core provides typed connection models, settings and a shared in-memory secret store. The app restores connection files and their encrypted secret records, shows the file/group/connection tree and provides file menu operations. Tree context menus support editing file credentials and adding, editing and deleting groups and servers. Group and server dialogs edit RDP sections independently, show inherited values and source, and preserve unrelated protocol settings. The shared credential editor supports global defaults and file, group and server inheritance, profiles, direct credentials and LAPS configuration. LAPS retrieval and first-use password prompts are not implemented. Changes are tracked per file and require a save or discard decision on close or exit; global credential edits are saved when accepted. The existing RDP spike remains independent of selected connections and their settings or credentials. Other global and file settings editors, profile management, credential prompts, source navigation, and end-to-end RDP integration remain to be implemented. The DPAPI provider and its contract are in separate projects. Connection types are an enum; SSH is a model value only and is not implemented. Section implementations must be immutable and must not contain plaintext secrets; callers must retain and use the latest workspace snapshot.
 
 ### 5.2 Common and type-specific settings
 
-Settings fall into two sets:
+- **Common connection identity** is strongly typed and shared by RDP, SSH and future types. Each connection has its own display name and server name or IP address; these are not group properties.
+- **Inheritable settings** use strongly typed models for known settings sections, organized to support reuse by the corresponding properties-dialog tabs. Shared sections, such as credentials, apply across protocols where appropriate. Sections are inherited or overridden as a whole at global, file, group and connection levels.
+- **Protocol-specific sections** live in Core, grouped by protocol, for example RDP connection, display and redirection settings, or future SSH connection and terminal settings. Each protocol defines its defaults. The port belongs to the protocol's connection-settings section, not as a separate per-entry property. It inherits through the same hierarchy; a connection can override the section when a non-default port is needed.
+- The separate file, group and connection dialogs reuse settings controls with an explicit editing context. The file dialog currently edits credentials only; the group dialog also edits RDP sections, and the connection dialog shows its applicable protocol settings. Connection-only identity fields are not shown as group settings. File-level RDP/SSH settings editors remain to be implemented.
 
-- **Common settings** apply to every type: display name, host, port, profile reference, gateway or jump host reference, tags and notes.
-- **Type-specific settings** belong to one connection type, for example RDP display and redirection options, or SSH key and terminal options.
+Core preserves protocol identity and per-level override state. Settings are strongly typed in application code; the owning connection type interprets and validates its settings. JSON uses stable section identifiers rather than .NET assembly or class names and rejects unsupported sections rather than silently discarding them. File-version checks protect newer files; behavior when a known protocol is unavailable at runtime remains to be designed. Unprotected settings must not contain passwords.
 
-Type-specific settings are stored as an opaque, typed block. `Core` stores and round-trips it. Only the owning type interprets it.
+### 5.3 RDP settings sections
 
-### 5.3 Connection type abstraction
+The following typed sections are inherited independently as whole sections:
+
+- **Connection:** start program, working directory, port (default 3389), and load-balancing configuration.
+- **Gateway:** never use, always use, or detect; hostname; and use the connection credentials, a smart card, or a separately selected credential profile. Gateway profiles use the same global/file scope, reference validation and deletion rules as server profiles. No plaintext gateway password is stored in this section; app integration of persisted secrets remains to be implemented.
+- **Local resources:** sound playback, audio recording, Windows key combinations, clipboard, smart cards, WebAuthn, ports, location, printers, and no/all/selected drive redirection.
+- **Security:** server authentication failure behavior, CredSSP, web account and credential protection mode (none, Restricted Admin or Remote Credential Guard). Certificate approvals shown by RDCMan are operating-system state, not inherited settings; their management remains to be designed.
+
+The gateway choices are informed by [mRemoteNG's RDP documentation](https://github.com/mRemoteNG/mRemoteNG/blob/ccc9e64fa85c9752cc596cfe909e0a0ab62eed22/mRemoteNGDocumentation/protocols/rdp.rst) and its gateway implementation. External secret providers and access tokens are not yet designed. The models do not establish that each feature is available on every supported Windows/RDP client version: capability checks, incompatible option handling, client integration and runtime verification remain necessary. Do not silently downgrade security or redirection settings when unavailable.
+
+### 5.4 Connection type abstraction
 
 Each connection type is described to the shell through a small set of interfaces. These are illustrative, and the exact shapes will be settled in code:
 
-- `IConnectionType`: a stable string id (`"rdp"`, `"ssh"`), a display name, default settings, and a factory that creates a session for a connection.
+- `IConnectionType`: an enum identity, a display name, default settings, and a factory that creates a session for a connection. Add a new enum value and update file-version handling when introducing a protocol.
 - `IConnectionSettings`: the typed settings block, with serialization.
 - `IConnectionSession`: the live session. It has connect and disconnect, a state with change events, and a handle to the view it shows (a WinForms `Control` supplied by the type's project).
 
@@ -96,34 +109,41 @@ The shell:
 
 - lists registered types when creating a connection,
 - asks the type for a settings editor,
-- hosts the session's view in a tab or tile.
+- hosts the selected session's view, and potentially tiles in a later version, without tabs.
 
-### 5.4 Storage
+### 5.5 Storage
 
-- The document is stored as a single file. JSON is the leading candidate; Protocol Buffers is an alternative to evaluate if measurements show a need. The format is not yet decided.
-- Each connection stores its type id, so unknown types survive a load and save intact. An unknown type shows as unavailable and its settings are preserved.
-- The file carries a format version number to support migrations.
-- Passwords are never stored in plaintext. Whether DPAPI-protected values live in the document or a separate store remains to be decided (see D13).
+- Each connection document is stored as its own file; the app can have multiple documents open concurrently. Global defaults, global profiles and the open-file list are stored per user in `%APPDATA%\YACMan\global.json` (roaming application data).
+- The app automatically reopens the connection files that were open in the previous session. Files that cannot be reopened are reported and retained in the remembered list unless explicitly removed.
+- Connection files and global data use JSON, including explicit override state, profiles, protected secret records and absolute paths of open files.
+- Storage serializes connection groups, entries, profiles and settings models directly. File envelopes and protected secret records have separate representations; a settings-section converter preserves stable section identifiers. Model changes must not inadvertently alter the JSON contract.
+- Both file kinds carry numeric versions. The initial schema is version 1. Future schema changes require a version increase and explicit migration steps so newer application versions can load older files and save them in the current format.
+- Newer unsupported files are refused for both load and overwrite. Unknown sections, fields, duplicate properties, malformed data and files of the wrong kind are rejected rather than overwritten or silently discarded. Writes use a temporary file in the same directory and then replace the destination.
+- Secrets are never stored in plaintext. File-scoped secrets are stored as protected records in their connection file; global secret records are stored with global data. Memory-only records contain no persisted ciphertext. Loaded records are registered with the common secret store without decrypting them.
+- Workspace restoration reports per-file failures without preventing other files from opening. The application reports missing profile references, preserves unavailable file paths, and saves the open-file list on shutdown. Profile repair and credential prompting are not yet implemented.
 
-### 5.5 Profiles, credentials and LAPS
+### 5.6 Profiles, credentials and LAPS
 
-- Support multiple named, shared **global profiles**, each assignable to individual servers or groups. A server inherits its group's assigned profile unless it overrides it; nested groups follow the same inheritance rules. Profiles are referenced rather than copied. The storage scope of global profiles is to be decided.
+- Support named, shared credential profiles defined either **globally** or within a **connection file**. Global profiles are shared across files; file-scoped profiles belong to their file. A file, group or connection can select global profiles and profiles in its own file, but not profiles from another file. Global defaults can select only global profiles. Profile selection is inheritable and overridable at the global, file, group and connection levels. Profiles are referenced rather than copied; references must identify their scope so profiles with identical names are not confused.
+- Provide profile management for global profiles and for each file's profiles, including add, edit and delete. Before deletion, check references in global defaults and all open files; block deletion and explain why when the profile is in use. Closed or unavailable files are not checked, so deleting a global profile can leave references in those files broken. How edits to an in-use profile affect consumers remains an open question.
+- When a file has a missing profile reference, open the file without crashing or blocking it, notify the user and offer a way to fix the reference. Preserve the unresolved reference until it is explicitly fixed; do not silently substitute another profile. Operations requiring the missing credentials must report the problem rather than proceeding with substituted credentials.
 - A profile specifies how to obtain the server credential:
-  - **Credentials:** use the username and password configured for the profile. The password may be saved with protection or kept only in memory.
-  - **LAPS:** retrieve the local administrator password for the particular target server using Windows or legacy LAPS. The profile includes credentials for accessing LAPS; these lookup credentials are distinct from the retrieved server credential and may use either saved or memory-only passwords. Details of the lookup configuration are to be designed.
-- Resolve the selected or inherited profile for the target server whenever a connection or server operation needs credentials. A shared LAPS profile performs a lookup for each target server; it does not reuse one server's retrieved password for another. Report lookup and authentication failures; do not silently substitute credentials.
+  - **Credentials:** use the configured username and password. The password may be saved with protection or kept only in memory.
+  - **LAPS:** retrieve the local administrator password for the particular target server using Windows or legacy LAPS. The configuration must support the relevant domain and credentials for accessing LAPS data and decrypting encrypted passwords. The same identity is used for lookup and decryption; it is distinct from the retrieved server credential and may use a saved or memory-only password. The precise directory and authentication configuration remains to be designed.
+- Resolve the selected or inherited profile for the target server whenever a connection or server operation needs credentials. A shared LAPS profile performs a lookup for each target server; it does not reuse one server's retrieved password for another. Report missing profile, lookup, decryption and authentication failures; do not silently substitute credentials.
 - **DPAPI** is the default for saved passwords and the first persistent protection implementation, including saved LAPS lookup credentials. Use the Windows-only .NET [`ProtectedData`](https://learn.microsoft.com/en-us/dotnet/standard/security/how-to-use-data-protection) API from the `System.Security.Cryptography.ProtectedData` package: protect the password before saving, retain the encrypted bytes, and unprotect them only when needed. DPAPI manages the encryption keys.
-- **DPAPI scope and portability:** `CurrentUser` is the recommended default, normally restricting decryption to the same Windows account, usually on the same machine. `LocalMachine` can allow other users on the same machine to decrypt the data and does not provide per-user isolation. The scope and storage location remain to be decided. Moving a configuration to another account or machine may require passwords to be re-entered; roaming profiles and backup arrangements can affect portability. Report decryption failures explicitly.
+- **Secret references and providers:** profiles and other consumers reference separately registered, typed secrets by ID and optional file scope. Direct credentials at global, file, group or connection level reference a secret in the corresponding global or file scope; descendants may inherit them. The editor registers a new record only after confirmation; replaced or deleted file-scoped direct records are removed after a successful file save, while a failed save or discard leaves the saved file unchanged. Global credential updates are persisted on confirmation. Each protected record retains its provider ID and ciphertext; memory-only records retain neither. Types identify the prompt (username/password, gateway token or gateway cookie); optional username and domain are metadata, not encrypted by the store. A provider interface encrypts and decrypts; a future vault that retrieves rather than decrypts secrets may need a separate abstraction. Unknown providers and decryption failures trigger distinct prompt reasons in the store; prompting UI is not yet implemented. A prompted replacement is protected for the session only and never silently overwrites saved ciphertext.
+- **DPAPI scope and portability:** the implemented provider uses `CurrentUser`, normally restricting decryption to the same Windows account, usually on the same machine. Moving a configuration to another account or machine may require passwords to be re-entered; roaming profiles and backup arrangements can affect portability. The provider ID explicitly identifies this scheme.
 - **Memory-only mode:** profile metadata and assignments may be saved, but the password is never intentionally persisted, even in encrypted form. After each application start, prompt the first time the relevant direct credential or LAPS lookup credential is needed. Cache the entered password for that application session and reuse it for subsequent connections and operations using the same profile and credential, including servers that inherit or share the profile. Prompt separately for a different profile or credential. If the prompt is cancelled, cancel the pending operation without caching a password. Clear and dispose cached values when no longer needed or on application exit; prompt again after the next start. This cache policy does not apply to passwords retrieved from LAPS.
 - **In-memory protection:** any password YACMan retains in memory must be encrypted while not actively being used, regardless of whether it was entered, loaded from storage or retrieved from LAPS or a future provider. Retain saved DPAPI-protected passwords as encrypted bytes and decrypt only when needed; do not retain a plaintext copy after use. LAPS passwords are resolved when needed and are not persisted; if retained beyond an operation, they must also be protected in memory, without changing the LAPS cache policy. Do not use `SecureString` as the session-cache design.
-- Evaluate Windows [`CryptProtectMemory`](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectmemory) with same-process protection for in-memory secrets that are not already stored in an appropriate encrypted form. It protects memory during the running process and is separate from DPAPI protection for saved passwords. Finalize the mechanism after reviewing the input and RDP/PowerShell API boundaries; do not silently fall back to plaintext if protection fails.
+- Prompted values are currently cached only as DPAPI `CurrentUser` ciphertext, separate from persisted records; unlike same-process `CryptProtectMemory`, this protection is not process-bound. The store is disposed at the end of its lifetime and zeroes cached buffers. Callers must dispose returned plaintext leases promptly, and clear their own input buffers. The prompt callback may run off the UI thread and must marshal UI work. Evaluate a same-process mechanism when integrating UI and RDP/PowerShell APIs; do not silently fall back to plaintext if protection fails.
 - **Temporary plaintext:** passwords are exposed before protection and whenever decrypted for use. Minimize plaintext copies and their lifetime, avoid immutable strings where possible, clear owned mutable buffers promptly even on errors, and never log secrets. APIs or controls may create copies outside our control. Memory-only mode prevents intentional password persistence but does not protect against a compromised process, privileged attacker, or all operating-system and diagnostic copies; in-memory encryption is defense in depth, not a guarantee.
 - Use abstractions that allow future options such as certificate-based protection and key-vault storage without changing consumers. A vault may retrieve a secret rather than simply encrypt or decrypt a locally stored value.
 - LAPS support covers Windows LAPS (`msLAPS-Password`, `msLAPS-EncryptedPassword`) and legacy LAPS (`ms-Mcs-AdmPwd`), read via LDAP/AD.
 - Encrypted Windows LAPS passwords need to be decrypted with care. Details are to be designed.
 - LAPS is resolved when needed. The password is not persisted.
 
-### 5.6 Server operations
+### 5.7 Server operations
 
 - Provide operations such as listing sessions and logging off a session through PowerShell remoting to the selected server, using credentials resolved from that server's profile. These operations are independent of an interactive RDP session.
 - Remoting requires a reachable, appropriately configured endpoint and sufficient permissions; report connection, authentication and authorization failures to the user. Confirm destructive actions such as logging off a session.
@@ -132,36 +152,43 @@ The shell:
 ## 6. RDP
 
 - Hosted through the `AxMSTSCLib` wrapper generated at build time (D14), which is an `AxHost` subclass.
-- The interop is generated by a `COMReference` to the type library (`MSTSCLib`, GUID `8c11efa1-92c3-11d1-bc1e-00c04fa31489`) with `WrapperTool=aximp`. Whether this works with `dotnet build` on .NET 10 or needs full MSBuild is to be verified in the spike. The build machine needs `mstscax.dll`, so builds run on Windows.
-- The generated interop exposes the newest interface versions of the build machine's client. Code must only use members available on the WS2019 client (D6), so the build should be done on, or checked against, that baseline.
-- Minimum client is the one shipped with WS2019 / Windows 10 1809 (D6).
-- The first version covers connect and disconnect, credentials, resolution and smart sizing, resize on window or tab change, clipboard and drive redirection, and reporting the disconnect reason.
-- Handling of tab switching (keeping the control alive rather than recreating it), DPI and reconnect is to be proven early with a small spike.
+- The interop is generated by a `COMReference` to the type library (`MSTSCLib`, GUID `8c11efa1-92c3-11d1-bc1e-00c04fa31489`) with `WrapperTool=aximp`. The build machine needs `mstscax.dll` and its registered type library, so builds run on Windows. The spike found that `dotnet build` fails with MSB4803 because its MSBuild cannot resolve COM references; Visual Studio's full MSBuild generates the wrappers. Generation reports warnings for some unrelated COM members whose arguments cannot be marshalled; the interfaces used by the spike still require baseline and runtime validation.
+- The app also references the type library so the generated wrappers are included in its runtime dependency manifest; a transitive project reference alone copied the assemblies but did not make them loadable. Build and CI behavior should be rechecked when the interop approach is finalized.
+- At runtime, probe supported class IDs in descending order (11, 10, 9) and instantiate the newest available class with a generated wrapper. Common operations use the class 9 interface. Unsupported or absent classes are skipped; unexpected activation errors are reported. A missing newer wrapper is reported rather than silently ignored. Add a class ID to the version catalog when a future class is explicitly supported.
+- Wrapper availability depends on the type library on the build machine. To support classes through 11 in a distributed build, generate wrappers from a machine whose registered type library includes class 11, and verify the resulting application on the Server 2019 baseline. A build generated from an older library can run with class 9, but cannot select wrappers absent from that build. Newer interfaces and features require explicit capability checks and implementation; selecting class 11 alone does not enable them.
+- The minimum supported ActiveX class is 9; server and client features may have additional requirements.
+- The first version covers connect and disconnect, credentials, resolution and smart sizing, resize on window or view change, clipboard and drive redirection, and reporting the disconnect reason.
+- An early spike verifies the RDP control and connection; session lifetime, DPI and reconnect need further verification.
 
 ## 7. UI
 
-- Left: tree of groups and connections. Right: sessions as tabs, with a tile view for several live sessions at once.
+- Left: tree with each open connection file as a top-level node, containing groups and connections. Right: the selected session, with a potential tile view for several live sessions later. There are no session tabs.
+- Provide a properties dialog with multiple settings tabs for global defaults, files, groups and connections, as applicable. These are settings tabs, not session tabs. Include common, credential and relevant protocol-specific sections; exact tab grouping can evolve. Reuse section controls with an explicit editing context and typed section models, distinguishing group and connection editing as well as protocol types.
+- For each inheritable settings section, show an explicit inherit/override control, the effective values and their source. A source control opens the source's properties for editing. When inheriting, inherited values are visibly read-only; when overriding, the user can edit the local values for the whole section.
+- Provide profile management for global and file-scoped profiles. Identify each profile's scope in the selection and management UI.
 - Standard WinForms controls, with a native look. A modern theme is not a goal.
 - High-DPI with `PerMonitorV2`.
 
 ## 8. Open questions
 
-1. **Settings file format and encryption.** JSON or Protocol Buffers, and whether the file itself can be password-protected.
-2. **DPAPI storage.** Choose user or machine scope, where protected values are stored, and how credentials behave when moving a configuration to another user or machine.
-3. **SSH terminal.** WebView2 + xterm.js or a native control (D9).
-4. **Gateway and jump hosts.** An RD Gateway for RDP and a jump host for SSH. A common model or two separate ones.
+1. **File encryption.** Whether the entire JSON file can also be password-protected.
+2. **Secret portability.** How to help users re-enter credentials when DPAPI data cannot be decrypted on another account or machine.
+3. **SSH terminal.** Choose between libghostty-vt-dotnet and XTerm.NET, including evaluation of native dependencies and Windows compatibility (D9).
+4. **SSH jump hosts.** Design SSH jump host settings separately from the RDP gateway section.
 5. **Plugin loading.** Whether connection types are compiled in, or can be loaded from separate assemblies.
 6. **`.rdg` coverage.** Which parts of the format to import in the first version, and whether to export.
 7. **Tiles.** Interaction model for the tile view, given that each session is a native window.
 8. **Packaging.** MSI, MSIX, a portable zip, winget.
 9. **Verify D6** on a real WS2019 machine: the RDP client interface versions available.
-10. **Interop generation (D14).** Confirm `COMReference` + `aximp` builds under .NET 10 and in CI. A fallback is to declare the needed COM interfaces by hand with `[ComImport]`, which avoids the build tool dependency and limits the code to the WS2019 interface set.
+10. **Interop generation (D14).** Validate full MSBuild's `COMReference` + `aximp` generation on the supported baseline and in CI; `dotnet build` does not support `ResolveComReference`. A fallback is to declare the needed COM interfaces by hand with `[ComImport]`, which avoids the build tool dependency and limits the code to the WS2019 interface set.
+11. **Profile lifecycle.** How should same-name profiles be presented, and what happens when an in-use profile is edited?
+12. **LAPS configuration.** Which domain, directory and authentication options are needed for the shared lookup and decryption identity?
 
 ## 9. Milestones (proposed)
 
-1. **Spike:** WinForms host for `MsRdpClient`: tabs, resize, DPI, reconnect.
-2. **Core:** connection tree and model, storage, credential abstraction, unit tests.
-3. **App shell:** tree, tabs, a connection editor, RDP end to end.
+1. **Spike:** WinForms host for `MsRdpClient` to verify an RDP connection.
+2. **Core:** multi-file connection tree and model, layered settings and profile references, JSON storage, credential abstraction, unit tests. Application integration and complete credential handling remain.
+3. **App shell:** multiple-file tree, tabbed properties and profile editors, selected session view, RDP end to end.
 4. **`.rdg` import.**
 5. **LAPS.**
 6. **Server operations:** PowerShell remoting for listing and logging off sessions.

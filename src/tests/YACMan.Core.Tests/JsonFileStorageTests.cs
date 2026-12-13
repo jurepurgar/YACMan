@@ -1,0 +1,314 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using YACMan.Core.ConnectionSettings.Rdp;
+using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
+using YACMan.Core.Storage;
+using YACMan.Secrets.Dpapi;
+using Xunit;
+
+namespace YACMan.Core.Tests;
+
+public sealed class JsonFileStorageTests : IDisposable
+{
+    private readonly string directory = Path.Combine(Path.GetTempPath(), "YACManTests-" + Guid.NewGuid().ToString("N"));
+    private readonly JsonFileStorage storage = new();
+
+    public JsonFileStorageTests() => Directory.CreateDirectory(directory);
+    private string PathFor(string name) => Path.Combine(directory, name);
+    public void Dispose() => Directory.Delete(directory, recursive: true);
+
+    [Fact]
+    public void ConnectionFilesRoundTripTypedOverridesReferencesAndProtectedSecrets()
+    {
+        Guid fileId = Guid.NewGuid();
+        SecretReference secretId = new(Guid.NewGuid(), fileId);
+        ProfileReference missingProfile = new(Guid.NewGuid());
+        CredentialProfile profile = new(Guid.NewGuid(), "Profile", secretId);
+        ProtectedSecret secret = new(secretId, SecretKind.UsernamePassword, "Password", "provider-v1", [1, 2, 3], "user", "domain");
+        ProtectedSecret memoryOnly = new(new(Guid.NewGuid(), fileId), SecretKind.GatewayToken, "Token");
+        RdpLocalResourcesSettings resources = new(RdpSoundPlayback.Local, true, RdpKeyboardCombinations.FullScreenOnly,
+            true, false, true, false, true, true, RdpDriveRedirection.Selected, ["C:", "D:"]);
+        RdpSecuritySettings security = new(RdpServerAuthentication.DoNotConnect, true, false, RdpCredentialProtection.RestrictedAdmin);
+        RdpGatewaySettings gateway = new(RdpGatewayUsage.Always, "gateway.example", RdpGatewayCredentials.Profile, missingProfile);
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server.example", new([security], new(null)), "note");
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], new([gateway, resources]));
+        ConnectionDocument document = new(fileId, "File", [group], new([new RdpConnectionSettings(3390, "app", "dir", "cookie")]), [profile]);
+        string path = PathFor("first.json");
+        storage.SaveConnection(path, new(document, [secret, memoryOnly]));
+        ConnectionFileData loaded = storage.LoadConnection(path);
+        ConnectionWorkspace workspace = new([loaded.Document]);
+        Assert.Equal(fileId, loaded.Document.Id);
+        Assert.Equal("note", Assert.Single(Assert.Single(loaded.Document.Groups).Entries).Notes);
+        Assert.Equal(3390, workspace.ResolveSection<RdpConnectionSettings>(fileId, entry.Id)!.Value.Port);
+        Assert.Equal(["C:", "D:"], workspace.ResolveSection<RdpLocalResourcesSettings>(fileId, entry.Id)!.Value.SelectedDrives);
+        Assert.Equal(RdpCredentialProtection.RestrictedAdmin, workspace.ResolveSection<RdpSecuritySettings>(fileId, entry.Id)!.Value.CredentialProtection);
+        Assert.Null(workspace.ResolveCredentials(fileId, entry.Id)!.Value.Reference);
+        Assert.Equal(missingProfile, Assert.Single(workspace.FindMissingProfiles()).Reference);
+        Assert.Equal(secretId, Assert.Single(loaded.Document.Profiles).Secret);
+        Assert.Equal("provider-v1", loaded.Secrets[0].ProviderId);
+        Assert.Equal(new byte[] { 1, 2, 3 }, loaded.Secrets[0].GetCiphertext());
+        Assert.Null(loaded.Secrets[1].GetCiphertext());
+        Assert.True(loaded.Secrets[1].IsMemoryOnly);
+        Assert.Contains("rdp-local-resources", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void VersionOneConnectionFileRetainsItsCompleteJsonContract()
+    {
+        const string original = """
+            {
+              "version": 1, "kind": "connections",
+              "id": "00000000-0000-0000-0000-000000000001", "name": "File",
+              "overrides": {
+                "credentials": null,
+                "sections": [
+                  { "kind": "rdp-connection", "value": { "port": 3390, "startProgram": "app", "workingDirectory": "dir", "loadBalanceInfo": "cookie" } },
+                  { "kind": "rdp-gateway", "value": { "usage": "Always", "hostname": "gateway", "credentials": "Profile", "profile": { "profileId": "00000000-0000-0000-0000-000000000002", "fileId": null } } },
+                  { "kind": "rdp-local-resources", "value": { "soundPlayback": "Local", "recordAudio": true, "keyboardCombinations": "FullScreenOnly", "clipboard": true, "smartCards": false, "webAuthn": true, "ports": false, "location": true, "printers": true, "drives": "Selected", "selectedDrives": ["C:", "D:"] } },
+                  { "kind": "rdp-security", "value": { "serverAuthentication": "DoNotConnect", "enableCredSsp": true, "useWebAccount": false, "credentialProtection": "RestrictedAdmin" } }
+                ]
+              },
+              "profiles": [{ "id": "00000000-0000-0000-0000-000000000002", "name": "Profile", "secret": { "id": "00000000-0000-0000-0000-000000000003", "fileId": "00000000-0000-0000-0000-000000000001" } }],
+              "secrets": [{ "reference": { "id": "00000000-0000-0000-0000-000000000003", "fileId": "00000000-0000-0000-0000-000000000001" }, "kind": "UsernamePassword", "name": "Password", "providerId": "provider-v1", "ciphertext": "AQID", "username": "user", "domain": "domain" }],
+              "groups": [{ "id": "00000000-0000-0000-0000-000000000004", "name": "Group", "overrides": { "credentials": null, "sections": [] },
+                "entries": [{ "id": "00000000-0000-0000-0000-000000000005", "name": "Server", "connectionType": "Rdp", "host": "example", "overrides": { "credentials": { "reference": null }, "sections": [] }, "notes": "note" }] }]
+            }
+            """;
+        string input = PathFor("connection-v1.json");
+        string output = PathFor("roundtrip-v1.json");
+        File.WriteAllText(input, original);
+
+        ConnectionFileData loaded = new JsonFileStorage().LoadConnection(input);
+        Assert.Equal(3390, loaded.Document.Overrides.GetSection<RdpConnectionSettings>()!.Port);
+        Assert.Equal(["C:", "D:"], loaded.Document.Overrides.GetSection<RdpLocalResourcesSettings>()!.SelectedDrives);
+        Assert.Equal(new byte[] { 1, 2, 3 }, Assert.Single(loaded.Secrets).GetCiphertext());
+        storage.SaveConnection(output, loaded);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), JsonNode.Parse(File.ReadAllText(output))));
+    }
+
+    [Fact]
+    public void VersionOneGlobalFileRetainsItsCompleteJsonContract()
+    {
+        const string original = """
+            {
+              "version": 1, "kind": "global",
+              "defaults": { "credentials": { "reference": { "profileId": "00000000-0000-0000-0000-000000000001", "fileId": null } }, "sections": [] },
+              "profiles": [{ "id": "00000000-0000-0000-0000-000000000001", "name": "Profile", "secret": null }],
+              "secrets": [{ "reference": { "id": "00000000-0000-0000-0000-000000000002", "fileId": null }, "kind": "GatewayToken", "name": "Token", "providerId": null, "ciphertext": null, "username": null, "domain": null }],
+              "openFiles": ["C:\\YACMan\\one.json", "C:\\YACMan\\two.json"]
+            }
+            """;
+        string input = PathFor("global-v1.json");
+        string output = PathFor("roundtrip-global-v1.json");
+        File.WriteAllText(input, original);
+
+        GlobalData loaded = new JsonFileStorage().LoadGlobal(input);
+        Assert.Equal(2, loaded.OpenFiles.Count);
+        Assert.True(Assert.Single(loaded.Secrets).IsMemoryOnly);
+        storage.SaveGlobal(output, loaded);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), JsonNode.Parse(File.ReadAllText(output))));
+    }
+
+    [Theory]
+    [InlineData("credentials")]
+    [InlineData("sections-null")]
+    [InlineData("port")]
+    [InlineData("startProgram")]
+    [InlineData("profile-secret")]
+    [InlineData("entry-notes")]
+    [InlineData("entry-overrides-null")]
+    [InlineData("section-unknown")]
+    [InlineData("group-unknown")]
+    [InlineData("numeric-enum")]
+    public void InvalidModelFieldsAreRejectedWithoutOverwriting(string mutation)
+    {
+        string path = PathFor("strict.json");
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "example");
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [entry])],
+            new([new RdpConnectionSettings(3389)]), [new CredentialProfile(Guid.NewGuid(), "Profile")]);
+        storage.SaveConnection(path, new(document, []));
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        JsonObject settings = node["overrides"]!.AsObject();
+        JsonObject section = settings["sections"]![0]!["value"]!.AsObject();
+        JsonObject savedEntry = node["groups"]![0]!["entries"]![0]!.AsObject();
+        switch (mutation)
+        {
+            case "credentials": settings.Remove("credentials"); break;
+            case "sections-null": settings["sections"] = null; break;
+            case "port": section.Remove("port"); break;
+            case "startProgram": section.Remove("startProgram"); break;
+            case "profile-secret": node["profiles"]![0]!.AsObject().Remove("secret"); break;
+            case "entry-notes": savedEntry.Remove("notes"); break;
+            case "entry-overrides-null": savedEntry["overrides"] = null; break;
+            case "section-unknown": section["future"] = true; break;
+            case "group-unknown": node["groups"]![0]!["future"] = true; break;
+            case "numeric-enum": savedEntry["connectionType"] = 0; break;
+            default: throw new InvalidOperationException("Unknown test mutation.");
+        }
+        string invalid = node.ToJsonString();
+        File.WriteAllText(path, invalid);
+        Assert.Throws<JsonException>(() => new JsonFileStorage().LoadConnection(path));
+        Assert.Throws<JsonException>(() => storage.SaveConnection(path, new(document, [])));
+        Assert.Equal(invalid, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void InvalidDirectlySerializedSettingsStillRunModelValidation()
+    {
+        string path = PathFor("invalid-port.json");
+        storage.SaveGlobal(path, new(new([new RdpConnectionSettings(3389)]), [], [], []));
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["defaults"]!["sections"]![0]!["value"]!["port"] = 0;
+        string invalid = node.ToJsonString();
+        File.WriteAllText(path, invalid);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadGlobal(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], [])));
+        Assert.Equal(invalid, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void GlobalAndMultipleConnectionFilesRemainIndependent()
+    {
+        string firstPath = PathFor("one.json");
+        string secondPath = PathFor("two.json");
+        ConnectionDocument first = new(Guid.NewGuid(), "One", []);
+        ConnectionDocument second = new(Guid.NewGuid(), "Two", []);
+        storage.SaveConnection(firstPath, new(first, []));
+        storage.SaveConnection(secondPath, new(second, []));
+        SecretReference reference = new(Guid.NewGuid());
+        ProtectedSecret secret = new(reference, SecretKind.UsernamePassword, "Global", "dpapi-current-user-v1", [8, 9]);
+        CredentialProfile profile = new(Guid.NewGuid(), "Global profile", reference);
+        string globalPath = PathFor("global.json");
+        storage.SaveGlobal(globalPath, new(new([new RdpConnectionSettings(3392)], new(new ProfileReference(profile.Id))),
+            [profile], [secret], [firstPath, secondPath]));
+        GlobalData global = storage.LoadGlobal(globalPath);
+        ConnectionWorkspace workspace = new(global.OpenFiles.Select(path => storage.LoadConnection(path).Document), global.Defaults, global.Profiles);
+        Assert.Equal([firstPath, secondPath], global.OpenFiles);
+        Assert.Equal(2, workspace.Files.Count);
+        Assert.Equal(3392, workspace.ResolveSection<RdpConnectionSettings>(second.Id, null)!.Value.Port);
+        Assert.Equal(reference, Assert.Single(global.Profiles).Secret);
+        Assert.Equal(new byte[] { 8, 9 }, Assert.Single(global.Secrets).GetCiphertext());
+    }
+
+    [Fact]
+    public async Task SecretStoreSnapshotPersistsCiphertextButNotPromptedSessionValues()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        DpapiSecretProtector protector = new();
+        using SecretStore secrets = new([protector], protector);
+        SecretReference persistent = new(Guid.NewGuid());
+        SecretReference memoryOnly = new(Guid.NewGuid());
+        using SecretValue value = new("not-for-plaintext-json"u8);
+        ProtectedSecret encrypted = secrets.Protect(persistent, SecretKind.UsernamePassword, "Saved", protector.Id, value);
+        secrets.Add(encrypted);
+        secrets.Add(new(memoryOnly, SecretKind.GatewayToken, "Session"));
+        using SecretValue? prompted = await secrets.ResolveAsync(memoryOnly,
+            (request, token) => ValueTask.FromResult<SecretValue?>(new SecretValue("session-only-token"u8)));
+        string path = PathFor("global.json");
+        storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], secrets.Snapshot(), []));
+        string json = File.ReadAllText(path);
+        Assert.DoesNotContain("not-for-plaintext-json", json);
+        Assert.DoesNotContain("session-only-token", json);
+        GlobalData loaded = storage.LoadGlobal(path);
+        Assert.Equal(encrypted.GetCiphertext(), loaded.Secrets.Single(secret => secret.Reference == persistent).GetCiphertext());
+        Assert.Null(loaded.Secrets.Single(secret => secret.Reference == memoryOnly).GetCiphertext());
+        using SecretStore restored = new([protector], protector);
+        foreach (ProtectedSecret record in loaded.Secrets) restored.Add(record);
+        using SecretValue? roundTrip = await restored.ResolveAsync(persistent, (request, token) => throw new InvalidOperationException("Unexpected prompt."));
+        Assert.Equal(value.Bytes.ToArray(), roundTrip!.Bytes.ToArray());
+    }
+
+    [Fact]
+    public void RestoreReopensAvailableFilesAndReportsFailuresWithoutDroppingPaths()
+    {
+        string existing = PathFor("existing.json");
+        string missing = PathFor("missing.json");
+        string future = PathFor("future.json");
+        string globalPath = PathFor("global.json");
+        ConnectionDocument file = new(Guid.NewGuid(), "File", []);
+        ProtectedSecret secret = new(new(file.Id, file.Id), SecretKind.GatewayToken, "Token");
+        storage.SaveConnection(existing, new(file, [secret]));
+        File.WriteAllText(future, "{\"version\":999,\"kind\":\"connections\"}");
+        storage.SaveGlobal(globalPath, new(SettingsOverrides.Empty, [], [], [existing, missing, future]));
+        WorkspaceRestoreResult result = new WorkspaceRestore(storage).Restore(globalPath);
+        Assert.Equal(file.Id, Assert.Single(result.Workspace.Files).Id);
+        Assert.Equal(secret.Reference, Assert.Single(result.Secrets).Reference);
+        Assert.Equal(2, result.Failures.Count);
+        Assert.Equal(missing, result.Failures[0].Path);
+        Assert.IsType<UnsupportedFileVersionException>(result.Failures[1].Error);
+        storage.SaveGlobal(globalPath, result.Global);
+        Assert.Equal([existing, missing, future], storage.LoadGlobal(globalPath).OpenFiles);
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 2)]
+    [InlineData(true, 999)]
+    [InlineData(false, 999)]
+    public void NewerVersionCannotBeOpenedOrOverwritten(bool connection, int version)
+    {
+        string path = PathFor("future.json");
+        string kind = connection ? "connections" : "global";
+        string original = $$"""{"version":{{version}},"kind":"{{kind}}","future":true}""";
+        File.WriteAllText(path, original);
+        UnsupportedFileVersionException loadError;
+        UnsupportedFileVersionException saveError;
+        if (connection)
+        {
+            loadError = Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadConnection(path));
+            saveError = Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveConnection(path, new(new ConnectionDocument(Guid.NewGuid(), "File", []), [])));
+        }
+        else
+        {
+            loadError = Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadGlobal(path));
+            saveError = Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], [])));
+        }
+        Assert.Equal(version, loadError.Version);
+        Assert.Equal(1, loadError.SupportedVersion);
+        Assert.Equal(version, saveError.Version);
+        Assert.Equal(1, saveError.SupportedVersion);
+        Assert.Equal(original, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void UnknownOrMalformedDataCannotBeSilentlyOverwritten()
+    {
+        string path = PathFor("bad.json");
+        storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], []));
+        JsonNode json = JsonNode.Parse(File.ReadAllText(path))!;
+        json["defaults"]!["sections"]!.AsArray().Add(JsonNode.Parse("{\"kind\":\"future-section\",\"value\":{}}"));
+        string original = json.ToJsonString();
+        File.WriteAllText(path, original);
+        Assert.Throws<JsonException>(() => storage.LoadGlobal(path));
+        Assert.Throws<JsonException>(() => storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], [])));
+        Assert.Equal(original, File.ReadAllText(path));
+        File.WriteAllText(path, "{\"version\":1,\"version\":1,\"kind\":\"global\"}");
+        Assert.Throws<JsonException>(() => storage.LoadGlobal(path));
+        File.WriteAllText(path, "{\"version\":\"1\",\"kind\":\"global\"}");
+        Assert.Throws<JsonException>(() => storage.LoadGlobal(path));
+        File.WriteAllText(path, "{\"version\":1,\"kind\":\"connections\",\"groups\":{}}");
+        Assert.Throws<JsonException>(() => storage.LoadConnection(path));
+    }
+
+    [Fact]
+    public void ExistingFileOfAnotherKindIsNotOverwritten()
+    {
+        string path = PathFor("global.json");
+        storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], []));
+        string original = File.ReadAllText(path);
+        Assert.Throws<JsonException>(() => storage.SaveConnection(path, new(new ConnectionDocument(Guid.NewGuid(), "File", []), [])));
+        Assert.Equal(original, File.ReadAllText(path));
+        Assert.Throws<ArgumentException>(() => new GlobalData(SettingsOverrides.Empty, [], [], ["relative.json"]));
+    }
+
+    [Fact]
+    public void WrongSecretScopeAndDuplicateSecretsAreRejected()
+    {
+        ConnectionDocument file = new(Guid.NewGuid(), "File", []);
+        ProtectedSecret global = new(new SecretReference(Guid.NewGuid()), SecretKind.GatewayToken, "Token");
+        Assert.Throws<ArgumentException>(() => new ConnectionFileData(file, [global]));
+        Assert.Throws<ArgumentException>(() => new GlobalData(SettingsOverrides.Empty, [], [global, global], []));
+    }
+}

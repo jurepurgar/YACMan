@@ -1,0 +1,210 @@
+using YACMan.Abstractions.Secrets;
+using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
+using YACMan.Core.Storage;
+using Xunit;
+
+namespace YACMan.Core.Tests;
+
+public sealed class WorkspaceSessionTests : IDisposable
+{
+    private readonly string directory = Path.Combine(Path.GetTempPath(), "YACManSessionTests-" + Guid.NewGuid().ToString("N"));
+    private readonly JsonFileStorage storage = new();
+    private readonly TestProtector protector = new();
+
+    public WorkspaceSessionTests() => Directory.CreateDirectory(directory);
+    public void Dispose() => Directory.Delete(directory, recursive: true);
+    private string PathFor(string name) => Path.Combine(directory, name);
+    private SecretStore NewStore() => new([protector], protector);
+
+    [Fact]
+    public void MissingGlobalFileStartsEmptyAndSavesVersionOne()
+    {
+        string globalPath = Path.Combine(directory, "roaming", "global.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
+        Assert.Empty(session.Files);
+        session.Create(PathFor("new.json"));
+        session.SaveGlobal();
+        Assert.Equal(1, System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(globalPath))!["version"]!.GetValue<int>());
+        Assert.Equal(PathFor("new.json"), Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+    }
+
+    [Fact]
+    public void GlobalCredentialUpdateIsPersistentAndFailedSaveLeavesStateUnchanged()
+    {
+        string path = PathFor("global-credentials.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        SecretReference first = new(Guid.NewGuid());
+        session.UpdateGlobalSettings(new(credentials: new(null, first)), new(first, SecretKind.UsernamePassword, "Global"));
+        Assert.Equal(first, storage.LoadGlobal(path).Defaults.Credentials!.DirectSecret);
+        Assert.Null(Assert.Single(storage.LoadGlobal(path).Secrets).GetCiphertext());
+        const string future = "{\"version\":2,\"kind\":\"global\"}";
+        File.WriteAllText(path, future);
+        SecretReference second = new(Guid.NewGuid());
+        Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateGlobalSettings(
+            new(credentials: new(null, second)), new(second, SecretKind.UsernamePassword, "Replacement")));
+        Assert.Equal(future, File.ReadAllText(path));
+        Assert.Equal(first, session.Workspace.GlobalDefaults.Credentials!.DirectSecret);
+        Assert.Equal(first, Assert.Single(secrets.Snapshot()).Reference);
+    }
+
+    [Fact]
+    public void RestoreRetainsUnavailablePathsAndRegistersOnlyLoadedSecrets()
+    {
+        string path = PathFor("file.json");
+        string missing = PathFor("missing.json");
+        string future = PathFor("future.json");
+        string globalPath = PathFor("global.json");
+        ConnectionDocument document = new(Guid.NewGuid(), "File", []);
+        ProtectedSecret local = new(new(Guid.NewGuid(), document.Id), SecretKind.GatewayToken, "Local", "provider", [1, 2]);
+        ProtectedSecret shared = new(new(Guid.NewGuid()), SecretKind.UsernamePassword, "Global", "provider", [3, 4]);
+        storage.SaveConnection(path, new(document, [local]));
+        File.WriteAllText(future, "{\"version\":2,\"kind\":\"connections\"}");
+        storage.SaveGlobal(globalPath, new(SettingsOverrides.Empty, [], [shared], [path, missing, future]));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
+
+        Assert.Equal(path, Assert.Single(session.Files).Path);
+        Assert.Equal(2, session.Failures.Count);
+        Assert.Contains(secrets.Snapshot(), item => item.Reference == local.Reference && item.GetCiphertext()!.SequenceEqual(new byte[] { 1, 2 }));
+        Assert.Contains(secrets.Snapshot(), item => item.Reference == shared.Reference);
+        session.SaveGlobal();
+        Assert.Equal([path, missing, future], storage.LoadGlobal(globalPath).OpenFiles);
+        Assert.Equal(shared.Reference, Assert.Single(storage.LoadGlobal(globalPath).Secrets).Reference);
+        session.Close(document.Id);
+        Assert.Equal(shared.Reference, Assert.Single(secrets.Snapshot()).Reference);
+        session.SaveGlobal();
+        Assert.Equal([missing, future], storage.LoadGlobal(globalPath).OpenFiles);
+        session.ForgetUnavailable(missing);
+        session.SaveGlobal();
+        Assert.Equal(future, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+    }
+
+    [Fact]
+    public void OpenSaveAsAndClosePreserveDataAndRejectConflictingPathsAndIds()
+    {
+        string first = PathFor("first.json");
+        string second = PathFor("second.json");
+        string copy = PathFor("copy.json");
+        string globalPath = PathFor("global.json");
+        ConnectionDocument document = new(Guid.NewGuid(), "File", []);
+        ProtectedSecret secret = new(new(Guid.NewGuid(), document.Id), SecretKind.GatewayCookie, "Cookie", "original-provider", [9, 8]);
+        storage.SaveConnection(first, new(document, [secret]));
+        storage.SaveConnection(second, new(document, [secret]));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
+        session.Open(first);
+        Assert.Throws<InvalidOperationException>(() => session.Open(first));
+        Assert.Throws<InvalidOperationException>(() => session.Open(second));
+        Assert.Throws<InvalidOperationException>(() => session.SaveAs(document.Id, globalPath));
+        Assert.Throws<IOException>(() => session.Create(first));
+        session.SaveAs(document.Id, copy);
+        Assert.Equal(copy, Assert.Single(session.Files).Path);
+        ProtectedSecret saved = Assert.Single(storage.LoadConnection(copy).Secrets);
+        Assert.Equal("original-provider", saved.ProviderId);
+        Assert.Equal(new byte[] { 9, 8 }, saved.GetCiphertext());
+        session.SaveGlobal();
+        Assert.Equal(copy, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+        session.Close(document.Id);
+        Assert.Empty(secrets.Snapshot());
+    }
+
+    [Fact]
+    public void SaveAsRejectsNewerFileWithoutChangingTheOpenPath()
+    {
+        string first = PathFor("first.json");
+        string future = PathFor("future.json");
+        string globalPath = PathFor("global.json");
+        const string futureContents = "{\"version\":2,\"kind\":\"connections\"}";
+        ConnectionDocument document = new(Guid.NewGuid(), "File", []);
+        storage.SaveConnection(first, new(document, []));
+        File.WriteAllText(future, futureContents);
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
+        session.Open(first);
+
+        Assert.Throws<UnsupportedFileVersionException>(() => session.SaveAs(document.Id, future));
+        Assert.Equal(futureContents, File.ReadAllText(future));
+        Assert.Equal(first, Assert.Single(session.Files).Path);
+        session.SaveGlobal();
+        Assert.Equal(first, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+    }
+
+    [Fact]
+    public void DuplicateRememberedPathCanBeForgottenWithoutClosingOpenFile()
+    {
+        string file = PathFor("file.json");
+        string globalPath = PathFor("global.json");
+        ConnectionDocument document = new(Guid.NewGuid(), "File", []);
+        storage.SaveConnection(file, new(document, []));
+        storage.SaveGlobal(globalPath, new(SettingsOverrides.Empty, [], [], [file, file]));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
+        Assert.Single(session.Files);
+        Assert.Single(session.Failures);
+
+        session.ForgetUnavailable(file);
+        session.SaveGlobal();
+        Assert.Single(session.Files);
+        Assert.Empty(session.Failures);
+        Assert.Equal(file, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+    }
+
+    [Fact]
+    public void PreviouslyUnavailableFileCanBeOpenedWithoutDuplicatingRememberedPath()
+    {
+        string file = PathFor("later.json");
+        string globalPath = PathFor("global.json");
+        storage.SaveGlobal(globalPath, new(SettingsOverrides.Empty, [], [], [file]));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
+        Assert.Single(session.Failures);
+        ConnectionDocument document = new(Guid.NewGuid(), "Later", []);
+        ProtectedSecret secret = new(new(Guid.NewGuid(), document.Id), SecretKind.GatewayToken, "Token");
+        storage.SaveConnection(file, new(document, [secret]));
+
+        session.Open(file);
+        session.SaveGlobal();
+        Assert.Empty(session.Failures);
+        Assert.Equal(document.Id, Assert.Single(session.Files).Document.Id);
+        Assert.Equal(secret.Reference, Assert.Single(secrets.Snapshot()).Reference);
+        Assert.Equal(file, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+    }
+
+    [Fact]
+    public void ConflictingSecretsDoNotPartiallyRegisterAnOpenedFile()
+    {
+        string file = PathFor("conflict.json");
+        ConnectionDocument document = new(Guid.NewGuid(), "File", []);
+        ProtectedSecret first = new(new(Guid.NewGuid(), document.Id), SecretKind.GatewayToken, "First");
+        ProtectedSecret conflict = new(new(Guid.NewGuid(), document.Id), SecretKind.GatewayToken, "Conflict");
+        storage.SaveConnection(file, new(document, [first, conflict]));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        secrets.Add(conflict);
+
+        Assert.Throws<InvalidOperationException>(() => session.Open(file));
+        Assert.Empty(session.Files);
+        Assert.Equal(conflict.Reference, Assert.Single(secrets.Snapshot()).Reference);
+    }
+
+    [Fact]
+    public void InvalidGlobalFileIsNotTreatedAsFirstRunOrOverwritten()
+    {
+        string path = PathFor("global.json");
+        const string future = "{\"version\":2,\"kind\":\"global\"}";
+        File.WriteAllText(path, future);
+        using SecretStore secrets = NewStore();
+        Assert.Throws<UnsupportedFileVersionException>(() => WorkspaceSession.Load(path, storage, secrets));
+        Assert.Equal(future, File.ReadAllText(path));
+    }
+
+    private sealed class TestProtector : ISecretProtector
+    {
+        public string Id => "test";
+        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
+        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
+    }
+}

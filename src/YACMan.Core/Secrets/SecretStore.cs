@@ -1,0 +1,195 @@
+using System.Security.Cryptography;
+using YACMan.Abstractions.Secrets;
+
+namespace YACMan.Core.Secrets;
+
+public sealed class SecretStore : IDisposable
+{
+    private readonly Lock sync = new();
+    private readonly SemaphoreSlim resolveGate = new(1, 1);
+    private readonly Dictionary<SecretReference, ProtectedSecret> secrets = [];
+    private readonly Dictionary<SecretReference, byte[]> sessionCiphertexts = [];
+    private readonly Dictionary<string, ISecretProtector> providers = new(StringComparer.Ordinal);
+    private readonly ISecretProtector sessionProtector;
+    private bool disposed;
+
+    public SecretStore(IEnumerable<ISecretProtector> providers, ISecretProtector sessionProtector)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        ArgumentNullException.ThrowIfNull(sessionProtector);
+        foreach (ISecretProtector provider in providers)
+        {
+            ArgumentNullException.ThrowIfNull(provider);
+            ArgumentException.ThrowIfNullOrWhiteSpace(provider.Id);
+            if (!this.providers.TryAdd(provider.Id, provider))
+            {
+                throw new ArgumentException($"Duplicate protection provider: {provider.Id}.", nameof(providers));
+            }
+        }
+        this.sessionProtector = sessionProtector;
+    }
+
+    public IReadOnlyList<string> ProtectorIds
+    {
+        get
+        {
+            lock (sync)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                return Array.AsReadOnly(providers.Keys.ToArray());
+            }
+        }
+    }
+
+    public ProtectedSecret Protect(SecretReference reference, SecretKind kind, string name, string providerId,
+        SecretValue value, string? username = null, string? domain = null)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        ArgumentNullException.ThrowIfNull(value);
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!providers.TryGetValue(providerId, out ISecretProtector? protector))
+            {
+                throw new KeyNotFoundException($"Protection provider '{providerId}' is unavailable.");
+            }
+            byte[] ciphertext = protector.Protect(value.Bytes.Span);
+            try
+            {
+                return new ProtectedSecret(reference, kind, name, providerId, ciphertext, username, domain);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(ciphertext);
+            }
+        }
+    }
+
+    public void Add(ProtectedSecret secret)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!secrets.TryAdd(secret.Reference, secret))
+            {
+                throw new ArgumentException("The secret reference is already registered.", nameof(secret));
+            }
+        }
+    }
+
+    public void Remove(SecretReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!secrets.Remove(reference)) throw new KeyNotFoundException("The secret is not registered.");
+            if (sessionCiphertexts.Remove(reference, out byte[]? ciphertext)) CryptographicOperations.ZeroMemory(ciphertext);
+        }
+    }
+
+    public IReadOnlyList<ProtectedSecret> Snapshot()
+    {
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            return Array.AsReadOnly(secrets.Values.ToArray());
+        }
+    }
+
+    // The prompt transfers ownership of its result; callers own the returned value. A null result means cancellation.
+    // The callback may run off the UI thread and must not re-enter this store's ResolveAsync method.
+    public async ValueTask<SecretValue?> ResolveAsync(SecretReference reference,
+        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(prompt);
+        await resolveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ProtectedSecret secret;
+            byte[]? session;
+            lock (sync)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                if (!secrets.TryGetValue(reference, out secret!)) throw new KeyNotFoundException("The secret is not registered.");
+                session = sessionCiphertexts.TryGetValue(reference, out byte[]? cached) ? [.. cached] : null;
+            }
+
+            if (session is not null)
+            {
+                try
+                {
+                    return SecretValue.TakeOwnership(sessionProtector.Unprotect(session));
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(session);
+                }
+            }
+
+            SecretPrompt request;
+            if (secret.IsMemoryOnly)
+            {
+                request = new(secret, SecretPromptReason.NotSaved);
+            }
+            else if (!providers.TryGetValue(secret.ProviderId!, out ISecretProtector? protector))
+            {
+                request = new(secret, SecretPromptReason.ProviderUnavailable, $"Protection provider '{secret.ProviderId}' is unavailable.");
+            }
+            else
+            {
+                try
+                {
+                    return SecretValue.TakeOwnership(protector.Unprotect(secret.GetCiphertext()!));
+                }
+                catch (SecretProtectionException)
+                {
+                    request = new(secret, SecretPromptReason.DecryptionFailed, "The saved secret could not be decrypted.");
+                }
+            }
+
+            SecretValue? value = await prompt(request, cancellationToken).ConfigureAwait(false);
+            if (value is null) return null;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                byte[] encrypted = sessionProtector.Protect(value.Bytes.Span);
+                lock (sync)
+                {
+                    if (disposed || !secrets.TryGetValue(reference, out ProtectedSecret? current) || !ReferenceEquals(current, secret))
+                    {
+                        CryptographicOperations.ZeroMemory(encrypted);
+                        ObjectDisposedException.ThrowIf(disposed, this);
+                        throw new InvalidOperationException("The secret changed while it was being requested.");
+                    }
+                    sessionCiphertexts.Add(reference, encrypted);
+                }
+                return value;
+            }
+            catch
+            {
+                value.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            resolveGate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (sync)
+        {
+            if (disposed) return;
+            disposed = true;
+            foreach (byte[] ciphertext in sessionCiphertexts.Values) CryptographicOperations.ZeroMemory(ciphertext);
+            sessionCiphertexts.Clear();
+            secrets.Clear();
+        }
+    }
+}

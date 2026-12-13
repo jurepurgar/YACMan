@@ -1,0 +1,231 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using YACMan.Core.ConnectionSettings.Rdp;
+using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
+
+namespace YACMan.Core.Storage;
+
+public sealed class JsonFileStorage
+{
+    public const int CurrentVersion = 1;
+    private const string ConnectionKind = "connections";
+    private const string GlobalKind = "global";
+    private readonly JsonSerializerOptions options = CreateOptions();
+
+    private static JsonSerializerOptions CreateOptions()
+    {
+        DefaultJsonTypeInfoResolver resolver = new();
+        resolver.Modifiers.Add(ConfigureModelContract);
+        return new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = true,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            RespectRequiredConstructorParameters = true,
+            RespectNullableAnnotations = true,
+            AllowDuplicateProperties = false,
+            TypeInfoResolver = resolver,
+            Converters = { new SettingsSectionConverter(), new JsonStringEnumConverter(allowIntegerValues: false) }
+        };
+    }
+
+    private static void ConfigureModelContract(JsonTypeInfo info)
+    {
+        if (typeof(SettingsSection).IsAssignableFrom(info.Type))
+        {
+            JsonPropertyInfo? references = info.Properties.FirstOrDefault(property => property.Name == "profileReferences");
+            if (references is not null) info.Properties.Remove(references);
+        }
+    }
+
+    public ConnectionFileData LoadConnection(string path)
+    {
+        JsonNode node = Read(path, ConnectionKind);
+        ValidateModels(node, connection: true);
+        ConnectionFileDto dto = Deserialize<ConnectionFileDto>(node);
+        ConnectionDocument document = new(dto.Id, dto.Name, dto.Groups, dto.Overrides, dto.Profiles);
+        return new(document, dto.Secrets.Select(FromDto));
+    }
+
+    public GlobalData LoadGlobal(string path)
+    {
+        JsonNode node = Read(path, GlobalKind);
+        ValidateModels(node, connection: false);
+        GlobalFileDto dto = Deserialize<GlobalFileDto>(node);
+        return new(dto.Defaults, dto.Profiles, dto.Secrets.Select(FromDto), dto.OpenFiles);
+    }
+
+    public void SaveConnection(string path, ConnectionFileData data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ConnectionDocument document = data.Document;
+        ConnectionFileDto dto = new(CurrentVersion, ConnectionKind, document.Id, document.Name, document.Overrides,
+            [.. document.Profiles], [.. data.Secrets.Select(ToDto)], [.. document.Groups]);
+        Save(path, dto, ConnectionKind);
+    }
+
+    public void SaveGlobal(string path, GlobalData data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        GlobalFileDto dto = new(CurrentVersion, GlobalKind, data.Defaults, [.. data.Profiles],
+            [.. data.Secrets.Select(ToDto)], [.. data.OpenFiles]);
+        Save(path, dto, GlobalKind);
+    }
+
+    private static JsonNode Read(string path, string expectedKind)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        string json = File.ReadAllText(path);
+        using JsonDocument document = JsonDocument.Parse(json);
+        CheckDuplicates(document.RootElement);
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out JsonElement versionElement)
+            || versionElement.ValueKind != JsonValueKind.Number || !versionElement.TryGetInt32(out int version) || version < 1)
+            throw new JsonException("A positive numeric file version is required.");
+        if (version > CurrentVersion) throw new UnsupportedFileVersionException(path, version, CurrentVersion);
+        if (!root.TryGetProperty("kind", out JsonElement kind) || kind.ValueKind != JsonValueKind.String || kind.GetString() != expectedKind)
+            throw new JsonException($"Expected a {expectedKind} file.");
+        return JsonNode.Parse(json) ?? throw new JsonException("An object is required.");
+    }
+
+    private static void CheckDuplicates(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            HashSet<string> names = new(StringComparer.Ordinal);
+            foreach (JsonProperty property in element.EnumerateObject())
+            {
+                if (!names.Add(property.Name)) throw new JsonException($"Duplicate property '{property.Name}'.");
+                CheckDuplicates(property.Value);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement child in element.EnumerateArray())
+            {
+                if (child.ValueKind == JsonValueKind.Null) throw new JsonException("Array elements cannot be null.");
+                CheckDuplicates(child);
+            }
+        }
+    }
+
+    private T Deserialize<T>(JsonNode node) => node.Deserialize<T>(options) ?? throw new JsonException("File data cannot be null.");
+
+    private void ValidateModels(JsonNode node, bool connection)
+    {
+        JsonObject root = RequireObject(node);
+        ValidateSettings(root[connection ? "overrides" : "defaults"]);
+        foreach (JsonNode? profile in RequireArray(root["profiles"])) RequireModel(profile, typeof(CredentialProfile));
+        if (!connection) return;
+
+        foreach (JsonNode? groupNode in RequireArray(root["groups"]))
+        {
+            JsonObject group = RequireModel(groupNode, typeof(ConnectionGroup));
+            ValidateSettings(group["overrides"]);
+            foreach (JsonNode? entryNode in RequireArray(group["entries"]))
+            {
+                JsonObject entry = RequireModel(entryNode, typeof(ConnectionEntry));
+                ValidateSettings(entry["overrides"]);
+            }
+        }
+    }
+
+    private void ValidateSettings(JsonNode? node)
+    {
+        JsonObject settings = RequireModel(node, typeof(SettingsOverrides));
+        foreach (JsonNode? sectionNode in RequireArray(settings["sections"]))
+        {
+            JsonObject section = RequireObject(sectionNode);
+            if (section["kind"] is not JsonValue kind || !kind.TryGetValue(out string? name))
+                throw new JsonException("A settings section kind is required.");
+            RequireModel(section["value"], SectionType(name));
+        }
+    }
+
+    private static Type SectionType(string? kind) => kind switch
+    {
+        "rdp-connection" => typeof(RdpConnectionSettings),
+        "rdp-gateway" => typeof(RdpGatewaySettings),
+        "rdp-local-resources" => typeof(RdpLocalResourcesSettings),
+        "rdp-security" => typeof(RdpSecuritySettings),
+        _ => throw new JsonException($"Unsupported settings section '{kind}'.")
+    };
+
+    private JsonObject RequireModel(JsonNode? node, Type type)
+    {
+        JsonObject obj = RequireObject(node);
+        foreach (JsonPropertyInfo property in options.GetTypeInfo(type).Properties)
+        {
+            if (!obj.TryGetPropertyValue(property.Name, out JsonNode? value))
+                throw new JsonException($"Missing required property '{property.Name}' in {type.Name}.");
+            if (value is null && (!property.IsGetNullable ||
+                (property.PropertyType.IsValueType && Nullable.GetUnderlyingType(property.PropertyType) is null)))
+                throw new JsonException($"Property '{property.Name}' in {type.Name} cannot be null.");
+        }
+        return obj;
+    }
+
+    private static JsonObject RequireObject(JsonNode? node) => node as JsonObject ?? throw new JsonException("An object is required.");
+    private static JsonArray RequireArray(JsonNode? node) => node as JsonArray ?? throw new JsonException("An array is required.");
+
+    private void Save<T>(string path, T data, string kind)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        string fullPath = Path.GetFullPath(path);
+        if (File.Exists(fullPath))
+        {
+            // Refuse to overwrite incompatible, malformed, or different-kind files.
+            if (kind == ConnectionKind) _ = LoadConnection(fullPath);
+            else _ = LoadGlobal(fullPath);
+        }
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data, options);
+        string directory = Path.GetDirectoryName(fullPath)!;
+        string temporary = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, fullPath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
+    private static SecretDto ToDto(ProtectedSecret value) => new(value.Reference, value.Kind, value.Name, value.ProviderId,
+        value.GetCiphertext(), value.Username, value.Domain);
+    private static ProtectedSecret FromDto(SecretDto value) => new(value.Reference, value.Kind, value.Name, value.ProviderId,
+        value.Ciphertext, value.Username, value.Domain);
+
+    private sealed class SettingsSectionConverter : JsonConverter<SettingsSection>
+    {
+        public override SettingsSection Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            SectionDto section = JsonSerializer.Deserialize<SectionDto>(ref reader, options)
+                ?? throw new JsonException("Settings section cannot be null.");
+            return section.Value.Deserialize(SectionType(section.Kind), options) as SettingsSection
+                ?? throw new JsonException("Settings section value cannot be null.");
+        }
+
+        public override void Write(Utf8JsonWriter writer, SettingsSection value, JsonSerializerOptions options)
+        {
+            string kind = value switch
+            {
+                RdpConnectionSettings => "rdp-connection",
+                RdpGatewaySettings => "rdp-gateway",
+                RdpLocalResourcesSettings => "rdp-local-resources",
+                RdpSecuritySettings => "rdp-security",
+                _ => throw new NotSupportedException($"Settings section '{value.GetType().FullName}' cannot be saved.")
+            };
+            SectionDto section = new(kind, JsonSerializer.SerializeToElement(value, value.GetType(), options));
+            JsonSerializer.Serialize(writer, section, options);
+        }
+    }
+}

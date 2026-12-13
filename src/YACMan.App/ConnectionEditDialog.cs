@@ -1,0 +1,96 @@
+using YACMan.Abstractions.Secrets;
+using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
+
+namespace YACMan.App;
+
+internal sealed class ConnectionEditDialog : Form
+{
+    private readonly TextBox nameBox = new() { Dock = DockStyle.Fill };
+    private readonly TextBox hostBox = new() { Dock = DockStyle.Fill };
+    private readonly ComboBox typeBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly TabControl tabs = new();
+    private readonly TabPage rdpPage, sshPage = new("SSH settings");
+    private readonly CredentialSettingsEditor credentials;
+    private readonly RdpSettingsEditor rdp;
+    private readonly SettingsOverrides original;
+
+    public ConnectionEditDialog(ConnectionWorkspace workspace, Guid fileId, Guid groupId, SecretStore secrets, ConnectionEntry? entry = null)
+    {
+        Text = entry is null ? "Add server" : "Edit server";
+        original = entry?.Overrides ?? SettingsOverrides.Empty;
+        SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Connection, groupId);
+        credentials = new(context, original.Credentials, secrets);
+        rdp = new(context, original);
+        rdpPage = DialogLayout.Page("RDP settings", rdp);
+        nameBox.Text = entry?.Name;
+        hostBox.Text = entry?.Host;
+        typeBox.Items.AddRange([ConnectionType.Rdp, ConnectionType.Ssh]);
+        typeBox.SelectedItem = entry?.ConnectionType ?? ConnectionType.Rdp;
+        typeBox.Enabled = entry is null;
+        TableLayoutPanel general = DialogLayout.Fields();
+        DialogLayout.AddRow(general, "Display &name:", nameBox);
+        DialogLayout.AddRow(general, "&Host:", hostBox);
+        DialogLayout.AddRow(general, "&Type:", typeBox);
+        int row = general.RowCount++;
+        general.RowStyles.Add(new(SizeType.AutoSize));
+        general.Controls.Add(credentials, 0, row);
+        general.SetColumnSpan(credentials, 2);
+        tabs.TabPages.Add(DialogLayout.Page("General", general));
+        typeBox.SelectedIndexChanged += (_, _) => UpdateProtocolTabs();
+        UpdateProtocolTabs();
+        DialogLayout.Initialize(this, tabs, null, Confirm_Click);
+    }
+
+    public string ItemName => nameBox.Text.Trim();
+    public string Host => hostBox.Text.Trim();
+    public ConnectionType ConnectionType => (ConnectionType)typeBox.SelectedItem!;
+    public SettingsOverrides ResultOverrides { get; private set; } = SettingsOverrides.Empty;
+    public ProtectedSecret? NewSecret { get; private set; }
+
+    private void UpdateProtocolTabs()
+    {
+        if (ConnectionType == ConnectionType.Rdp)
+        {
+            tabs.TabPages.Remove(sshPage);
+            if (!tabs.TabPages.Contains(rdpPage)) tabs.TabPages.Add(rdpPage);
+        }
+        else
+        {
+            tabs.TabPages.Remove(rdpPage);
+            if (!tabs.TabPages.Contains(sshPage)) tabs.TabPages.Add(sshPage);
+        }
+    }
+
+    private void Confirm_Click(object? sender, EventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(nameBox.Text) || string.IsNullOrWhiteSpace(hostBox.Text))
+        {
+            MessageBox.Show(this, "Enter a name and host.", "Required information", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        try
+        {
+            SettingsOverrides sections = rdp.Apply(original, original.Credentials);
+            (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
+            ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
+            NewSecret = secret;
+            DialogResult = DialogResult.OK;
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or SecretProtectionException)
+        {
+            NewSecret = null;
+            MessageBox.Show(this, ex.Message, "Invalid settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            rdpPage.Dispose();
+            sshPage.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

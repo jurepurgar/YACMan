@@ -8,7 +8,20 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Update="MainForm.Tree.resx" ManifestResourceName="YACMan.App.MainForm.Tree" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\YACMan.Core\YACMan.Core.csproj" />
     <ProjectReference Include="..\YACMan.Rdp\YACMan.Rdp.csproj" />
+    <ProjectReference Include="..\YACMan.Secrets.Dpapi\YACMan.Secrets.Dpapi.csproj" />
+    <COMReference Include="MSTSCLib">
+      <Guid>{8C11EFA1-92C3-11D1-BC1E-00C04FA31489}</Guid>
+      <VersionMajor>1</VersionMajor>
+      <VersionMinor>0</VersionMinor>
+      <Lcid>0</Lcid>
+      <WrapperTool>aximp</WrapperTool>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+      <Private>true</Private>
+    </COMReference>
   </ItemGroup>
 </Project>

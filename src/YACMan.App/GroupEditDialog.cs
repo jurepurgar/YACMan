@@ -1,0 +1,55 @@
+using YACMan.Abstractions.Secrets;
+using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
+
+namespace YACMan.App;
+
+internal sealed class GroupEditDialog : Form
+{
+    private readonly TextBox nameBox = new() { Dock = DockStyle.Fill };
+    private readonly CredentialSettingsEditor credentials;
+    private readonly RdpSettingsEditor rdp;
+    private readonly SettingsOverrides original;
+
+    public GroupEditDialog(ConnectionWorkspace workspace, Guid fileId, SecretStore secrets, ConnectionGroup? group = null)
+    {
+        Text = group is null ? "Add group" : "Edit group";
+        original = group?.Overrides ?? SettingsOverrides.Empty;
+        SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Group, null);
+        credentials = new(context, original.Credentials, secrets);
+        rdp = new(context, original);
+        nameBox.Text = group?.Name;
+        TableLayoutPanel identity = DialogLayout.Fields();
+        DialogLayout.AddRow(identity, "&Name:", nameBox);
+        TabControl tabs = new();
+        tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
+        tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
+        tabs.TabPages.Add(new TabPage("SSH settings"));
+        DialogLayout.Initialize(this, tabs, identity, Confirm_Click);
+    }
+
+    public string ItemName => nameBox.Text.Trim();
+    public SettingsOverrides ResultOverrides { get; private set; } = SettingsOverrides.Empty;
+    public ProtectedSecret? NewSecret { get; private set; }
+
+    private void Confirm_Click(object? sender, EventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(nameBox.Text))
+        {
+            MessageBox.Show(this, "Enter a name.", "Required information", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        try
+        {
+            SettingsOverrides sections = rdp.Apply(original, original.Credentials);
+            (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
+            ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
+            NewSecret = secret;
+            DialogResult = DialogResult.OK;
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or SecretProtectionException)
+        {
+            MessageBox.Show(this, ex.Message, "Invalid settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+}
