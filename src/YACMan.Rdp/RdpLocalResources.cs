@@ -5,6 +5,12 @@ namespace YACMan.Rdp;
 
 internal static class RdpLocalResources
 {
+    private static string WebAuthnPluginPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "webauthn.dll");
+
+    public static bool IsWebAuthnPluginAvailable() => File.Exists(WebAuthnPluginPath);
+
+    public static void EnableWebAuthn(IMsRdpClient9 client) => client.AdvancedSettings.PluginDlls = WebAuthnPluginPath;
+
     public static void Apply(IMsRdpClient9 client, RdpLocalResourcesSettings resources)
     {
         client.AdvancedSettings6.AudioRedirectionMode = resources.SoundPlayback switch

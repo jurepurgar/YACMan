@@ -7,6 +7,9 @@ public enum RdpCredentialProtection { None, RestrictedAdmin, RemoteCredentialGua
 
 public sealed record RdpSecuritySettings : SettingsSection
 {
+    public static RdpSecuritySettings Default { get; } = new(
+        RdpServerAuthentication.Warn, true, false, RdpCredentialProtection.None);
+
     public RdpSecuritySettings(RdpServerAuthentication serverAuthentication, bool enableCredSsp,
         bool useWebAccount, RdpCredentialProtection credentialProtection)
     {

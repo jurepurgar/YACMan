@@ -22,6 +22,7 @@ public sealed class RdpSessionView : UserControl
     public event EventHandler? Connected;
     public event EventHandler<int>? Disconnected;
     public event EventHandler<string?>? DisplayResizeStatusChanged;
+    public event EventHandler<string>? SettingUnavailable;
 
     public RdpSessionView()
     {
@@ -89,22 +90,26 @@ public sealed class RdpSessionView : UserControl
         }
 
         client.TransportSettings.GatewayUsageMethod = 0;
-        client.AdvancedSettings7.EnableCredSspSupport = plan.Security?.EnableCredSsp ?? true;
-        if (plan.Resources is { } resources)
+        client.AdvancedSettings7.EnableCredSspSupport = plan.Security.EnableCredSsp;
+        RdpLocalResources.Apply(client, plan.Resources);
+        if (plan.Resources.WebAuthn)
         {
-            RdpLocalResources.Apply(client, resources);
-        }
-
-        if (plan.Security is { } security)
-        {
-            client.AdvancedSettings5.AuthenticationLevel = security.ServerAuthentication switch
+            if (RdpLocalResources.IsWebAuthnPluginAvailable())
             {
-                RdpServerAuthentication.AlwaysConnect => 0,
-                RdpServerAuthentication.Warn => 2,
-                RdpServerAuthentication.DoNotConnect => 1,
-                _ => throw new ArgumentOutOfRangeException(nameof(plan))
-            };
+                RdpLocalResources.EnableWebAuthn(client);
+            }
+            else
+            {
+                SettingUnavailable?.Invoke(this, "WebAuthn redirection was requested, but the Windows WebAuthn plug-in is unavailable. The connection will continue without configuring it.");
+            }
         }
+        client.AdvancedSettings5.AuthenticationLevel = plan.Security.ServerAuthentication switch
+        {
+            RdpServerAuthentication.AlwaysConnect => 0,
+            RdpServerAuthentication.Warn => 2,
+            RdpServerAuthentication.DoNotConnect => 1,
+            _ => throw new ArgumentOutOfRangeException(nameof(plan))
+        };
 
         client.AdvancedSettings2.SmartSizing = true;
         if (credentials.Username is not null)

@@ -42,6 +42,7 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Equal("note", Assert.Single(Assert.Single(loaded.Document.Groups).Entries).Notes);
         Assert.Equal(3390, workspace.ResolveSection<RdpConnectionSettings>(fileId, entry.Id)!.Value.Port);
         Assert.Equal(["C:", "D:"], workspace.ResolveSection<RdpLocalResourcesSettings>(fileId, entry.Id)!.Value.SelectedDrives);
+        Assert.True(workspace.ResolveSection<RdpLocalResourcesSettings>(fileId, entry.Id)!.Value.WebAuthn);
         Assert.Equal(RdpCredentialProtection.RestrictedAdmin, workspace.ResolveSection<RdpSecuritySettings>(fileId, entry.Id)!.Value.CredentialProtection);
         Assert.Null(workspace.ResolveCredentials(fileId, entry.Id)!.Value.Reference);
         Assert.Equal(missingProfile, Assert.Single(workspace.FindMissingProfiles()).Reference);

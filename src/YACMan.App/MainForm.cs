@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text.Json;
+using YACMan.App.Connections;
 using YACMan.App.Credentials;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
@@ -29,11 +30,11 @@ public partial class MainForm : Form
         InitializeComponent();
         InitializeTreeCommands();
         ToolStripMenuItem settingsMenu = new("&Settings");
-        ToolStripMenuItem globalSettingsItem = new("&Global credentials...");
-        globalSettingsItem.Click += GlobalSettings_Click;
+        ToolStripMenuItem defaultsItem = new("&Default connection settings...");
+        defaultsItem.Click += DefaultConnectionSettings_Click;
         ToolStripMenuItem profilesItem = new("Global credential &profiles...");
         profilesItem.Click += GlobalProfiles_Click;
-        settingsMenu.DropDownItems.AddRange([globalSettingsItem, profilesItem]);
+        settingsMenu.DropDownItems.AddRange([defaultsItem, profilesItem]);
         menuStrip.Items.Add(settingsMenu);
         Shown += MainForm_Shown;
     }
@@ -49,14 +50,14 @@ public partial class MainForm : Form
         dialog.ShowDialog(this);
     }
 
-    private void GlobalSettings_Click(object? sender, EventArgs e)
+    private void DefaultConnectionSettings_Click(object? sender, EventArgs e)
     {
         if (workspace is null || secrets is null)
         {
             return;
         }
 
-        using GlobalCredentialsDialog dialog = new(workspace.Workspace, secrets);
+        using DefaultConnectionSettingsDialog dialog = new(workspace.Workspace, secrets);
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
             RunFileAction(() => workspace.UpdateGlobalSettings(dialog.ResultOverrides, dialog.NewSecret));
@@ -93,6 +94,7 @@ public partial class MainForm : Form
             session = new RdpSessionView { Dock = DockStyle.Fill };
             session.Disconnected += Session_Disconnected;
             session.DisplayResizeStatusChanged += Session_DisplayResizeStatusChanged;
+            session.SettingUnavailable += Session_SettingUnavailable;
             sessionPanel.Controls.Add(session);
             if (session.ClientWarning is not null)
             {
@@ -438,6 +440,7 @@ public partial class MainForm : Form
                 session = new RdpSessionView { Dock = DockStyle.Fill };
                 session.Disconnected += Session_Disconnected;
                 session.DisplayResizeStatusChanged += Session_DisplayResizeStatusChanged;
+                session.SettingUnavailable += Session_SettingUnavailable;
                 sessionPanel.Controls.Add(session);
             }
             activeSelection = selection;
@@ -485,6 +488,7 @@ public partial class MainForm : Form
         session = null;
         old.Disconnected -= Session_Disconnected;
         old.DisplayResizeStatusChanged -= Session_DisplayResizeStatusChanged;
+        old.SettingUnavailable -= Session_SettingUnavailable;
         sessionPanel.Controls.Remove(old);
         old.Dispose();
     }
@@ -531,6 +535,11 @@ public partial class MainForm : Form
             cleanupPending = false;
             connectionBusy = false;
         }
+    }
+
+    private void Session_SettingUnavailable(object? sender, string warning)
+    {
+        MessageBox.Show(this, warning, "RDP setting unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void Session_DisplayResizeStatusChanged(object? sender, string? error)

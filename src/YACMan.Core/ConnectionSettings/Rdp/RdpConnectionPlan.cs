@@ -4,7 +4,7 @@ namespace YACMan.Core.ConnectionSettings.Rdp;
 
 public sealed class RdpConnectionPlan
 {
-    private RdpConnectionPlan(string host, RdpConnectionSettings connection, RdpSecuritySettings? security, RdpLocalResourcesSettings? resources)
+    private RdpConnectionPlan(string host, RdpConnectionSettings connection, RdpSecuritySettings security, RdpLocalResourcesSettings resources)
     {
         Host = host;
         Connection = connection;
@@ -14,8 +14,8 @@ public sealed class RdpConnectionPlan
 
     public string Host { get; }
     public RdpConnectionSettings Connection { get; }
-    public RdpSecuritySettings? Security { get; }
-    public RdpLocalResourcesSettings? Resources { get; }
+    public RdpSecuritySettings Security { get; }
+    public RdpLocalResourcesSettings Resources { get; }
 
     public static RdpConnectionPlan Create(ConnectionWorkspace workspace, Guid fileId, Guid entryId)
     {
@@ -31,16 +31,11 @@ public sealed class RdpConnectionPlan
 
         RdpConnectionSettings connection = workspace.ResolveSection(fileId, entryId, RdpConnectionSettings.Default).Value;
         RdpGatewaySettings gateway = workspace.ResolveSection(fileId, entryId, RdpGatewaySettings.Default).Value;
-        RdpLocalResourcesSettings? resources = workspace.ResolveSection<RdpLocalResourcesSettings>(fileId, entryId)?.Value;
-        RdpSecuritySettings? security = workspace.ResolveSection<RdpSecuritySettings>(fileId, entryId)?.Value;
+        RdpLocalResourcesSettings resources = workspace.ResolveSection(fileId, entryId, RdpLocalResourcesSettings.Default).Value;
+        RdpSecuritySettings security = workspace.ResolveSection(fileId, entryId, RdpSecuritySettings.Default).Value;
         if (gateway.Usage != RdpGatewayUsage.Never)
         {
             throw new NotSupportedException("RDP gateway connections are not yet supported.");
-        }
-
-        if (resources is { WebAuthn: true })
-        {
-            throw new NotSupportedException("WebAuthn redirection cannot be enabled by the embedded RDP client.");
         }
 
         if (resources is { Drives: RdpDriveRedirection.Selected, SelectedDrives.Count: 0 })

@@ -8,6 +8,7 @@ namespace YACMan.App.Connections;
 internal sealed class FileEditDialog : Form
 {
     private readonly CredentialSettingsEditor credentials;
+    private readonly RdpSettingsEditor rdp;
     private readonly SettingsOverrides original;
 
     public FileEditDialog(ConnectionWorkspace workspace, ConnectionDocument file, SecretStore secrets)
@@ -16,8 +17,11 @@ internal sealed class FileEditDialog : Form
         original = file.Overrides;
         SettingsEditingContext context = new(workspace, file.Id, SettingsEditingLevel.File, null);
         credentials = new(context, original.Credentials, secrets);
+        rdp = new(context, original);
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
+        tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
+        tabs.TabPages.Add(new TabPage("SSH settings"));
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
     }
 
@@ -28,12 +32,13 @@ internal sealed class FileEditDialog : Form
     {
         try
         {
+            SettingsOverrides sections = rdp.Apply(original, original.Credentials);
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("File credentials");
-            ResultOverrides = Equals(selection, original.Credentials) ? original : new(original.Sections, selection);
+            ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecret = secret;
             DialogResult = DialogResult.OK;
         }
-        catch (Exception ex) when (ex is ArgumentException or SecretProtectionException)
+        catch (Exception ex) when (ex is ArgumentException or FormatException or SecretProtectionException)
         {
             MessageBox.Show(this, ex.Message, "Invalid settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }

@@ -17,6 +17,42 @@ public sealed class ConnectionEditingTests : IDisposable
     public void Dispose() => Directory.Delete(directory, recursive: true);
 
     [Fact]
+    public void GlobalRdpDefaultsPersistAndApplyToInheritingConnections()
+    {
+        string globalPath = Path.Combine(directory, "global.json");
+        string filePath = Path.Combine(directory, "connections.json");
+        Guid fileId = Guid.NewGuid();
+        ConnectionEntry inherited = new(Guid.NewGuid(), "Inherited", ConnectionType.Rdp, "host");
+        ConnectionEntry overridden = new(Guid.NewGuid(), "Override", ConnectionType.Rdp, "host", new([new RdpConnectionSettings(3395)]));
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [inherited, overridden]);
+        storage.SaveConnection(filePath, new(new ConnectionDocument(fileId, "File", [group]), []));
+        using SecretStore secrets = new([protector], protector);
+        WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
+        session.Open(filePath);
+        SecretReference reference = new(Guid.NewGuid());
+        ProfileSelection credentials = new(null, reference);
+        session.UpdateGlobalSettings(new(credentials: credentials), new(reference, SecretKind.UsernamePassword, "Global"));
+
+        RdpConnectionSettings connection = new(3391);
+        RdpSecuritySettings security = new(RdpServerAuthentication.DoNotConnect, false, false, RdpCredentialProtection.None);
+        session.UpdateGlobalSettings(new([connection, security], credentials));
+        Assert.False(session.IsDirty(fileId));
+        Assert.Equal(SettingsSourceKind.Global, session.Workspace.ResolveSection<RdpConnectionSettings>(fileId, inherited.Id)!.Source.Kind);
+        Assert.Equal(3391, session.Workspace.ResolveSection<RdpConnectionSettings>(fileId, inherited.Id)!.Value.Port);
+        Assert.Equal(3395, session.Workspace.ResolveSection<RdpConnectionSettings>(fileId, overridden.Id)!.Value.Port);
+        Assert.Equal(reference, session.Workspace.ResolveCredentials(fileId, inherited.Id)!.Value.DirectSecret);
+
+        GlobalData saved = storage.LoadGlobal(globalPath);
+        Assert.Equal(3391, saved.Defaults.GetSection<RdpConnectionSettings>()!.Port);
+        Assert.Equal(security, saved.Defaults.GetSection<RdpSecuritySettings>());
+        Assert.Equal(reference, saved.Defaults.Credentials!.DirectSecret);
+        Assert.Equal(reference, Assert.Single(saved.Secrets).Reference);
+        using SecretStore reopenedSecrets = new([protector], protector);
+        WorkspaceSession reopened = WorkspaceSession.Load(globalPath, storage, reopenedSecrets);
+        Assert.Equal(3391, reopened.Workspace.ResolveSection<RdpConnectionSettings>(fileId, inherited.Id)!.Value.Port);
+    }
+
+    [Fact]
     public void EditsRoundTripAndPreserveSettingsProfilesNotesAndSecrets()
     {
         string path = Path.Combine(directory, "file.json");
@@ -297,6 +333,39 @@ public sealed class ConnectionEditingTests : IDisposable
         Assert.Same(before, Assert.Single(session.Files).Document);
         Assert.Empty(secrets.Snapshot());
         Assert.False(session.IsDirty(fileId));
+    }
+
+    [Fact]
+    public void FileRdpEditsPersistAndInheritUnlessOverridden()
+    {
+        string path = Path.Combine(directory, "file-rdp.json");
+        Guid fileId = Guid.NewGuid();
+        ConnectionEntry inherited = new(Guid.NewGuid(), "Inherited", ConnectionType.Rdp, "host");
+        ConnectionEntry overridden = new(Guid.NewGuid(), "Override", ConnectionType.Rdp, "host", new([new RdpConnectionSettings(3395)]));
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [inherited, overridden]);
+        ConnectionDocument file = new(fileId, "File", [group]);
+        storage.SaveConnection(path, new(file, []));
+        using SecretStore secrets = new([protector], protector);
+        WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
+        session.Open(path);
+
+        ConnectionDocument original = Assert.Single(session.Files).Document;
+        RdpConnectionSettings connection = new(3391);
+        RdpSecuritySettings security = new(RdpServerAuthentication.DoNotConnect, false, false, RdpCredentialProtection.None);
+        session.UpdateDocument(ConnectionDocumentEditor.EditFileSettings(original, new([connection, security])));
+        Assert.True(session.IsDirty(fileId));
+        Assert.Same(connection, session.Workspace.ResolveSection<RdpConnectionSettings>(fileId, inherited.Id)!.Value);
+        Assert.Equal(SettingsSourceKind.File, session.Workspace.ResolveSection<RdpConnectionSettings>(fileId, inherited.Id)!.Source.Kind);
+        Assert.Equal(3395, session.Workspace.ResolveSection<RdpConnectionSettings>(fileId, overridden.Id)!.Value.Port);
+        Assert.Same(security, session.Workspace.ResolveSection<RdpSecuritySettings>(fileId, overridden.Id)!.Value);
+
+        session.Save(fileId);
+        ConnectionDocument loaded = storage.LoadConnection(path).Document;
+        Assert.Equal(3391, loaded.Overrides.GetSection<RdpConnectionSettings>()!.Port);
+        Assert.Equal(security, loaded.Overrides.GetSection<RdpSecuritySettings>());
+        ConnectionWorkspace reopened = new([loaded]);
+        Assert.Equal(3391, reopened.ResolveSection<RdpConnectionSettings>(fileId, inherited.Id)!.Value.Port);
+        Assert.Equal(3395, reopened.ResolveSection<RdpConnectionSettings>(fileId, overridden.Id)!.Value.Port);
     }
 
     [Fact]

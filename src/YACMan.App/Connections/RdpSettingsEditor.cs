@@ -12,19 +12,14 @@ internal sealed class RdpSettingsEditor : TabControl
 
     public RdpSettingsEditor(SettingsEditingContext context, SettingsOverrides local)
     {
-        if (context.Level == SettingsEditingLevel.File)
-        {
-            throw new ArgumentException("File-level RDP editing is not yet supported.", nameof(context));
-        }
-
         ConnectionWorkspace workspace = context.Workspace;
-        Guid fileId = context.FileId;
-        Guid? parentId = context.ParentId;
+        Guid? fileId = context.Level == SettingsEditingLevel.Global ? null : context.FileId;
+        bool global = context.Level == SettingsEditingLevel.Global;
         Dock = DockStyle.Fill;
-        connection = new("Connection", workspace.ResolveSection(fileId, parentId, RdpConnectionSettings.Default), local.GetSection<RdpConnectionSettings>(), new ConnectionFields());
-        gateway = new("Gateway", workspace.ResolveSection(fileId, parentId, RdpGatewaySettings.Default), local.GetSection<RdpGatewaySettings>(), new GatewayFields(workspace, fileId));
-        resources = new("Local resources", workspace.ResolveSection<RdpLocalResourcesSettings>(fileId, parentId), local.GetSection<RdpLocalResourcesSettings>(), new ResourceFields());
-        security = new("Security", workspace.ResolveSection<RdpSecuritySettings>(fileId, parentId), local.GetSection<RdpSecuritySettings>(), new SecurityFields());
+        connection = new("Connection", context.InheritedSection(RdpConnectionSettings.Default), local.GetSection<RdpConnectionSettings>(), new ConnectionFields(), global);
+        gateway = new("Gateway", context.InheritedSection(RdpGatewaySettings.Default), local.GetSection<RdpGatewaySettings>(), new GatewayFields(workspace, fileId), global);
+        resources = new("Local resources", context.InheritedSection(RdpLocalResourcesSettings.Default), local.GetSection<RdpLocalResourcesSettings>(), new ResourceFields(), global);
+        security = new("Security", context.InheritedSection(RdpSecuritySettings.Default), local.GetSection<RdpSecuritySettings>(), new SecurityFields(), global);
         TabPages.AddRange([connection.Page, gateway.Page, resources.Page, security.Page]);
     }
 
@@ -54,35 +49,42 @@ internal sealed class RdpSettingsEditor : TabControl
 
     private sealed class Section<T> where T : SettingsSection
     {
-        private readonly CheckBox useOverride = new() { Text = "Override this section", AutoSize = true, Dock = DockStyle.Top };
+        private readonly CheckBox inherit = new() { Text = "Inherit from parent", AutoSize = true, Dock = DockStyle.Top };
         private readonly Label source = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 8) };
         private readonly Fields<T> fields;
         private readonly ResolvedSetting<T>? inherited;
         private readonly T? original;
+        private readonly bool global;
         private T? draft;
         private bool updating;
         public TabPage Page { get; }
 
-        public Section(string title, ResolvedSetting<T>? inherited, T? local, Fields<T> fields)
+        public Section(string title, ResolvedSetting<T>? inherited, T? local, Fields<T> fields, bool global)
         {
             this.fields = fields;
             this.inherited = inherited;
+            this.global = global;
             original = draft = local;
             Page = new TabPage(title) { Padding = new Padding(10), AutoScroll = true };
             fields.Panel.Dock = DockStyle.Top;
             Page.Controls.Add(fields.Panel);
+            if (global)
+            {
+                fields.Write(local ?? inherited?.Value);
+                return;
+            }
             Page.Controls.Add(source);
-            Page.Controls.Add(useOverride);
-            useOverride.Checked = local is not null;
+            Page.Controls.Add(inherit);
+            inherit.Checked = local is null;
             ShowValues();
-            useOverride.CheckedChanged += (_, _) =>
+            inherit.CheckedChanged += (_, _) =>
             {
                 if (updating)
                 {
                     return;
                 }
 
-                if (!useOverride.Checked)
+                if (inherit.Checked)
                 {
                     try { draft = fields.Read(); }
                     catch (ArgumentException ex)
@@ -91,7 +93,7 @@ internal sealed class RdpSettingsEditor : TabControl
                             "Invalid settings", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                         {
                             updating = true;
-                            useOverride.Checked = true;
+                            inherit.Checked = false;
                             updating = false;
                             return;
                         }
@@ -104,36 +106,29 @@ internal sealed class RdpSettingsEditor : TabControl
 
         private void ShowValues()
         {
-            T? value = useOverride.Checked ? draft ?? inherited?.Value : inherited?.Value;
-            source.Text = useOverride.Checked ? "Source: this item" : inherited is null ? "Source: no setting configured" : $"Source: {Describe(inherited.Source)}";
-            fields.Panel.Visible = useOverride.Checked || value is not null;
-            fields.Panel.Enabled = useOverride.Checked;
+            T? value = inherit.Checked ? inherited?.Value : draft ?? inherited?.Value;
+            source.Text = inherit.Checked ? inherited is null ? "Source: no setting configured" : $"Source: {Describe(inherited.Source)}" : "Source: this item";
+            fields.Panel.Visible = !inherit.Checked || value is not null;
+            fields.Panel.Enabled = !inherit.Checked;
             fields.Write(value);
         }
 
         public T? GetValue()
         {
-            if (!useOverride.Checked)
+            if (!global && inherit.Checked)
             {
                 return null;
             }
 
             T value = fields.Read();
-            if (Equals(value, original))
-            {
-                return original;
-            }
+            return SameValues(value, original) ? original : value;
+        }
 
-            if (value is RdpLocalResourcesSettings a && original is RdpLocalResourcesSettings b &&
+        private static bool SameValues(T value, T? other) => Equals(value, other) ||
+            (value is RdpLocalResourcesSettings a && other is RdpLocalResourcesSettings b &&
                 a.SoundPlayback == b.SoundPlayback && a.RecordAudio == b.RecordAudio && a.KeyboardCombinations == b.KeyboardCombinations &&
                 a.Clipboard == b.Clipboard && a.SmartCards == b.SmartCards && a.WebAuthn == b.WebAuthn && a.Ports == b.Ports &&
-                a.Location == b.Location && a.Printers == b.Printers && a.Drives == b.Drives && a.SelectedDrives.SequenceEqual(b.SelectedDrives))
-            {
-                return original;
-            }
-
-            return value;
-        }
+                a.Location == b.Location && a.Printers == b.Printers && a.Drives == b.Drives && a.SelectedDrives.SequenceEqual(b.SelectedDrives));
 
         private static string Describe(SettingsSource source) => source.Kind switch
         {
@@ -200,16 +195,19 @@ internal sealed class RdpSettingsEditor : TabControl
         private readonly TextBox hostname = new();
         private readonly ComboBox profile = new() { DropDownStyle = ComboBoxStyle.DropDownList };
         private string? initialHostname;
-        public GatewayFields(ConnectionWorkspace workspace, Guid fileId)
+        public GatewayFields(ConnectionWorkspace workspace, Guid? fileId)
         {
             foreach (CredentialProfile item in workspace.GlobalProfiles)
             {
                 profile.Items.Add(new ProfileOption($"{item.Name} (global; {item.Id})", new(item.Id)));
             }
 
-            foreach (CredentialProfile item in workspace.Files.First(file => file.Id == fileId).Profiles)
+            if (fileId is { } id)
             {
-                profile.Items.Add(new ProfileOption($"{item.Name} (file; {item.Id})", new(item.Id, fileId)));
+                foreach (CredentialProfile item in workspace.Files.First(file => file.Id == id).Profiles)
+                {
+                    profile.Items.Add(new ProfileOption($"{item.Name} (file; {item.Id})", new(item.Id, id)));
+                }
             }
 
             Row("Usage:", usage); Row("Hostname:", hostname); Row("Credentials:", credentials); Row("Profile:", profile);
@@ -243,7 +241,7 @@ internal sealed class RdpSettingsEditor : TabControl
         private IReadOnlyList<string> initialDrives = [];
         public ResourceFields()
         {
-            webAuthn.Text = "Unsupported; unchecked uses client default";
+            webAuthn.Text = "Unchecked uses client default";
             webAuthn.AutoSize = true;
             Row("Sound playback:", sound); Row("Record audio:", record); Row("Windows keys:", keyboard); Row("Clipboard:", clipboard);
             Row("Smart cards:", cards); Row("WebAuthn:", webAuthn); Row("Ports:", ports); Row("Location:", location); Row("Printers:", printers);
@@ -251,7 +249,7 @@ internal sealed class RdpSettingsEditor : TabControl
         }
         public override void Write(RdpLocalResourcesSettings? value)
         {
-            value ??= new(RdpSoundPlayback.Local, false, RdpKeyboardCombinations.FullScreenOnly, true, false, false, false, false, false, RdpDriveRedirection.None);
+            value ??= RdpLocalResourcesSettings.Default;
             sound.SelectedItem = value.SoundPlayback; record.Checked = value.RecordAudio; keyboard.SelectedItem = value.KeyboardCombinations;
             clipboard.Checked = value.Clipboard; cards.Checked = value.SmartCards; webAuthn.Checked = value.WebAuthn; ports.Checked = value.Ports;
             location.Checked = value.Location; printers.Checked = value.Printers; drives.SelectedItem = value.Drives;
@@ -284,7 +282,7 @@ internal sealed class RdpSettingsEditor : TabControl
         public SecurityFields() { Row("Server authentication:", authentication); Row("Enable CredSSP:", credSsp); Row("Use web account:", webAccount); Row("Credential protection:", protection); }
         public override void Write(RdpSecuritySettings? value)
         {
-            value ??= new(RdpServerAuthentication.Warn, true, false, RdpCredentialProtection.None);
+            value ??= RdpSecuritySettings.Default;
             authentication.SelectedItem = value.ServerAuthentication; credSsp.Checked = value.EnableCredSsp;
             webAccount.Checked = value.UseWebAccount; protection.SelectedItem = value.CredentialProtection;
         }

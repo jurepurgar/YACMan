@@ -12,4 +12,14 @@ internal sealed record SettingsEditingContext(ConnectionWorkspace Workspace, Gui
         SettingsEditingLevel.File => Workspace.GlobalDefaults.Credentials is { } global ? new(global, new(SettingsSourceKind.Global)) : null,
         _ => Workspace.ResolveCredentials(FileId, ParentId)
     };
+
+    public ResolvedSetting<T>? InheritedSection<T>() where T : SettingsSection => Level switch
+    {
+        SettingsEditingLevel.Global => null,
+        SettingsEditingLevel.File => Workspace.GlobalDefaults.GetSection<T>() is { } global ? new(global, new(SettingsSourceKind.Global)) : null,
+        _ => Workspace.ResolveSection<T>(FileId, ParentId)
+    };
+
+    public ResolvedSetting<T> InheritedSection<T>(T protocolDefault) where T : SettingsSection =>
+        InheritedSection<T>() ?? new(protocolDefault, new(SettingsSourceKind.ProtocolDefault));
 }

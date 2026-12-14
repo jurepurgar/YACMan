@@ -29,7 +29,7 @@ public sealed class RdpConnectionPlanTests
         RdpLocalResourcesSettings global = new(RdpSoundPlayback.Local, false, RdpKeyboardCombinations.Local,
             true, false, false, false, false, false, RdpDriveRedirection.None);
         RdpLocalResourcesSettings groupResources = new(RdpSoundPlayback.Remote, true, RdpKeyboardCombinations.Remote,
-            false, true, false, true, true, true, RdpDriveRedirection.Selected, ["C:"]);
+            false, true, true, true, true, true, RdpDriveRedirection.Selected, ["C:"]);
         RdpLocalResourcesSettings entryResources = new(RdpSoundPlayback.DoNotPlay, false, RdpKeyboardCombinations.FullScreenOnly,
             false, false, false, false, false, false, RdpDriveRedirection.All);
         RdpLocalResourcesSettings fileResources = new(RdpSoundPlayback.Local, true, RdpKeyboardCombinations.Local,
@@ -42,7 +42,30 @@ public sealed class RdpConnectionPlanTests
         Assert.Same(global, RdpConnectionPlan.Create(Workspace(false, false, false), fileId, entryId).Resources);
         Assert.Same(fileResources, RdpConnectionPlan.Create(Workspace(true, false, false), fileId, entryId).Resources);
         Assert.Same(groupResources, RdpConnectionPlan.Create(Workspace(true, true, false), fileId, entryId).Resources);
+        Assert.True(RdpConnectionPlan.Create(Workspace(true, true, false), fileId, entryId).Resources.WebAuthn);
         Assert.Same(entryResources, RdpConnectionPlan.Create(Workspace(true, true, true), fileId, entryId).Resources);
+        Assert.False(RdpConnectionPlan.Create(Workspace(true, true, true), fileId, entryId).Resources.WebAuthn);
+    }
+
+    [Fact]
+    public void SecurityDefaultsAndOverridesResolveAtEveryScope()
+    {
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        RdpSecuritySettings global = new(RdpServerAuthentication.DoNotConnect, true, false, RdpCredentialProtection.None);
+        RdpSecuritySettings fileSecurity = new(RdpServerAuthentication.AlwaysConnect, false, false, RdpCredentialProtection.None);
+        RdpSecuritySettings groupSecurity = new(RdpServerAuthentication.Warn, false, false, RdpCredentialProtection.None);
+        RdpSecuritySettings entrySecurity = new(RdpServerAuthentication.DoNotConnect, false, false, RdpCredentialProtection.None);
+        ConnectionWorkspace Workspace(bool useGlobal, bool useFile, bool useGroup, bool useEntry) => new([
+            new ConnectionDocument(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group",
+                [new ConnectionEntry(entryId, "Server", ConnectionType.Rdp, "server", useEntry ? new([entrySecurity]) : new())],
+                useGroup ? new([groupSecurity]) : new())], useFile ? new([fileSecurity]) : new())],
+            useGlobal ? new([global]) : new());
+
+        Assert.Same(RdpSecuritySettings.Default, RdpConnectionPlan.Create(Workspace(false, false, false, false), fileId, entryId).Security);
+        Assert.Same(global, RdpConnectionPlan.Create(Workspace(true, false, false, false), fileId, entryId).Security);
+        Assert.Same(fileSecurity, RdpConnectionPlan.Create(Workspace(false, true, false, false), fileId, entryId).Security);
+        Assert.Same(groupSecurity, RdpConnectionPlan.Create(Workspace(true, true, true, false), fileId, entryId).Security);
+        Assert.Same(entrySecurity, RdpConnectionPlan.Create(Workspace(true, true, true, true), fileId, entryId).Security);
     }
 
     [Fact]
@@ -54,15 +77,27 @@ public sealed class RdpConnectionPlanTests
                 [new ConnectionEntry(entryId, "Server", type, "server", new(sections))])])]);
         RdpConnectionPlan defaultPlan = RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp), fileId, entryId);
         Assert.Same(RdpConnectionSettings.Default, defaultPlan.Connection);
-        Assert.Null(defaultPlan.Security);
-        Assert.Null(defaultPlan.Resources);
+        Assert.Same(RdpSecuritySettings.Default, defaultPlan.Security);
+        Assert.Same(RdpLocalResourcesSettings.Default, defaultPlan.Resources);
+        Assert.Equal(RdpServerAuthentication.Warn, defaultPlan.Security.ServerAuthentication);
+        Assert.True(defaultPlan.Security.EnableCredSsp);
+        Assert.False(defaultPlan.Security.UseWebAccount);
+        Assert.Equal(RdpCredentialProtection.None, defaultPlan.Security.CredentialProtection);
+        Assert.Equal(RdpSoundPlayback.Local, defaultPlan.Resources.SoundPlayback);
+        Assert.False(defaultPlan.Resources.RecordAudio);
+        Assert.Equal(RdpKeyboardCombinations.FullScreenOnly, defaultPlan.Resources.KeyboardCombinations);
+        Assert.True(defaultPlan.Resources.Clipboard);
+        Assert.False(defaultPlan.Resources.SmartCards);
+        Assert.False(defaultPlan.Resources.WebAuthn);
+        Assert.False(defaultPlan.Resources.Ports);
+        Assert.False(defaultPlan.Resources.Location);
+        Assert.False(defaultPlan.Resources.Printers);
+        Assert.Equal(RdpDriveRedirection.None, defaultPlan.Resources.Drives);
+        Assert.Empty(defaultPlan.Resources.SelectedDrives);
         Assert.Throws<NotSupportedException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Ssh), fileId, entryId));
         Assert.Throws<KeyNotFoundException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp), fileId, Guid.NewGuid()));
         Assert.Throws<NotSupportedException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp,
             new RdpGatewaySettings(RdpGatewayUsage.Always, "gateway")), fileId, entryId));
-        Assert.Throws<NotSupportedException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp,
-            new RdpLocalResourcesSettings(RdpSoundPlayback.Local, false, RdpKeyboardCombinations.Local,
-                false, false, true, false, false, false, RdpDriveRedirection.None)), fileId, entryId));
         Assert.Throws<ArgumentException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp,
             new RdpLocalResourcesSettings(RdpSoundPlayback.Local, false, RdpKeyboardCombinations.Local,
                 false, false, false, false, false, false, RdpDriveRedirection.Selected)), fileId, entryId));

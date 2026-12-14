@@ -8,6 +8,10 @@ public enum RdpDriveRedirection { None, All, Selected }
 
 public sealed record RdpLocalResourcesSettings : SettingsSection
 {
+    public static RdpLocalResourcesSettings Default { get; } = new(
+        RdpSoundPlayback.Local, false, RdpKeyboardCombinations.FullScreenOnly,
+        true, false, false, false, false, false, RdpDriveRedirection.None);
+
     public RdpLocalResourcesSettings(RdpSoundPlayback soundPlayback, bool recordAudio,
         RdpKeyboardCombinations keyboardCombinations, bool clipboard, bool smartCards, bool webAuthn,
         bool ports, bool location, bool printers, RdpDriveRedirection drives, IReadOnlyList<string>? selectedDrives = null)
