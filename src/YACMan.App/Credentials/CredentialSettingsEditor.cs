@@ -25,7 +25,10 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
     private readonly TextBox lapsDomain = new();
     private readonly ComboBox lapsIdentity = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Label lapsDomainLabel, lapsIdentityLabel;
+    private readonly Label usernameLabel, domainLabel, passwordModeLabel, passwordLabel;
     private readonly Label credentialSource = new() { AutoSize = true };
+    private readonly Label credentialSummary = new() { AutoSize = true };
+    private readonly Label credentialExplanation = new() { AutoSize = true };
     private readonly Label featureNotice = new() { AutoSize = true };
     private readonly SettingsEditingContext context;
     private readonly ProfileSelection? original;
@@ -61,26 +64,44 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         PopulateCredentials();
         DialogLayout.AddRow(this, "Credentials:", credentialBox);
         DialogLayout.AddRow(this, "", credentialSource);
+        DialogLayout.AddRow(this, "", credentialSummary);
         DialogLayout.AddRow(this, "", replaceDirect);
         lapsDomainLabel = DialogLayout.AddRow(this, "LAPS domain:", lapsDomain);
         lapsIdentityLabel = DialogLayout.AddRow(this, "LAPS lookup identity:", lapsIdentity);
-        DialogLayout.AddRow(this, "Username:", username);
-        DialogLayout.AddRow(this, "Account domain:", domain);
-        DialogLayout.AddRow(this, "Password handling:", passwordModeBox);
-        DialogLayout.AddRow(this, "Password:", password);
+        usernameLabel = DialogLayout.AddRow(this, "Username:", username);
+        domainLabel = DialogLayout.AddRow(this, "Account domain:", domain);
+        passwordLabel = DialogLayout.AddRow(this, "Password:", password);
+        passwordModeLabel = DialogLayout.AddRow(this, "Password handling:", passwordModeBox);
+        DialogLayout.AddRow(this, "", credentialExplanation);
         DialogLayout.AddRow(this, "", featureNotice);
+        credentialBox.SizeChanged += CredentialBox_SizeChanged;
         credentialBox.SelectedIndexChanged += (_, _) => UpdateControls();
         lapsIdentity.SelectedIndexChanged += (_, _) => UpdateControls();
         replaceDirect.CheckedChanged += (_, _) => UpdateControls();
         passwordModeBox.SelectedIndexChanged += (_, _) => UpdateControls();
+        CredentialBox_SizeChanged(credentialBox, EventArgs.Empty);
         UpdateControls();
+    }
+
+    private void CredentialBox_SizeChanged(object? sender, EventArgs e)
+    {
+        if (credentialBox.Width > 0)
+        {
+            Size maximumSize = new(credentialBox.Width, 0);
+            credentialSource.MaximumSize = maximumSize;
+            credentialSummary.MaximumSize = maximumSize;
+            credentialExplanation.MaximumSize = maximumSize;
+        }
     }
 
     private void PopulateCredentials()
     {
         if (!profileEditor)
         {
-            credentialBox.Items.Add(new Choice(context.Level == SettingsEditingLevel.Global ? "Default (no credentials)" : "Inherit", CredentialMode.Inherit));
+            if (context.Level != SettingsEditingLevel.Global)
+            {
+                credentialBox.Items.Add(new Choice("Inherit", CredentialMode.Inherit));
+            }
             credentialBox.Items.Add(new Choice("No credentials", CredentialMode.None));
         }
         credentialBox.Items.Add(new Choice("Username and password", CredentialMode.Direct));
@@ -89,14 +110,14 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         {
             foreach (CredentialProfile profile in context.Workspace.GlobalProfiles)
             {
-                credentialBox.Items.Add(new Choice($"{profile.Name} (global; {profile.Id})", CredentialMode.Profile, new(profile.Id)));
+                credentialBox.Items.Add(new Choice($"{profile.Name} (global, {profile.Id})", CredentialMode.Profile, new(profile.Id)));
             }
 
             if (context.Level != SettingsEditingLevel.Global)
             {
                 foreach (CredentialProfile profile in context.Workspace.Files.First(file => file.Id == context.FileId).Profiles)
                 {
-                    credentialBox.Items.Add(new Choice($"{profile.Name} (file; {profile.Id})", CredentialMode.Profile, new(profile.Id, context.FileId)));
+                    credentialBox.Items.Add(new Choice($"{profile.Name} (file, {profile.Id})", CredentialMode.Profile, new(profile.Id, context.FileId)));
                 }
             }
         }
@@ -108,16 +129,16 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         if (selected is null)
         {
             ProfileReference missing = original?.Reference ?? throw new InvalidOperationException("Direct credentials are only supported on connections.");
-            selected = new($"Missing profile ({missing.ProfileId}; scope {missing.FileId?.ToString() ?? "global"})", CredentialMode.Profile, missing);
+            selected = new($"Missing profile ({missing.ProfileId}, scope {missing.FileId?.ToString() ?? "global"})", CredentialMode.Profile, missing);
             credentialBox.Items.Add(selected);
         }
         credentialBox.SelectedItem = selected;
         ResolvedSetting<ProfileSelection>? inherited = context.InheritedCredentials;
         string inheritedValue = inherited?.Value.Reference is { } inheritedReference
             ? credentialBox.Items.Cast<Choice>().FirstOrDefault(item => item.Reference == inheritedReference)?.Text
-                ?? $"Missing profile ({inheritedReference.ProfileId}; scope {inheritedReference.FileId?.ToString() ?? "global"})"
+                ?? $"Missing profile ({inheritedReference.ProfileId}, scope {inheritedReference.FileId?.ToString() ?? "global"})"
             : inherited?.Value.Laps is not null ? "LAPS" : inherited?.Value.DirectSecret is not null ? "Username and password" : "No credentials";
-        credentialSource.Text = inherited is null ? "Inherited: no credentials configured" : $"Inherited: {inheritedValue}; source: {inherited.Source.Kind}";
+        credentialSource.Text = inherited is null ? "Inherited: no credentials configured" : $"Inherited: {inheritedValue}, source: {inherited.Source.Kind}";
         if (original?.Laps is { } laps)
         {
             lapsDomain.Text = laps.Domain;
@@ -157,7 +178,12 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         lapsDomain.Enabled = lapsIdentity.Enabled = laps && edit;
         featureNotice.Visible = laps;
         featureNotice.Text = "LAPS lookup is not yet implemented.";
-        bool account = edit && (mode == CredentialMode.Direct || (laps && lapsIdentity.SelectedIndex == 1));
+        bool showAccount = mode == CredentialMode.Direct || (laps && lapsIdentity.SelectedIndex == 1);
+        usernameLabel.Visible = username.Visible = showAccount;
+        domainLabel.Visible = domain.Visible = showAccount;
+        passwordModeLabel.Visible = passwordModeBox.Visible = showAccount;
+        passwordLabel.Visible = password.Visible = showAccount;
+        bool account = edit && showAccount;
         username.Enabled = domain.Enabled = passwordModeBox.Enabled = account;
         password.Enabled = account && passwordModeBox.SelectedItem is PasswordChoice { ProviderId: not null };
         if (!password.Enabled)
@@ -166,6 +192,90 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         }
 
         credentialSource.Visible = mode == CredentialMode.Inherit && context.Level != SettingsEditingLevel.Global;
+        bool showSummary = mode is CredentialMode.Inherit or CredentialMode.Profile;
+        credentialSummary.Visible = showSummary;
+        credentialExplanation.Visible = mode == CredentialMode.None || showAccount;
+        if (mode == CredentialMode.None)
+        {
+            credentialExplanation.Text = NoCredentialsExplanation;
+        }
+        else if (showAccount && passwordModeBox.SelectedItem is PasswordChoice passwordChoice)
+        {
+            credentialExplanation.Text = DescribePasswordHandling(passwordChoice.ProviderId, passwordChoice.Available, context.Level == SettingsEditingLevel.Global);
+        }
+
+        if (showSummary)
+        {
+            ProfileSelection? selection = mode == CredentialMode.Inherit ? context.InheritedCredentials?.Value
+                : new ProfileSelection(((Choice)credentialBox.SelectedItem!).Reference);
+            credentialSummary.Text = DescribeSelection(selection);
+        }
+    }
+
+    private const string NoCredentialsExplanation = "YACMan will not provide credentials. When connecting over RDP, the RDP client may ask for credentials.";
+
+    private string DescribeSelection(ProfileSelection? selection)
+    {
+        SecretReference? reference = selection?.DirectSecret;
+        LapsSettings? laps = selection?.Laps;
+        if (selection?.Reference is { } profileReference)
+        {
+            IReadOnlyList<CredentialProfile>? profiles = profileReference.FileId is null ? context.Workspace.GlobalProfiles
+                : profileReference.FileId == context.FileId ? context.Workspace.Files.FirstOrDefault(file => file.Id == context.FileId)?.Profiles : null;
+            CredentialProfile? profile = profiles?.FirstOrDefault(item => item.Id == profileReference.ProfileId);
+            if (profile is null)
+            {
+                return $"Credential profile {profileReference.ProfileId} is missing or unavailable.";
+            }
+            reference = profile.Secret;
+            laps = profile.Laps;
+            if (reference is null && laps is null)
+            {
+                return "The selected credential profile has no secret configured.";
+            }
+        }
+
+        string lapsDetails = laps is null ? "" : $"LAPS domain: {laps.Domain}\nLAPS lookup identity: {(laps.UseCurrentAccount ? "Current Windows account" : "Specified lookup account")}\nLAPS lookup is not yet implemented.\n";
+        if (laps?.UseCurrentAccount == true)
+        {
+            return lapsDetails.TrimEnd();
+        }
+        if (reference is null)
+        {
+            return NoCredentialsExplanation;
+        }
+
+        ProtectedSecret? secret = secrets.Snapshot().FirstOrDefault(item => item.Reference == reference);
+        if (secret is null)
+        {
+            return lapsDetails + "The selected credential secret is missing.";
+        }
+        if (secret.Kind != SecretKind.UsernamePassword || string.IsNullOrWhiteSpace(secret.Username))
+        {
+            return lapsDetails + "The selected secret is not a valid username and password credential.";
+        }
+
+        bool available = secret.ProviderId is null || secrets.ProtectorIds.Contains(secret.ProviderId);
+        string handling = secret.ProviderId is null ? "Ask when needed (do not save)"
+            : !available ? $"Unavailable protector: {secret.ProviderId}"
+            : secret.ProviderId == DpapiSecretProtector.ProviderId ? "Save with DPAPI" : $"Save with {secret.ProviderId}";
+        return $"{lapsDetails}Username: {secret.Username}\nAccount domain: {secret.Domain ?? "(not set)"}\nPassword handling: {handling}\n\n{DescribePasswordHandling(secret.ProviderId, available, reference.FileId is null)}";
+    }
+
+    private static string DescribePasswordHandling(string? providerId, bool available, bool global)
+    {
+        if (!available)
+        {
+            return $"The saved password protector '{providerId}' is unavailable. You will be asked for the password when needed.";
+        }
+        if (providerId is null)
+        {
+            return "The password is not saved. You will be asked for it on first use in each application session. It is encrypted with DPAPI and kept in memory for subsequent use.";
+        }
+        string destination = global ? "global settings" : "the connection file";
+        return providerId == DpapiSecretProtector.ProviderId
+            ? $"When saved, the password is encrypted with DPAPI for the current Windows user and stored in {destination}."
+            : $"When saved, the password is encrypted by '{providerId}' and stored in {destination}.";
     }
 
     public (ProfileSelection? Selection, ProtectedSecret? NewSecret) Read(string secretName)
