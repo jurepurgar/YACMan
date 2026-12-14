@@ -41,6 +41,7 @@ public sealed class RdpSessionView : UserControl
             Controls.Add(host);
             ((ISupportInitialize)host).EndInit();
             host.ClientSizeChanged += Host_ClientSizeChanged;
+            host.VisibleChanged += Host_ClientSizeChanged;
             resizeTimer.Tick += ResizeTimer_Tick;
         }
         catch
@@ -128,13 +129,17 @@ public sealed class RdpSessionView : UserControl
         client.Connect();
     }
 
-    public void Disconnect()
+    public bool Disconnect()
     {
         IMsRdpClient9 client = Client;
-        if (client.Connected != 0)
+        if (client.Connected != 1)
         {
-            client.Disconnect();
+            // Disposing the control also cancels a connection that is still being established.
+            return false;
         }
+
+        client.Disconnect();
+        return true;
     }
 
     private void Client_OnConnected(object? sender, EventArgs e)
@@ -172,7 +177,7 @@ public sealed class RdpSessionView : UserControl
     private void ScheduleDisplayResize()
     {
         resizeTimer.Stop();
-        if (connected && displayReady && host.ClientSize.Width > 0 && host.ClientSize.Height > 0 &&
+        if (connected && displayReady && host.Visible && host.ClientSize.Width > 0 && host.ClientSize.Height > 0 &&
             FindForm()?.WindowState != FormWindowState.Minimized && GetDesktopSize() != lastRequestedSize)
         {
             resizeTimer.Start();
@@ -182,7 +187,7 @@ public sealed class RdpSessionView : UserControl
     private void ResizeTimer_Tick(object? sender, EventArgs e)
     {
         resizeTimer.Stop();
-        if (!connected || !displayReady || host.ClientSize.Width <= 0 || host.ClientSize.Height <= 0 ||
+        if (!connected || !displayReady || !host.Visible || host.ClientSize.Width <= 0 || host.ClientSize.Height <= 0 ||
             FindForm()?.WindowState == FormWindowState.Minimized)
         {
             return;

@@ -8,7 +8,6 @@ namespace YACMan.App;
 
 public partial class MainForm
 {
-    private sealed record TreeSelection(Guid FileId, Guid? GroupId, Guid? EntryId);
     private readonly ContextMenuStrip treeMenu = new();
     private readonly ToolStripMenuItem connectItem = new("&Connect");
     private readonly ToolStripMenuItem disconnectItem = new("&Disconnect");
@@ -71,21 +70,19 @@ public partial class MainForm
         previous?.Dispose();
     }
 
-    private void UpdateActiveEntryIcon()
+    private TreeNode? FindEntryNode(TreeSelection selection) => connectionTree.Nodes.Cast<TreeNode>()
+        .SelectMany(root => root.Nodes.Cast<TreeNode>())
+        .SelectMany(group => group.Nodes.Cast<TreeNode>())
+        .FirstOrDefault(node => Equals(node.Tag, selection));
+
+    private void UpdateEntryIcon(SessionState state)
     {
-        if (activeSelection is not { } active || workspace is null)
+        TreeSelection selection = state.Selection;
+        ConnectionEntry? entry = workspace?.Files.FirstOrDefault(file => file.Document.Id == selection.FileId)?.Document.Groups
+            .FirstOrDefault(group => group.Id == selection.GroupId)?.Entries.FirstOrDefault(item => item.Id == selection.EntryId);
+        if (entry is not null && FindEntryNode(selection) is { } node)
         {
-            return;
-        }
-        ConnectionEntry? entry = workspace.Files.FirstOrDefault(file => file.Document.Id == active.FileId)?.Document.Groups
-            .FirstOrDefault(group => group.Id == active.GroupId)?.Entries.FirstOrDefault(item => item.Id == active.EntryId);
-        TreeNode? node = connectionTree.Nodes.Cast<TreeNode>()
-            .SelectMany(root => root.Nodes.Cast<TreeNode>())
-            .SelectMany(group => group.Nodes.Cast<TreeNode>())
-            .FirstOrDefault(item => item.Tag is TreeSelection selection && IsActiveEntry(selection));
-        if (entry is not null && node is not null)
-        {
-            string key = TreeIcons.EntryKey(entry.ConnectionType, sessionConnected);
+            string key = TreeIcons.EntryKey(entry.ConnectionType, state.Connected);
             node.ImageKey = node.SelectedImageKey = key;
         }
     }
@@ -113,9 +110,10 @@ public partial class MainForm
             return;
         }
         bool isEntry = selection.EntryId is not null;
+        bool hasSession = sessions.TryGetValue(selection, out SessionState? state);
         connectItem.Visible = disconnectItem.Visible = isEntry;
-        connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !connectionActive && !connectionBusy && !cleanupFailed;
-        disconnectItem.Enabled = isEntry && connectionActive && !connectionBusy && !cleanupPending && !cleanupFailed && IsActiveEntry(selection);
+        connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !connectionBusy && !hasSession;
+        disconnectItem.Enabled = hasSession && !connectionBusy && !state!.CleanupPending && !state.CleanupFailed;
         addGroupItem.Visible = selection.GroupId is null;
         addServerItem.Visible = selection.GroupId is not null && selection.EntryId is null;
         editItem.Visible = true;
@@ -128,26 +126,23 @@ public partial class MainForm
 
     private void DisconnectItem_Click(object? sender, EventArgs e)
     {
-        if (connectionTree.SelectedNode?.Tag is TreeSelection selection && IsActiveEntry(selection) &&
-            connectionActive && !connectionBusy && !cleanupPending && !cleanupFailed)
+        if (connectionTree.SelectedNode?.Tag is TreeSelection selection && sessions.TryGetValue(selection, out SessionState? state) &&
+            !connectionBusy && !state.CleanupPending && !state.CleanupFailed)
         {
-            DisconnectSession();
+            DisconnectSession(state);
         }
     }
 
     private async void ConnectionTree_NodeMouseDoubleClick(object? sender, TreeNodeMouseClickEventArgs e)
     {
-        if (e.Button != MouseButtons.Left || e.Node.Tag is not TreeSelection { EntryId: not null })
+        if (e.Button != MouseButtons.Left || e.Node is not { Tag: TreeSelection { EntryId: not null } } node)
         {
             return;
         }
 
-        connectionTree.SelectedNode = e.Node;
+        connectionTree.SelectedNode = node;
         await ConnectSelectedAsync();
     }
-
-    private bool IsActiveEntry(TreeSelection selection) => activeSelection is { } active &&
-        selection.FileId == active.FileId && selection.EntryId == active.EntryId;
 
     private void FileProfiles_Click(object? sender, EventArgs e)
     {
@@ -250,10 +245,10 @@ public partial class MainForm
         }
 
         ConnectionGroup group = file.Document.Groups.First(item => item.Id == groupId);
-        if (activeSelection is { } active && active.FileId == selection.FileId &&
-            (selection.EntryId is null ? active.GroupId == groupId : IsActiveEntry(selection)))
+        if (sessions.Keys.Any(active => active.FileId == selection.FileId && active.GroupId == groupId &&
+            (selection.EntryId is null || active.EntryId == selection.EntryId)))
         {
-            MessageBox.Show(this, "Disconnect the active server before deleting it or its group.", "Active connection", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Disconnect all active servers before deleting them or their group.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         string name = selection.EntryId is { } entryId ? group.Entries.First(item => item.Id == entryId).Name : group.Name;
