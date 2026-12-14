@@ -8,6 +8,7 @@ namespace YACMan.App.Connections;
 internal sealed class GroupEditDialog : Form
 {
     private readonly TextBox nameBox = new() { Dock = DockStyle.Fill };
+    private readonly ComboBox colorBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed };
     private readonly CredentialSettingsEditor credentials;
     private readonly RdpSettingsEditor rdp;
     private readonly SettingsOverrides original;
@@ -20,8 +21,16 @@ internal sealed class GroupEditDialog : Form
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original);
         nameBox.Text = group?.Name;
+        colorBox.Items.Add("Default");
+        foreach (GroupColor color in Enum.GetValues<GroupColor>())
+        {
+            colorBox.Items.Add(color);
+        }
+        colorBox.SelectedItem = group?.Color is { } selectedColor ? selectedColor : "Default";
+        colorBox.DrawItem += ColorBox_DrawItem;
         TableLayoutPanel identity = DialogLayout.Fields();
         DialogLayout.AddRow(identity, "&Name:", nameBox);
+        DialogLayout.AddRow(identity, "&Color:", colorBox);
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
@@ -30,8 +39,25 @@ internal sealed class GroupEditDialog : Form
     }
 
     public string ItemName => nameBox.Text.Trim();
+    public GroupColor? Color => colorBox.SelectedItem is GroupColor color ? color : null;
     public SettingsOverrides ResultOverrides { get; private set; } = SettingsOverrides.Empty;
     public ProtectedSecret? NewSecret { get; private set; }
+
+    private void ColorBox_DrawItem(object? sender, DrawItemEventArgs e)
+    {
+        if (e.Index < 0)
+        {
+            return;
+        }
+        e.DrawBackground();
+        object item = colorBox.Items[e.Index];
+        Color color = item is GroupColor selected ? TreeIcons.GroupColorValue(selected) : SystemColors.GrayText;
+        int size = Math.Max(1, e.Bounds.Height - 6);
+        using SolidBrush brush = new(color);
+        e.Graphics.FillRectangle(brush, e.Bounds.Left + 3, e.Bounds.Top + 3, size, size);
+        TextRenderer.DrawText(e.Graphics, item.ToString(), e.Font, new Rectangle(e.Bounds.Left + size + 8, e.Bounds.Top, e.Bounds.Width - size - 8, e.Bounds.Height), e.ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        e.DrawFocusRectangle();
+    }
 
     private void Confirm_Click(object? sender, EventArgs e)
     {

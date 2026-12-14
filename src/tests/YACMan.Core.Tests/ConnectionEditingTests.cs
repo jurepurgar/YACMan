@@ -211,6 +211,53 @@ public sealed class ConnectionEditingTests : IDisposable
     }
 
     [Fact]
+    public void GroupColorSurvivesEditsAndSaveAndCanBeCleared()
+    {
+        string path = Path.Combine(directory, "color.json");
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host");
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], color: GroupColor.Blue);
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [group]);
+        storage.SaveConnection(path, new(document, []));
+        using SecretStore secrets = new([protector], protector);
+        WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
+        session.Open(path);
+        document = Assert.Single(session.Files).Document;
+        document = ConnectionDocumentEditor.RenameGroup(document, group.Id, "Renamed");
+        document = ConnectionDocumentEditor.EditGroup(document, group.Id, "Renamed", group.Overrides);
+        ConnectionEntry other = new(Guid.NewGuid(), "Other", ConnectionType.Ssh, "host");
+        document = ConnectionDocumentEditor.AddEntry(document, group.Id, other);
+        document = ConnectionDocumentEditor.EditEntry(document, group.Id, other.Id, "Updated", ConnectionType.Rdp, "host");
+        document = ConnectionDocumentEditor.EditEntry(document, group.Id, other.Id, "Updated again", "host", SettingsOverrides.Empty);
+        document = ConnectionDocumentEditor.DeleteEntry(document, group.Id, other.Id);
+        Assert.Equal(GroupColor.Blue, Assert.Single(document.Groups).Color);
+        session.UpdateDocument(document);
+        session.Save(document.Id);
+        document = storage.LoadConnection(path).Document;
+        Assert.Equal(GroupColor.Blue, Assert.Single(document.Groups).Color);
+        Assert.Contains("\"color\": \"Blue\"", File.ReadAllText(path));
+        document = ConnectionDocumentEditor.EditGroup(document, group.Id, "Renamed", Assert.Single(document.Groups).Overrides, null);
+        session.UpdateDocument(document);
+        Assert.True(session.IsDirty(document.Id));
+        session.Save(document.Id);
+        Assert.Null(Assert.Single(storage.LoadConnection(path).Document.Groups).Color);
+        Assert.DoesNotContain("\"color\"", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void AllGroupColorPresetsRoundTrip()
+    {
+        GroupColor[] colors = Enum.GetValues<GroupColor>();
+        ConnectionGroup[] groups = colors.Select(color => new ConnectionGroup(Guid.NewGuid(), color.ToString(), [], color: color)).ToArray();
+        ConnectionDocument document = new(Guid.NewGuid(), "File", groups);
+        string path = Path.Combine(directory, "palette.json");
+
+        storage.SaveConnection(path, new(document, []));
+
+        Assert.Equal(colors, storage.LoadConnection(path).Document.Groups.Select(group => group.Color!.Value));
+        Assert.Equal(1, JsonFileStorage.CurrentVersion);
+    }
+
+    [Fact]
     public void DirectCredentialsRoundTripAndFailedSaveKeepsBothSecrets()
     {
         string path = Path.Combine(directory, "private.json");
@@ -244,7 +291,7 @@ public sealed class ConnectionEditingTests : IDisposable
         Assert.Equal(second, Assert.Single(Assert.Single(loaded.Document.Groups).Entries).Overrides.Credentials!.DirectSecret);
         Assert.True(Assert.Single(loaded.Secrets).IsMemoryOnly);
         Assert.Equal("new user", Assert.Single(loaded.Secrets).Username);
-        Assert.Equal(JsonFileStorage.CurrentVersion, 1);
+        Assert.Equal(1, JsonFileStorage.CurrentVersion);
     }
 
     [Fact]

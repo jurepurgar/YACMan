@@ -61,6 +61,7 @@ partial class MainForm
         workspaceSplit.SplitterDistance = 240;
         workspaceSplit.Panel1.Controls.Add(connectionTree);
         workspaceSplit.Panel2.Controls.Add(sessionPanel);
+        connectionTree.BorderStyle = BorderStyle.None;
         connectionTree.Dock = DockStyle.Fill;
         connectionTree.HideSelection = false;
         connectionTree.ShowNodeToolTips = true;

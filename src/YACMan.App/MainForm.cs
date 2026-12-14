@@ -23,11 +23,14 @@ public partial class MainForm : Form
     private bool connectionActive;
     private bool cleanupPending;
     private bool cleanupFailed;
+    private bool sessionConnected;
     private TreeSelection? activeSelection;
+    private TreeIcons? treeIcons;
 
     public MainForm()
     {
         InitializeComponent();
+        InitializeTreeIcons();
         InitializeTreeCommands();
         ToolStripMenuItem settingsMenu = new("&Settings");
         ToolStripMenuItem defaultsItem = new("&Default connection settings...");
@@ -92,6 +95,7 @@ public partial class MainForm : Form
         try
         {
             session = new RdpSessionView { Dock = DockStyle.Fill };
+            session.Connected += Session_Connected;
             session.Disconnected += Session_Disconnected;
             session.DisplayResizeStatusChanged += Session_DisplayResizeStatusChanged;
             session.SettingUnavailable += Session_SettingUnavailable;
@@ -310,16 +314,18 @@ public partial class MainForm : Form
             {
                 Guid fileId = file.Document.Id;
                 TreeSelection fileSelection = new(fileId, null, null);
-                TreeNode root = new(file.Document.Name + (workspace.IsDirty(fileId) ? " *" : "")) { Tag = fileSelection, ToolTipText = file.Path };
+                TreeNode root = new(file.Document.Name + (workspace.IsDirty(fileId) ? " *" : "")) { Tag = fileSelection, ToolTipText = file.Path, ImageKey = "file", SelectedImageKey = "file" };
                 TreeNode? selectedNode = null;
                 foreach (ConnectionGroup group in file.Document.Groups)
                 {
                     TreeSelection groupSelection = new(fileId, group.Id, null);
-                    TreeNode groupNode = new(group.Name) { Tag = groupSelection };
+                    string groupIcon = TreeIcons.GroupKey(group.Color);
+                    TreeNode groupNode = new(group.Name) { Tag = groupSelection, ImageKey = groupIcon, SelectedImageKey = groupIcon };
                     foreach (ConnectionEntry entry in group.Entries)
                     {
                         TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
-                        TreeNode entryNode = new(entry.Name) { Tag = entrySelection };
+                        string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, sessionConnected && IsActiveEntry(entrySelection));
+                        TreeNode entryNode = new(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon };
                         groupNode.Nodes.Add(entryNode);
                         if (selected == entrySelection && selectPath is null)
                         {
@@ -353,7 +359,7 @@ public partial class MainForm : Form
             }
             foreach (FileRestoreFailure failure in workspace.Failures)
             {
-                connectionTree.Nodes.Add(new TreeNode($"Unavailable: {failure.Path}") { Tag = failure, ToolTipText = failure.Error.Message });
+                connectionTree.Nodes.Add(new TreeNode($"Unavailable: {failure.Path}") { Tag = failure, ToolTipText = failure.Error.Message, ImageKey = "unavailable", SelectedImageKey = "unavailable" });
             }
             bool hasFile = SelectedFile() is not null;
             saveFileMenuItem.Enabled = hasFile;
@@ -438,6 +444,7 @@ public partial class MainForm : Form
             if (session is null)
             {
                 session = new RdpSessionView { Dock = DockStyle.Fill };
+                session.Connected += Session_Connected;
                 session.Disconnected += Session_Disconnected;
                 session.DisplayResizeStatusChanged += Session_DisplayResizeStatusChanged;
                 session.SettingUnavailable += Session_SettingUnavailable;
@@ -450,6 +457,8 @@ public partial class MainForm : Form
         catch (Exception ex)
         {
             connectionActive = false;
+            sessionConnected = false;
+            UpdateActiveEntryIcon();
             activeSelection = null;
             string message = ex.Message;
             try { DisposeSession(); }
@@ -486,6 +495,7 @@ public partial class MainForm : Form
         }
 
         session = null;
+        old.Connected -= Session_Connected;
         old.Disconnected -= Session_Disconnected;
         old.DisplayResizeStatusChanged -= Session_DisplayResizeStatusChanged;
         old.SettingUnavailable -= Session_SettingUnavailable;
@@ -505,8 +515,16 @@ public partial class MainForm : Form
         }
     }
 
+    private void Session_Connected(object? sender, EventArgs e)
+    {
+        sessionConnected = true;
+        UpdateActiveEntryIcon();
+    }
+
     private async void Session_Disconnected(object? sender, int reason)
     {
+        sessionConnected = false;
+        UpdateActiveEntryIcon();
         cleanupPending = true;
         connectionBusy = true;
         await Task.Yield();

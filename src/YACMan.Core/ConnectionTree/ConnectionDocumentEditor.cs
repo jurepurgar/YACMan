@@ -18,14 +18,20 @@ public static class ConnectionDocumentEditor
     }
 
     public static ConnectionDocument RenameGroup(ConnectionDocument document, Guid groupId, string name) =>
-        UpdateGroup(document, groupId, group => new(group.Id, name, group.Entries, group.Overrides));
+        UpdateGroup(document, groupId, group => new(group.Id, name, group.Entries, group.Overrides, group.Color));
 
     public static ConnectionDocument EditGroup(ConnectionDocument document, Guid groupId, string name, SettingsOverrides overrides)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        return EditGroup(document, groupId, name, overrides, FindGroup(document, groupId).Color);
+    }
+
+    public static ConnectionDocument EditGroup(ConnectionDocument document, Guid groupId, string name, SettingsOverrides overrides, GroupColor? color)
+    {
         ArgumentNullException.ThrowIfNull(overrides);
         return UpdateGroup(document, groupId, group =>
-            group.Name == name && ReferenceEquals(group.Overrides, overrides)
-                ? group : new(group.Id, name, group.Entries, overrides));
+            group.Name == name && ReferenceEquals(group.Overrides, overrides) && group.Color == color
+                ? group : new(group.Id, name, group.Entries, overrides, color));
     }
 
     public static ConnectionDocument DeleteGroup(ConnectionDocument document, Guid groupId)
@@ -38,7 +44,7 @@ public static class ConnectionDocumentEditor
     public static ConnectionDocument AddEntry(ConnectionDocument document, Guid groupId, ConnectionEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return UpdateGroup(document, groupId, group => new(group.Id, group.Name, [.. group.Entries, entry], group.Overrides));
+        return UpdateGroup(document, groupId, group => new(group.Id, group.Name, [.. group.Entries, entry], group.Overrides, group.Color));
     }
 
     public static ConnectionDocument EditEntry(ConnectionDocument document, Guid groupId, Guid entryId,
@@ -51,7 +57,7 @@ public static class ConnectionDocumentEditor
         }
 
         ConnectionEntry updated = new(original.Id, name, type, host, original.Overrides, original.Notes);
-        return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides);
+        return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides, group.Color);
     });
 
     public static ConnectionDocument EditEntry(ConnectionDocument document, Guid groupId, Guid entryId,
@@ -67,7 +73,7 @@ public static class ConnectionDocumentEditor
             }
 
             ConnectionEntry updated = new(original.Id, name, original.ConnectionType, host, overrides, original.Notes);
-            return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides);
+            return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides, group.Color);
         });
     }
 
@@ -75,7 +81,7 @@ public static class ConnectionDocumentEditor
         UpdateGroup(document, groupId, group =>
         {
             _ = FindEntry(group, entryId);
-            return new(group.Id, group.Name, [.. group.Entries.Where(entry => entry.Id != entryId)], group.Overrides);
+            return new(group.Id, group.Name, [.. group.Entries.Where(entry => entry.Id != entryId)], group.Overrides, group.Color);
         });
 
     private static ConnectionDocument UpdateGroup(ConnectionDocument document, Guid groupId, Func<ConnectionGroup, ConnectionGroup> update)

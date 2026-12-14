@@ -32,10 +32,70 @@ public partial class MainForm
         connectionTree.ContextMenuStrip = treeMenu;
         connectionTree.MouseDown += ConnectionTree_MouseDown;
         connectionTree.NodeMouseDoubleClick += ConnectionTree_NodeMouseDoubleClick;
+        connectionTree.GotFocus += ConnectionTree_FocusChanged;
+        connectionTree.LostFocus += ConnectionTree_FocusChanged;
+        connectionTree.SystemColorsChanged += ConnectionTree_SystemColorsChanged;
         connectionTree.Disposed += ConnectionTree_Disposed;
+        UpdateTreeColors();
     }
 
-    private void ConnectionTree_Disposed(object? sender, EventArgs e) => treeMenu.Dispose();
+    private void ConnectionTree_FocusChanged(object? sender, EventArgs e) => UpdateTreeColors();
+
+    private void ConnectionTree_SystemColorsChanged(object? sender, EventArgs e)
+    {
+        UpdateTreeColors();
+        RebuildTreeIcons(connectionTree.DeviceDpi);
+    }
+
+    private void UpdateTreeColors()
+    {
+        connectionTree.BackColor = SystemColors.Window;
+        connectionTree.ForeColor = connectionTree.Focused || SystemInformation.HighContrast
+            ? SystemColors.WindowText : SystemColors.GrayText;
+    }
+
+    private void InitializeTreeIcons()
+    {
+        RebuildTreeIcons(DeviceDpi);
+        DpiChanged += MainForm_DpiChanged;
+    }
+
+    private void MainForm_DpiChanged(object? sender, DpiChangedEventArgs e) => RebuildTreeIcons(e.DeviceDpiNew);
+
+    private void RebuildTreeIcons(int dpi)
+    {
+        TreeIcons icons = new(dpi);
+        TreeIcons? previous = treeIcons;
+        treeIcons = icons;
+        connectionTree.ImageList = icons.Images;
+        previous?.Dispose();
+    }
+
+    private void UpdateActiveEntryIcon()
+    {
+        if (activeSelection is not { } active || workspace is null)
+        {
+            return;
+        }
+        ConnectionEntry? entry = workspace.Files.FirstOrDefault(file => file.Document.Id == active.FileId)?.Document.Groups
+            .FirstOrDefault(group => group.Id == active.GroupId)?.Entries.FirstOrDefault(item => item.Id == active.EntryId);
+        TreeNode? node = connectionTree.Nodes.Cast<TreeNode>()
+            .SelectMany(root => root.Nodes.Cast<TreeNode>())
+            .SelectMany(group => group.Nodes.Cast<TreeNode>())
+            .FirstOrDefault(item => item.Tag is TreeSelection selection && IsActiveEntry(selection));
+        if (entry is not null && node is not null)
+        {
+            string key = TreeIcons.EntryKey(entry.ConnectionType, sessionConnected);
+            node.ImageKey = node.SelectedImageKey = key;
+        }
+    }
+
+    private void ConnectionTree_Disposed(object? sender, EventArgs e)
+    {
+        treeMenu.Dispose();
+        treeIcons?.Dispose();
+        treeIcons = null;
+    }
 
     private void ConnectionTree_MouseDown(object? sender, MouseEventArgs e)
     {
@@ -114,7 +174,7 @@ public partial class MainForm
             return;
         }
 
-        ConnectionGroup group = new(Guid.NewGuid(), dialog.ItemName, [], dialog.ResultOverrides);
+        ConnectionGroup group = new(Guid.NewGuid(), dialog.ItemName, [], dialog.ResultOverrides, dialog.Color);
         if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddGroup(file.Document, group), dialog.NewSecret)))
         {
             RefreshTree(new(file.Document.Id, group.Id, null));
@@ -168,7 +228,7 @@ public partial class MainForm
                 return;
             }
 
-            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(file.Document, groupId, dialog.ItemName, dialog.ResultOverrides), dialog.NewSecret));
+            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(file.Document, groupId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecret));
             return;
         }
         ConnectionEntry entry = group.Entries.First(item => item.Id == entryId);

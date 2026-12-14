@@ -192,7 +192,8 @@ public sealed class JsonFileStorage
         {
             if (!obj.TryGetPropertyValue(property.Name, out JsonNode? value))
             {
-                if (type == typeof(CredentialProfile) && property.Name == "laps")
+                if ((type == typeof(CredentialProfile) && property.Name == "laps") ||
+                    (type == typeof(ConnectionGroup) && property.Name == "color"))
                 {
                     continue;
                 }

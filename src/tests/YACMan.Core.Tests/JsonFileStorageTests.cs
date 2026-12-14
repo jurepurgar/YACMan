@@ -84,6 +84,7 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Equal(3390, loaded.Document.Overrides.GetSection<RdpConnectionSettings>()!.Port);
         Assert.Equal(["C:", "D:"], loaded.Document.Overrides.GetSection<RdpLocalResourcesSettings>()!.SelectedDrives);
         Assert.Equal(new byte[] { 1, 2, 3 }, Assert.Single(loaded.Secrets).GetCiphertext());
+        Assert.Null(Assert.Single(loaded.Document.Groups).Color);
         storage.SaveConnection(output, loaded);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), JsonNode.Parse(File.ReadAllText(output))));
     }
@@ -109,6 +110,21 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.True(Assert.Single(loaded.Secrets).IsMemoryOnly);
         storage.SaveGlobal(output, loaded);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), JsonNode.Parse(File.ReadAllText(output))));
+    }
+
+    [Fact]
+    public void InvalidGroupColorIsRejectedWithoutOverwriting()
+    {
+        string path = PathFor("group-color.json");
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [])]);
+        storage.SaveConnection(path, new(document, []));
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["groups"]![0]!["color"] = "Invalid";
+        string invalid = node.ToJsonString();
+        File.WriteAllText(path, invalid);
+        Assert.Throws<JsonException>(() => storage.LoadConnection(path));
+        Assert.Throws<JsonException>(() => storage.SaveConnection(path, new(document, [])));
+        Assert.Equal(invalid, File.ReadAllText(path));
     }
 
     [Theory]
@@ -275,9 +291,9 @@ public sealed class JsonFileStorageTests : IDisposable
             saveError = Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], [])));
         }
         Assert.Equal(version, loadError.Version);
-        Assert.Equal(1, loadError.SupportedVersion);
+        Assert.Equal(JsonFileStorage.CurrentVersion, loadError.SupportedVersion);
         Assert.Equal(version, saveError.Version);
-        Assert.Equal(1, saveError.SupportedVersion);
+        Assert.Equal(JsonFileStorage.CurrentVersion, saveError.SupportedVersion);
         Assert.Equal(original, File.ReadAllText(path));
     }
 
