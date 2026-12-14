@@ -18,6 +18,38 @@ public sealed class WorkspaceSessionTests : IDisposable
     private SecretStore NewStore() => new([protector], protector);
 
     [Fact]
+    public void SharedDirectSecretSurvivesEditsAndFailedSaveUntilNoLongerUsed()
+    {
+        string path = PathFor("file.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        session.Create(path);
+        ConnectionDocument document = Assert.Single(session.Files).Document;
+        SecretReference reference = new(Guid.NewGuid(), document.Id);
+        SettingsOverrides settings = new(credentials: new(null, reference));
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server", settings);
+        ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [entry]);
+        ConnectionGroup root = new(Guid.NewGuid(), "Branch", [], settings, groups: [leaf]);
+        document = ConnectionDocumentEditor.AddGroup(document, root);
+        session.UpdateDocument(document, new(reference, SecretKind.UsernamePassword, "Password", "test", [1]));
+        session.Save(document.Id);
+        document = ConnectionDocumentEditor.EditGroup(document, root.Id, root.Name, SettingsOverrides.Empty);
+        session.UpdateDocument(document);
+        session.Save(document.Id);
+        Assert.Equal(reference, Assert.Single(storage.LoadConnection(path).Secrets).Reference);
+        document = ConnectionDocumentEditor.DeleteGroup(document, leaf.Id);
+        session.UpdateDocument(document);
+        string original = File.ReadAllText(path);
+        File.WriteAllText(path, "{\"version\":2,\"kind\":\"connections\"}");
+        Assert.Throws<UnsupportedFileVersionException>(() => session.Save(document.Id));
+        Assert.Equal(reference, Assert.Single(secrets.Snapshot()).Reference);
+        File.WriteAllText(path, original);
+        session.Save(document.Id);
+        Assert.Empty(secrets.Snapshot());
+        Assert.Empty(storage.LoadConnection(path).Secrets);
+    }
+
+    [Fact]
     public void MissingGlobalFileStartsEmptyAndSavesVersionOne()
     {
         string globalPath = Path.Combine(directory, "roaming", "global.json");

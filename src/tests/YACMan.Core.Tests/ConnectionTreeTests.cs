@@ -1,12 +1,64 @@
 using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
 using Xunit;
 
 namespace YACMan.Core.Tests;
 
 public class ConnectionTreeTests
 {
-    private static ConnectionEntry Entry(Guid? id = null) =>
-        new(id ?? Guid.NewGuid(), "Server", ConnectionType.Rdp, "server.example");
+    private static ConnectionEntry Entry(Guid? id = null, SettingsOverrides? overrides = null) =>
+        new(id ?? Guid.NewGuid(), "Server", ConnectionType.Rdp, "server.example", overrides);
+
+    private static ConnectionGroup Branch(ConnectionGroup child, SettingsOverrides? overrides = null) =>
+        new(Guid.NewGuid(), "Branch", [], overrides, groups: [child]);
+
+    [Fact]
+    public void GroupIndexValidationAndImmutableCopies()
+    {
+        ConnectionEntry entry = Entry();
+        ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [entry]);
+        ConnectionGroup[] children = [leaf];
+        ConnectionGroup root = new(Guid.NewGuid(), "Root", [], groups: children);
+        children[0] = Branch(leaf);
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [root]);
+        Assert.Same(leaf, document.FindGroup(leaf.Id));
+        Assert.Same(entry, document.FindEntry(entry.Id));
+        Assert.Null(document.GetParentGroupId(root.Id));
+        Assert.Equal(root.Id, document.GetParentGroupId(leaf.Id));
+        Assert.Throws<NotSupportedException>(() => ((IList<ConnectionGroup>)root.Groups).Clear());
+        Assert.Throws<KeyNotFoundException>(() => document.FindGroup(Guid.NewGuid()));
+        Assert.Throws<KeyNotFoundException>(() => document.FindEntry(root.Id));
+        Assert.Throws<KeyNotFoundException>(() => document.GetParentGroupId(entry.Id));
+        Assert.Throws<ArgumentException>(() => new ConnectionGroup(Guid.NewGuid(), "Mixed", [entry], groups: [leaf]));
+        Assert.Throws<ArgumentException>(() => new ConnectionGroup(Guid.NewGuid(), "Null", [], groups: [null!]));
+        Assert.Throws<ArgumentException>(() => new ConnectionDocument(Guid.NewGuid(), "File", [root, Branch(leaf)]));
+        Assert.Throws<ArgumentException>(() => new ConnectionDocument(entry.Id, "File", [root]));
+        Assert.Throws<ArgumentException>(() => new ConnectionDocument(Guid.NewGuid(), "File", [root,
+            new ConnectionGroup(entry.Id, "Duplicate", [])]));
+        SecretReference foreign = new(Guid.NewGuid(), Guid.NewGuid());
+        ConnectionGroup invalid = Branch(new ConnectionGroup(Guid.NewGuid(), "Bad", [],
+            new(credentials: new(null, foreign))));
+        Assert.Throws<ArgumentException>(() => new ConnectionDocument(Guid.NewGuid(), "File", [invalid]));
+    }
+
+    [Fact]
+    public void DeepDuplicateIdsAndForeignEntrySecretsAreRejected()
+    {
+        Guid fileId = Guid.NewGuid();
+        ConnectionEntry entry = Entry();
+        ConnectionGroup duplicate = new(entry.Id, "Duplicate", []);
+        ConnectionGroup first = new(Guid.NewGuid(), "Leaf", [entry]);
+        for (int i = 0; i < 30; i++)
+        {
+            first = Branch(first);
+            duplicate = Branch(duplicate);
+        }
+        Assert.Throws<ArgumentException>(() => new ConnectionDocument(fileId, "File", [first, duplicate]));
+        SecretReference foreign = new(Guid.NewGuid(), Guid.NewGuid());
+        ConnectionGroup invalid = new(Guid.NewGuid(), "Leaf", [Entry(overrides: new(credentials: new(null, foreign)))]);
+        for (int i = 0; i < 30; i++) invalid = Branch(invalid);
+        Assert.Throws<ArgumentException>(() => new ConnectionDocument(fileId, "File", [invalid]));
+    }
 
     [Fact]
     public void EffectiveProfileIsNullWhenNoProfileIsAssigned()

@@ -18,6 +18,40 @@ public sealed class JsonFileStorageTests : IDisposable
     private string PathFor(string name) => Path.Combine(directory, name);
     public void Dispose() => Directory.Delete(directory, recursive: true);
 
+    private static ConnectionGroup Branch(ConnectionGroup child) => new(Guid.NewGuid(), "Branch", [], groups: [child]);
+
+    [Fact]
+    public void DeepJsonRoundTripsBeyondDefaultParserDepth()
+    {
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
+        ConnectionGroup tree = new(Guid.NewGuid(), "Leaf", [entry]);
+        for (int i = 0; i < 80; i++) tree = Branch(tree);
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [tree]);
+        string path = PathFor("deep.json");
+        storage.SaveConnection(path, new(document, []));
+        Assert.Equal(entry.Host, storage.LoadConnection(path).Document.FindEntry(entry.Id).Host);
+    }
+
+    [Fact]
+    public void GroupJsonRoundTripsAndRejectsMalformedDescendantsWithoutOverwrite()
+    {
+        string path = PathFor("tree.json");
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
+        ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [entry]);
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [Branch(Branch(leaf))]);
+        storage.SaveConnection(path, new(document, []));
+        Assert.Equal(1, JsonNode.Parse(File.ReadAllText(path))!["version"]!.GetValue<int>());
+        Assert.Equal(entry.Host, storage.LoadConnection(path).Document.FindEntry(entry.Id).Host);
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        JsonNode child = node["groups"]![0]!["groups"]![0]!["groups"]![0]!;
+        child["entries"]![0]!.AsObject().Remove("host");
+        string invalid = node.ToJsonString();
+        File.WriteAllText(path, invalid);
+        Assert.Throws<JsonException>(() => storage.LoadConnection(path));
+        Assert.Throws<JsonException>(() => storage.SaveConnection(path, new(document, [])));
+        Assert.Equal(invalid, File.ReadAllText(path));
+    }
+
     [Fact]
     public void ConnectionFilesRoundTripTypedOverridesReferencesAndProtectedSecrets()
     {

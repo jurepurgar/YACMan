@@ -10,15 +10,17 @@ public static class ConnectionDocumentEditor
             ? document : new(document.Id, document.Name, document.Groups, overrides, document.Profiles);
     }
 
-    public static ConnectionDocument AddGroup(ConnectionDocument document, ConnectionGroup group)
+    public static ConnectionDocument AddGroup(ConnectionDocument document, ConnectionGroup group, Guid? parentGroupId = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(group);
-        return Copy(document, [.. document.Groups, group]);
+        return parentGroupId is { } parentId
+            ? UpdateGroup(document, parentId, parent => new(parent.Id, parent.Name, parent.Entries, parent.Overrides, parent.Color, [.. parent.Groups, group]))
+            : Copy(document, [.. document.Groups, group]);
     }
 
     public static ConnectionDocument RenameGroup(ConnectionDocument document, Guid groupId, string name) =>
-        UpdateGroup(document, groupId, group => new(group.Id, name, group.Entries, group.Overrides, group.Color));
+        UpdateGroup(document, groupId, group => new(group.Id, name, group.Entries, group.Overrides, group.Color, group.Groups));
 
     public static ConnectionDocument EditGroup(ConnectionDocument document, Guid groupId, string name, SettingsOverrides overrides)
     {
@@ -31,20 +33,27 @@ public static class ConnectionDocumentEditor
         ArgumentNullException.ThrowIfNull(overrides);
         return UpdateGroup(document, groupId, group =>
             group.Name == name && ReferenceEquals(group.Overrides, overrides) && group.Color == color
-                ? group : new(group.Id, name, group.Entries, overrides, color));
+                ? group : new(group.Id, name, group.Entries, overrides, color, group.Groups));
     }
 
-    public static ConnectionDocument DeleteGroup(ConnectionDocument document, Guid groupId)
+    public static ConnectionDocument DeleteGroup(ConnectionDocument document, Guid groupId, Guid? parentGroupId = null)
     {
         ArgumentNullException.ThrowIfNull(document);
-        _ = FindGroup(document, groupId);
-        return Copy(document, document.Groups.Where(group => group.Id != groupId));
+        Guid? actualParent = document.GetParentGroupId(groupId);
+        if (parentGroupId is not null && actualParent != parentGroupId)
+        {
+            throw new KeyNotFoundException("The group is not in the specified parent.");
+        }
+        return actualParent is { } parentId
+            ? UpdateGroup(document, parentId, parent => new(parent.Id, parent.Name, parent.Entries, parent.Overrides, parent.Color,
+                [.. parent.Groups.Where(group => group.Id != groupId)]))
+            : Copy(document, document.Groups.Where(group => group.Id != groupId));
     }
 
     public static ConnectionDocument AddEntry(ConnectionDocument document, Guid groupId, ConnectionEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return UpdateGroup(document, groupId, group => new(group.Id, group.Name, [.. group.Entries, entry], group.Overrides, group.Color));
+        return UpdateGroup(document, groupId, group => new(group.Id, group.Name, [.. group.Entries, entry], group.Overrides, group.Color, group.Groups));
     }
 
     public static ConnectionDocument EditEntry(ConnectionDocument document, Guid groupId, Guid entryId,
@@ -57,7 +66,7 @@ public static class ConnectionDocumentEditor
         }
 
         ConnectionEntry updated = new(original.Id, name, type, host, original.Overrides, original.Notes);
-        return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides, group.Color);
+        return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides, group.Color, group.Groups);
     });
 
     public static ConnectionDocument EditEntry(ConnectionDocument document, Guid groupId, Guid entryId,
@@ -73,7 +82,7 @@ public static class ConnectionDocumentEditor
             }
 
             ConnectionEntry updated = new(original.Id, name, original.ConnectionType, host, overrides, original.Notes);
-            return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides, group.Color);
+            return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides, group.Color, group.Groups);
         });
     }
 
@@ -81,7 +90,7 @@ public static class ConnectionDocumentEditor
         UpdateGroup(document, groupId, group =>
         {
             _ = FindEntry(group, entryId);
-            return new(group.Id, group.Name, [.. group.Entries.Where(entry => entry.Id != entryId)], group.Overrides, group.Color);
+            return new(group.Id, group.Name, [.. group.Entries.Where(entry => entry.Id != entryId)], group.Overrides, group.Color, group.Groups);
         });
 
     private static ConnectionDocument UpdateGroup(ConnectionDocument document, Guid groupId, Func<ConnectionGroup, ConnectionGroup> update)
@@ -94,11 +103,20 @@ public static class ConnectionDocumentEditor
             return document;
         }
 
-        return Copy(document, document.Groups.Select(group => group.Id == groupId ? updated : group));
+        Guid currentId = groupId;
+        while (document.GetParentGroupId(currentId) is { } parentId)
+        {
+            ConnectionGroup parent = document.FindGroup(parentId);
+            ConnectionGroup child = updated;
+            updated = new(parent.Id, parent.Name, parent.Entries, parent.Overrides, parent.Color,
+                [.. parent.Groups.Select(group => group.Id == currentId ? child : group)]);
+            currentId = parentId;
+        }
+        return Copy(document, document.Groups.Select(group => group.Id == currentId ? updated : group));
     }
 
     private static ConnectionGroup FindGroup(ConnectionDocument document, Guid groupId) =>
-        document.Groups.FirstOrDefault(group => group.Id == groupId) ?? throw new KeyNotFoundException("The group is not in this file.");
+        document.FindGroup(groupId);
 
     private static ConnectionEntry FindEntry(ConnectionGroup group, Guid entryId) =>
         group.Entries.FirstOrDefault(entry => entry.Id == entryId) ?? throw new KeyNotFoundException("The server is not in this group.");

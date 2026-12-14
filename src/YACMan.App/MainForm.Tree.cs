@@ -70,16 +70,26 @@ public partial class MainForm
         previous?.Dispose();
     }
 
-    private TreeNode? FindEntryNode(TreeSelection selection) => connectionTree.Nodes.Cast<TreeNode>()
-        .SelectMany(root => root.Nodes.Cast<TreeNode>())
-        .SelectMany(group => group.Nodes.Cast<TreeNode>())
+    private static IEnumerable<TreeNode> DescendantNodes(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            yield return node;
+            foreach (TreeNode child in DescendantNodes(node.Nodes))
+            {
+                yield return child;
+            }
+        }
+    }
+
+    private TreeNode? FindEntryNode(TreeSelection selection) => DescendantNodes(connectionTree.Nodes)
         .FirstOrDefault(node => Equals(node.Tag, selection));
 
     private void UpdateEntryIcon(SessionState state)
     {
         TreeSelection selection = state.Selection;
-        ConnectionEntry? entry = workspace?.Files.FirstOrDefault(file => file.Document.Id == selection.FileId)?.Document.Groups
-            .FirstOrDefault(group => group.Id == selection.GroupId)?.Entries.FirstOrDefault(item => item.Id == selection.EntryId);
+        ConnectionDocument? document = workspace?.Files.FirstOrDefault(file => file.Document.Id == selection.FileId)?.Document;
+        ConnectionEntry? entry = document is not null && selection.EntryId is { } id ? document.FindEntry(id) : null;
         if (entry is not null && FindEntryNode(selection) is { } node)
         {
             string key = TreeIcons.EntryKey(entry.ConnectionType, state.Connected);
@@ -114,8 +124,12 @@ public partial class MainForm
         connectItem.Visible = disconnectItem.Visible = isEntry;
         connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !connectionBusy && !hasSession;
         disconnectItem.Enabled = hasSession && !connectionBusy && !state!.CleanupPending && !state.CleanupFailed;
-        addGroupItem.Visible = selection.GroupId is null;
-        addServerItem.Visible = selection.GroupId is not null && selection.EntryId is null;
+        bool isGroup = selection.GroupId is not null && !isEntry;
+        ConnectionGroup? group = isGroup ? SelectedFile()?.Document.FindGroup(selection.GroupId!.Value) : null;
+        addGroupItem.Visible = selection.GroupId is null || isGroup;
+        addGroupItem.Enabled = group is null || group.Entries.Count == 0;
+        addServerItem.Visible = isGroup;
+        addServerItem.Enabled = group is not null && group.Groups.Count == 0;
         editItem.Visible = true;
         editItem.Text = "&Edit...";
         profilesItem.Visible = selection.GroupId is null;
@@ -158,19 +172,20 @@ public partial class MainForm
 
     private void AddGroup_Click(object? sender, EventArgs e)
     {
-        if (workspace is null || secrets is null || SelectedFile() is not { } file)
+        if (workspace is null || secrets is null || SelectedFile() is not { } file ||
+            connectionTree.SelectedNode?.Tag is not TreeSelection { EntryId: null } selection)
         {
             return;
         }
 
-        using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets);
+        using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, parentGroupId: selection.GroupId);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
         ConnectionGroup group = new(Guid.NewGuid(), dialog.ItemName, [], dialog.ResultOverrides, dialog.Color);
-        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddGroup(file.Document, group), dialog.NewSecret)))
+        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddGroup(file.Document, group, selection.GroupId), dialog.NewSecret)))
         {
             RefreshTree(new(file.Document.Id, group.Id, null));
         }
@@ -214,10 +229,10 @@ public partial class MainForm
             RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFileSettings(file.Document, dialog.ResultOverrides), dialog.NewSecret));
             return;
         }
-        ConnectionGroup group = file.Document.Groups.First(item => item.Id == groupId);
+        ConnectionGroup group = file.Document.FindGroup(groupId);
         if (selection.EntryId is not { } entryId)
         {
-            using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, group);
+            using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, group, file.Document.GetParentGroupId(groupId));
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -244,27 +259,47 @@ public partial class MainForm
             return;
         }
 
-        ConnectionGroup group = file.Document.Groups.First(item => item.Id == groupId);
-        if (sessions.Keys.Any(active => active.FileId == selection.FileId && active.GroupId == groupId &&
-            (selection.EntryId is null || active.EntryId == selection.EntryId)))
+        ConnectionGroup group = file.Document.FindGroup(groupId);
+        if (HasActiveSessionInSelection(selection, group))
         {
             MessageBox.Show(this, "Disconnect all active servers before deleting them or their group.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         string name = selection.EntryId is { } entryId ? group.Entries.First(item => item.Id == entryId).Name : group.Name;
+        int serverCount = DescendantGroups(group).Sum(item => item.Entries.Count);
         string message = selection.EntryId is null
-            ? $"Delete group '{name}' and its {group.Entries.Count} server(s)?"
+            ? $"Delete group '{name}' and all its subgroups and {serverCount} server(s)?"
             : $"Delete server '{name}'?";
         if (MessageBox.Show(this, message, "Confirm deletion", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             return;
         }
 
+        Guid? parentId = file.Document.GetParentGroupId(groupId);
         if (RunFileAction(() => workspace.UpdateDocument(selection.EntryId is { } id
             ? ConnectionDocumentEditor.DeleteEntry(file.Document, groupId, id)
             : ConnectionDocumentEditor.DeleteGroup(file.Document, groupId))))
         {
-            RefreshTree(selection.EntryId is null ? new(file.Document.Id, null, null) : new(file.Document.Id, groupId, null));
+            RefreshTree(selection.EntryId is null ? new(file.Document.Id, parentId, null) : new(file.Document.Id, groupId, null));
+        }
+    }
+
+    private bool HasActiveSessionInSelection(TreeSelection selection, ConnectionGroup group)
+    {
+        HashSet<Guid> groupIds = DescendantGroups(group).Select(item => item.Id).ToHashSet();
+        return sessions.Keys.Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
+            (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
+    }
+
+    private static IEnumerable<ConnectionGroup> DescendantGroups(ConnectionGroup group)
+    {
+        yield return group;
+        foreach (ConnectionGroup child in group.Groups)
+        {
+            foreach (ConnectionGroup descendant in DescendantGroups(child))
+            {
+                yield return descendant;
+            }
         }
     }
 }

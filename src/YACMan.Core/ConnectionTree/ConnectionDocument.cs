@@ -4,6 +4,7 @@ public sealed class ConnectionDocument
 {
     internal readonly Dictionary<Guid, ConnectionGroup> GroupsById = [];
     internal readonly Dictionary<Guid, (ConnectionEntry Entry, ConnectionGroup Group)> EntriesById = [];
+    private readonly Dictionary<Guid, Guid?> parentGroupIds = [];
 
     public ConnectionDocument(Guid id, string name, IEnumerable<ConnectionGroup> groups,
         SettingsOverrides? overrides = null, IEnumerable<CredentialProfile>? profiles = null)
@@ -29,12 +30,18 @@ public sealed class ConnectionDocument
         HashSet<Guid> ids = [id];
         foreach (ConnectionGroup group in groupArray)
         {
+            IndexGroup(group, null);
+        }
+
+        void IndexGroup(ConnectionGroup group, Guid? parentId)
+        {
             ValidateCredentialScope(group.Overrides, id);
             if (!ids.Add(group.Id))
             {
                 throw new ArgumentException($"Duplicate ID: {group.Id}.", nameof(groups));
             }
             GroupsById.Add(group.Id, group);
+            parentGroupIds.Add(group.Id, parentId);
             foreach (ConnectionEntry entry in group.Entries)
             {
                 ValidateCredentialScope(entry.Overrides, id);
@@ -44,8 +51,21 @@ public sealed class ConnectionDocument
                 }
                 EntriesById.Add(entry.Id, (entry, group));
             }
+            foreach (ConnectionGroup child in group.Groups)
+            {
+                IndexGroup(child, group.Id);
+            }
         }
     }
+
+    public ConnectionGroup FindGroup(Guid groupId) => GroupsById.TryGetValue(groupId, out var group)
+        ? group : throw new KeyNotFoundException("The group is not in this file.");
+
+    public ConnectionEntry FindEntry(Guid entryId) => EntriesById.TryGetValue(entryId, out var item)
+        ? item.Entry : throw new KeyNotFoundException("The entry is not in this file.");
+
+    public Guid? GetParentGroupId(Guid groupId) => parentGroupIds.TryGetValue(groupId, out Guid? parentId)
+        ? parentId : throw new KeyNotFoundException("The group is not in this file.");
 
     private static void ValidateCredentialScope(SettingsOverrides overrides, Guid fileId)
     {

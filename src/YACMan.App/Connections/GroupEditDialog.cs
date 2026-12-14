@@ -13,11 +13,11 @@ internal sealed class GroupEditDialog : Form
     private readonly RdpSettingsEditor rdp;
     private readonly SettingsOverrides original;
 
-    public GroupEditDialog(ConnectionWorkspace workspace, Guid fileId, SecretStore secrets, ConnectionGroup? group = null)
+    public GroupEditDialog(ConnectionWorkspace workspace, Guid fileId, SecretStore secrets, ConnectionGroup? group = null, Guid? parentGroupId = null)
     {
         Text = group is null ? "Add group" : "Edit group";
         original = group?.Overrides ?? SettingsOverrides.Empty;
-        SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Group, null);
+        SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Group, parentGroupId);
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original);
         nameBox.Text = group?.Name;

@@ -22,8 +22,7 @@ public sealed class RdpConnectionPlan
         ArgumentNullException.ThrowIfNull(workspace);
         ConnectionDocument file = workspace.Files.FirstOrDefault(item => item.Id == fileId)
             ?? throw new KeyNotFoundException("The selected connection file is not open.");
-        ConnectionEntry entry = file.Groups.SelectMany(group => group.Entries).FirstOrDefault(item => item.Id == entryId)
-            ?? throw new KeyNotFoundException("The selected server is no longer available.");
+        ConnectionEntry entry = file.FindEntry(entryId);
         if (entry.ConnectionType != ConnectionType.Rdp)
         {
             throw new NotSupportedException("Only RDP connections are supported.");

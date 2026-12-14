@@ -289,6 +289,9 @@ public partial class MainForm : Form
             return;
         }
 
+        HashSet<TreeSelection> expanded = DescendantNodes(connectionTree.Nodes)
+            .Where(node => node.IsExpanded && node.Tag is TreeSelection)
+            .Select(node => (TreeSelection)node.Tag!).ToHashSet();
         connectionTree.BeginUpdate();
         try
         {
@@ -298,51 +301,29 @@ public partial class MainForm : Form
                 Guid fileId = file.Document.Id;
                 TreeSelection fileSelection = new(fileId, null, null);
                 TreeNode root = new(file.Document.Name + (workspace.IsDirty(fileId) ? " *" : "")) { Tag = fileSelection, ToolTipText = file.Path, ImageKey = "file", SelectedImageKey = "file" };
-                TreeNode? selectedNode = null;
                 foreach (ConnectionGroup group in file.Document.Groups)
                 {
-                    TreeSelection groupSelection = new(fileId, group.Id, null);
-                    string groupIcon = TreeIcons.GroupKey(group.Color);
-                    TreeNode groupNode = new(group.Name) { Tag = groupSelection, ImageKey = groupIcon, SelectedImageKey = groupIcon };
-                    foreach (ConnectionEntry entry in group.Entries)
-                    {
-                        TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
-                        bool connected = sessions.TryGetValue(entrySelection, out SessionState? state) && state.Connected;
-                        if (state is not null)
-                        {
-                            state.DisplayName = $"{entry.Name} ({group.Name} / {file.Document.Name})";
-                        }
-                        string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected);
-                        TreeNode entryNode = new(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon };
-                        groupNode.Nodes.Add(entryNode);
-                        if (selected == entrySelection && selectPath is null)
-                        {
-                            selectedNode = entryNode;
-                        }
-                    }
-                    root.Nodes.Add(groupNode);
-                    if (selected == groupSelection && selectPath is null)
-                    {
-                        selectedNode = groupNode;
-                    }
+                    root.Nodes.Add(CreateGroupNode(file, group, file.Document.Name));
                 }
                 connectionTree.Nodes.Add(root);
                 root.Expand();
-                if (selectedNode is not null)
+                foreach (TreeNode node in DescendantNodes(root.Nodes))
                 {
-                    connectionTree.SelectedNode = selectedNode;
+                    if (node.Tag is TreeSelection item && expanded.Contains(item))
+                    {
+                        node.Expand();
+                    }
                 }
-
                 if (selectPath is not null
                     ? string.Equals(file.Path, Path.GetFullPath(selectPath), StringComparison.OrdinalIgnoreCase)
                     : selected == fileSelection)
                 {
                     connectionTree.SelectedNode = root;
                 }
-
-                if (selected?.FileId == fileId && selected.GroupId is not null)
+                else if (selectPath is null && selected?.FileId == fileId && FindEntryNode(selected) is { } selectedNode)
                 {
-                    root.Nodes.Cast<TreeNode>().FirstOrDefault(node => node.Tag is TreeSelection item && item.GroupId == selected.GroupId)?.Expand();
+                    connectionTree.SelectedNode = selectedNode;
+                    selectedNode.EnsureVisible();
                 }
             }
             foreach (FileRestoreFailure failure in workspace.Failures)
@@ -359,6 +340,31 @@ public partial class MainForm : Form
         {
             connectionTree.EndUpdate();
         }
+    }
+
+    private TreeNode CreateGroupNode(RestoredConnectionFile file, ConnectionGroup group, string parentPath)
+    {
+        Guid fileId = file.Document.Id;
+        string groupPath = $"{parentPath} / {group.Name}";
+        TreeSelection groupSelection = new(fileId, group.Id, null);
+        string groupIcon = TreeIcons.GroupKey(group.Color);
+        TreeNode node = new(group.Name) { Tag = groupSelection, ImageKey = groupIcon, SelectedImageKey = groupIcon };
+        foreach (ConnectionGroup child in group.Groups)
+        {
+            node.Nodes.Add(CreateGroupNode(file, child, groupPath));
+        }
+        foreach (ConnectionEntry entry in group.Entries)
+        {
+            TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
+            bool connected = sessions.TryGetValue(entrySelection, out SessionState? state) && state.Connected;
+            if (state is not null)
+            {
+                state.DisplayName = $"{entry.Name} ({groupPath})";
+            }
+            string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected);
+            node.Nodes.Add(new TreeNode(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon });
+        }
+        return node;
     }
 
     private void ReportWorkspaceIssues()
@@ -422,9 +428,7 @@ public partial class MainForm : Form
             return;
         }
 
-        RestoredConnectionFile file = workspace.Files.First(item => item.Document.Id == selection.FileId);
-        ConnectionGroup group = file.Document.Groups.First(item => item.Id == selection.GroupId);
-        string name = $"{node.Text} ({group.Name} / {file.Document.Name})";
+        string name = $"{node.Text} ({node.Parent?.FullPath})";
         SessionState? state = null;
         connectionBusy = true;
         connectionTree.Enabled = false;

@@ -1,3 +1,4 @@
+using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using Xunit;
 
@@ -16,6 +17,56 @@ public class ConnectionWorkspaceTests
     private static SettingsOverrides Section(string value) => new([new DisplaySettings(value)]);
 
     private static SettingsOverrides Profile(ProfileReference? reference) => new(credentials: new(reference));
+
+    private static ConnectionGroup Branch(ConnectionGroup child, SettingsOverrides? overrides = null) =>
+        new(Guid.NewGuid(), "Branch", [], overrides, groups: [child]);
+
+    [Fact]
+    public void DeepInheritanceTracksSourceAndRdpPlanFindsEntry()
+    {
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
+        ConnectionGroup group = new(Guid.NewGuid(), "Leaf", [entry]);
+        for (int i = 0; i < 80; i++) group = Branch(group);
+        ConnectionGroup root = Branch(group, new([new RdpConnectionSettings(3390)]));
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [root]);
+        ConnectionWorkspace workspace = new([document], new([new RdpConnectionSettings(3391)]));
+        var resolved = workspace.ResolveSection<RdpConnectionSettings>(document.Id, entry.Id)!;
+        Assert.Equal(3390, resolved.Value.Port);
+        Assert.Equal(new SettingsSource(SettingsSourceKind.Node, document.Id, root.Id), resolved.Source);
+        RdpConnectionPlan plan = RdpConnectionPlan.Create(workspace, document.Id, entry.Id);
+        Assert.Equal("server", plan.Host);
+        Assert.Equal(3390, plan.Connection.Port);
+        Assert.Throws<KeyNotFoundException>(() => RdpConnectionPlan.Create(workspace, document.Id, root.Id));
+        ConnectionDocument renamed = ConnectionDocumentEditor.RenameGroup(document, group.Id, "Deep");
+        Assert.Equal("Deep", renamed.FindGroup(group.Id).Name);
+        Assert.Equal("Branch", document.FindGroup(group.Id).Name);
+    }
+
+    [Fact]
+    public void GroupProfileReferencesBlockDeletionAndReportSource()
+    {
+        Guid fileId = Guid.NewGuid();
+        CredentialProfile profile = new(Guid.NewGuid(), "Profile");
+        ProfileReference reference = new(profile.Id, fileId);
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server", new(credentials: new(reference)));
+        ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [entry]);
+        ConnectionDocument document = new(fileId, "File", [Branch(Branch(leaf))], profiles: [profile]);
+        ConnectionWorkspace workspace = new([document]);
+        Assert.Equal(profile, workspace.ResolveProfile(fileId, entry.Id));
+        Assert.Throws<InvalidOperationException>(() => workspace.DeleteProfile(reference));
+        ConnectionDocument missing = new(fileId, "File", document.Groups);
+        ProfileReferenceIssue issue = Assert.Single(new ConnectionWorkspace([missing]).FindMissingProfiles());
+        Assert.Equal(reference, issue.Reference);
+        Assert.Equal(new SettingsSource(SettingsSourceKind.Node, fileId, entry.Id), issue.Source);
+
+        ConnectionEntry gatewayEntry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
+        ConnectionGroup gatewayGroup = new(Guid.NewGuid(), "Gateway", [gatewayEntry],
+            new([new RdpGatewaySettings(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.Profile, reference)]));
+        ConnectionDocument gatewayDocument = new(fileId, "File", [Branch(gatewayGroup)], profiles: [profile]);
+        Assert.Throws<InvalidOperationException>(() => new ConnectionWorkspace([gatewayDocument]).DeleteProfile(reference));
+        ProfileReferenceIssue gatewayIssue = Assert.Single(new ConnectionWorkspace([new ConnectionDocument(fileId, "File", gatewayDocument.Groups)]).FindMissingProfiles());
+        Assert.Equal(new SettingsSource(SettingsSourceKind.Node, fileId, gatewayGroup.Id), gatewayIssue.Source);
+    }
 
     [Fact]
     public void SectionsResolveNearestWholeOverrideAndReportItsSource()

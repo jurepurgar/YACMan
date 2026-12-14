@@ -374,8 +374,8 @@ public sealed class WorkspaceSession
     private IEnumerable<ProtectedSecret> FileSecrets(Guid fileId) => secrets.Snapshot().Where(secret => secret.Reference.FileId == fileId);
 
     private static IEnumerable<SecretReference> DirectReferences(ConnectionDocument document) =>
-        new[] { document.Overrides }.Concat(document.Groups.Select(group => group.Overrides))
-            .Concat(document.Groups.SelectMany(group => group.Entries.Select(entry => entry.Overrides)))
+        new[] { document.Overrides }.Concat(document.GroupsById.Values.Select(group => group.Overrides))
+            .Concat(document.EntriesById.Values.Select(item => item.Entry.Overrides))
             .Select(overrides => overrides.Credentials?.DirectSecret).OfType<SecretReference>();
 
     private ProtectedSecret[] UnusedDirectSecrets(ConnectionDocument document)

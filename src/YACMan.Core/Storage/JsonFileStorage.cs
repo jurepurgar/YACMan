@@ -11,6 +11,7 @@ namespace YACMan.Core.Storage;
 public sealed class JsonFileStorage
 {
     public const int CurrentVersion = 1;
+    private const int MaxJsonDepth = 512;
     private const string ConnectionKind = "connections";
     private const string GlobalKind = "global";
     private readonly JsonSerializerOptions options = CreateOptions();
@@ -23,6 +24,7 @@ public sealed class JsonFileStorage
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             WriteIndented = true,
+            MaxDepth = MaxJsonDepth,
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
             RespectRequiredConstructorParameters = true,
             RespectNullableAnnotations = true,
@@ -34,6 +36,11 @@ public sealed class JsonFileStorage
 
     private static void ConfigureModelContract(JsonTypeInfo info)
     {
+        if (info.Type == typeof(ConnectionGroup))
+        {
+            JsonPropertyInfo groups = info.Properties.First(property => property.Name == "groups");
+            groups.ShouldSerialize = static (_, value) => ((IReadOnlyList<ConnectionGroup>)value!).Count != 0;
+        }
         if (typeof(SettingsSection).IsAssignableFrom(info.Type))
         {
             JsonPropertyInfo? references = info.Properties.FirstOrDefault(property => property.Name == "profileReferences");
@@ -82,7 +89,8 @@ public sealed class JsonFileStorage
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string json = File.ReadAllText(path);
-        using JsonDocument document = JsonDocument.Parse(json);
+        JsonDocumentOptions documentOptions = new() { MaxDepth = MaxJsonDepth };
+        using JsonDocument document = JsonDocument.Parse(json, documentOptions);
         CheckDuplicates(document.RootElement);
         JsonElement root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out JsonElement versionElement)
@@ -101,7 +109,7 @@ public sealed class JsonFileStorage
             throw new JsonException($"Expected a {expectedKind} file.");
         }
 
-        return JsonNode.Parse(json) ?? throw new JsonException("An object is required.");
+        return JsonNode.Parse(json, documentOptions: documentOptions) ?? throw new JsonException("An object is required.");
     }
 
     private static void CheckDuplicates(JsonElement element)
@@ -151,12 +159,24 @@ public sealed class JsonFileStorage
 
         foreach (JsonNode? groupNode in RequireArray(root["groups"]))
         {
-            JsonObject group = RequireModel(groupNode, typeof(ConnectionGroup));
-            ValidateSettings(group["overrides"]);
-            foreach (JsonNode? entryNode in RequireArray(group["entries"]))
+            ValidateGroup(groupNode);
+        }
+    }
+
+    private void ValidateGroup(JsonNode? node)
+    {
+        JsonObject group = RequireModel(node, typeof(ConnectionGroup));
+        ValidateSettings(group["overrides"]);
+        foreach (JsonNode? entryNode in RequireArray(group["entries"]))
+        {
+            JsonObject entry = RequireModel(entryNode, typeof(ConnectionEntry));
+            ValidateSettings(entry["overrides"]);
+        }
+        if (group.ContainsKey("groups"))
+        {
+            foreach (JsonNode? child in RequireArray(group["groups"]))
             {
-                JsonObject entry = RequireModel(entryNode, typeof(ConnectionEntry));
-                ValidateSettings(entry["overrides"]);
+                ValidateGroup(child);
             }
         }
     }
@@ -193,7 +213,7 @@ public sealed class JsonFileStorage
             if (!obj.TryGetPropertyValue(property.Name, out JsonNode? value))
             {
                 if ((type == typeof(CredentialProfile) && property.Name == "laps") ||
-                    (type == typeof(ConnectionGroup) && property.Name == "color"))
+                    (type == typeof(ConnectionGroup) && (property.Name == "color" || property.Name == "groups")))
                 {
                     continue;
                 }

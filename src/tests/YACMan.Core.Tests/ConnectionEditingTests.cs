@@ -17,6 +17,38 @@ public sealed class ConnectionEditingTests : IDisposable
     public void Dispose() => Directory.Delete(directory, recursive: true);
 
     [Fact]
+    public void EditsRebuildOnlyAncestorsAndEnforceGroupKinds()
+    {
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
+        ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [entry]);
+        ConnectionGroup middle = new(Guid.NewGuid(), "Branch", [], groups: [leaf]);
+        ConnectionGroup root = new(Guid.NewGuid(), "Branch", [], groups: [middle]);
+        ConnectionGroup other = new(Guid.NewGuid(), "Other", []);
+        ConnectionDocument original = new(Guid.NewGuid(), "File", [root, other]);
+        ConnectionDocument renamed = ConnectionDocumentEditor.RenameGroup(original, leaf.Id, "Renamed");
+        Assert.Equal("Leaf", original.FindGroup(leaf.Id).Name);
+        Assert.Equal("Renamed", renamed.FindGroup(leaf.Id).Name);
+        Assert.Same(other, renamed.FindGroup(other.Id));
+        Assert.NotSame(root, renamed.FindGroup(root.Id));
+        renamed = ConnectionDocumentEditor.EditGroup(renamed, middle.Id, "Updated branch", new([new RdpConnectionSettings(3392)]), GroupColor.Blue);
+        Assert.Equal(leaf.Id, Assert.Single(renamed.FindGroup(middle.Id).Groups).Id);
+        Assert.Equal(entry.Id, renamed.FindEntry(entry.Id).Id);
+        ConnectionDocument edited = ConnectionDocumentEditor.EditEntry(renamed, leaf.Id, entry.Id, "New", "new-host", SettingsOverrides.Empty);
+        Assert.Equal("new-host", edited.FindEntry(entry.Id).Host);
+        Assert.Equal("server", original.FindEntry(entry.Id).Host);
+        ConnectionGroup added = new(Guid.NewGuid(), "Added", []);
+        ConnectionDocument withGroup = ConnectionDocumentEditor.AddGroup(edited, added, middle.Id);
+        Assert.Equal(middle.Id, withGroup.GetParentGroupId(added.Id));
+        Assert.Throws<ArgumentException>(() => ConnectionDocumentEditor.AddEntry(withGroup, middle.Id, new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server")));
+        Assert.Throws<ArgumentException>(() => ConnectionDocumentEditor.AddGroup(withGroup, added, leaf.Id));
+        Assert.Throws<KeyNotFoundException>(() => ConnectionDocumentEditor.DeleteGroup(withGroup, added.Id, root.Id));
+        ConnectionDocument deleted = ConnectionDocumentEditor.DeleteGroup(withGroup, leaf.Id, middle.Id);
+        Assert.Throws<KeyNotFoundException>(() => deleted.FindEntry(entry.Id));
+        Assert.Same(entry, original.FindEntry(entry.Id));
+        Assert.Same(added, deleted.FindGroup(added.Id));
+    }
+
+    [Fact]
     public void GlobalRdpDefaultsPersistAndApplyToInheritingConnections()
     {
         string globalPath = Path.Combine(directory, "global.json");

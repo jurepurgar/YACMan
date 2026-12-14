@@ -160,7 +160,12 @@ public sealed class ConnectionWorkspace
             {
                 throw new KeyNotFoundException($"Group or entry ID {id} is not in this file.");
             }
-            yield return (group.Overrides, new(SettingsSourceKind.Node, fileId, group.Id));
+            while (true)
+            {
+                yield return (group.Overrides, new(SettingsSourceKind.Node, fileId, group.Id));
+                if (file.GetParentGroupId(group.Id) is not { } parentId) break;
+                group = file.FindGroup(parentId);
+            }
         }
         yield return (file.Overrides, new(SettingsSourceKind.File, fileId));
         yield return (GlobalDefaults, new(SettingsSourceKind.Global));
@@ -172,7 +177,7 @@ public sealed class ConnectionWorkspace
         foreach (ConnectionDocument file in Files)
         {
             yield return (file.Overrides, new(SettingsSourceKind.File, file.Id));
-            foreach (ConnectionGroup group in file.Groups)
+            foreach (ConnectionGroup group in file.GroupsById.Values)
             {
                 yield return (group.Overrides, new(SettingsSourceKind.Node, file.Id, group.Id));
                 foreach (ConnectionEntry entry in group.Entries)
