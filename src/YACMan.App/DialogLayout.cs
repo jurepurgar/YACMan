@@ -40,7 +40,11 @@ internal static class DialogLayout
         layout.RowStyles.Add(new(SizeType.AutoSize));
         layout.RowStyles.Add(new(SizeType.Percent, 100));
         layout.RowStyles.Add(new(SizeType.AutoSize));
-        if (identity is not null) layout.Controls.Add(identity, 0, 0);
+        if (identity is not null)
+        {
+            layout.Controls.Add(identity, 0, 0);
+        }
+
         tabs.Dock = DockStyle.Fill;
         layout.Controls.Add(tabs, 0, 1);
         FlowLayoutPanel buttons = new() { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill };

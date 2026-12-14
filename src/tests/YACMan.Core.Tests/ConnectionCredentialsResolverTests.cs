@@ -1,0 +1,153 @@
+using YACMan.Abstractions.Secrets;
+using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
+using Xunit;
+
+namespace YACMan.Core.Tests;
+
+public sealed class ConnectionCredentialsResolverTests
+{
+    private sealed class Protector : ISecretProtector
+    {
+        public string Id => "test";
+        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
+        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
+    }
+
+    [Fact]
+    public async Task InheritedProfilePromptsOnceAndUsesLatestProfile()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid(), profileId = Guid.NewGuid();
+        SecretReference first = new(Guid.NewGuid());
+        SecretReference second = new(Guid.NewGuid());
+        store.Add(new(first, SecretKind.UsernamePassword, "First", username: "first"));
+        store.Add(new(second, SecretKind.UsernamePassword, "Second", username: "second", domain: "domain"));
+        ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server");
+        ConnectionDocument file = new(fileId, "File", [new(Guid.NewGuid(), "Group", [entry])]);
+        ConnectionWorkspace Workspace(SecretReference reference) => new([file], new(credentials: new(new(profileId))),
+            [new(profileId, "Profile", reference)]);
+        ConnectionCredentialsResolver resolver = new(store);
+        int prompts = 0;
+        ValueTask<SecretValue?> Prompt(SecretPrompt prompt, CancellationToken token)
+        {
+            prompts++;
+            return ValueTask.FromResult<SecretValue?>(new SecretValue([1, 2]));
+        }
+        using ResolvedCredentials? a = await resolver.ResolveAsync(Workspace(first), fileId, entryId, Prompt);
+        using ResolvedCredentials? b = await resolver.ResolveAsync(Workspace(first), fileId, entryId, Prompt);
+        using ResolvedCredentials? c = await resolver.ResolveAsync(Workspace(second), fileId, entryId, Prompt);
+        Assert.Equal(2, prompts);
+        Assert.Equal("first", a!.Username);
+        Assert.Equal("first", b!.Username);
+        Assert.Equal("second", c!.Username);
+        Assert.Equal("domain", c.Domain);
+        Assert.Equal(new byte[] { 1, 2 }, c.Password!.Bytes.ToArray());
+    }
+
+    [Fact]
+    public async Task CancellationAndInvalidCredentialReferencesDoNotFallBack()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        SecretReference direct = new(Guid.NewGuid(), fileId);
+        store.Add(new(direct, SecretKind.UsernamePassword, "User", username: "user"));
+        ConnectionWorkspace Workspace(ProfileSelection selection) => new([new ConnectionDocument(fileId, "File",
+            [new ConnectionGroup(Guid.NewGuid(), "Group", [new(entryId, "Server", ConnectionType.Rdp, "server", new(credentials: selection))])])]);
+        ConnectionCredentialsResolver resolver = new(store);
+        ValueTask<SecretValue?> Cancel(SecretPrompt prompt, CancellationToken token) => ValueTask.FromResult<SecretValue?>(null);
+        Assert.Null(await resolver.ResolveAsync(Workspace(new(null, direct)), fileId, entryId, Cancel));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(
+            Workspace(new(new(Guid.NewGuid()))), fileId, entryId, Cancel));
+        await Assert.ThrowsAsync<NotSupportedException>(async () => await resolver.ResolveAsync(
+            Workspace(new(null, laps: new("example.org", true))), fileId, entryId, Cancel));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(
+            Workspace(new(null, new(Guid.NewGuid(), fileId))), fileId, entryId, Cancel));
+    }
+
+    [Fact]
+    public async Task NoCredentialsAndExplicitDisableDoNotPrompt()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), groupId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server", new(credentials: new(null)));
+        ConnectionDocument file = new(fileId, "File", [new(groupId, "Group", [entry])]);
+        ConnectionCredentialsResolver resolver = new(store);
+        static ValueTask<SecretValue?> FailPrompt(SecretPrompt prompt, CancellationToken token) => throw new Exception("Unexpected prompt");
+        using ResolvedCredentials? disabled = await resolver.ResolveAsync(new([file], new(credentials: new(new(Guid.NewGuid())))), fileId, entryId, FailPrompt);
+        Assert.NotNull(disabled);
+        Assert.Null(disabled.Username);
+        Assert.Null(disabled.Password);
+        ConnectionDocument emptyFile = new(fileId, "File", [new(groupId, "Group", [new(entryId, "Server", ConnectionType.Rdp, "server")])]);
+        using ResolvedCredentials? empty = await resolver.ResolveAsync(new([emptyFile]), fileId, entryId, FailPrompt);
+        Assert.NotNull(empty);
+        Assert.Null(empty.Password);
+        await Assert.ThrowsAsync<KeyNotFoundException>(async () => await resolver.ResolveAsync(new([file]), fileId, groupId, FailPrompt));
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await resolver.ResolveAsync(new([file]), fileId, entryId, FailPrompt, cancellation.Token));
+    }
+
+    [Fact]
+    public async Task InvalidSecretsAreRejectedAndCancelledPromptCanBeRetried()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        SecretReference reference = new(Guid.NewGuid(), fileId);
+        ConnectionWorkspace workspace = new([new ConnectionDocument(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group",
+            [new(entryId, "Server", ConnectionType.Rdp, "server", new(credentials: new(null, reference)))])])]);
+        ConnectionCredentialsResolver resolver = new(store);
+        int prompts = 0;
+        ValueTask<SecretValue?> Prompt(SecretPrompt prompt, CancellationToken token)
+        {
+            Assert.Equal(SecretPromptReason.ProviderUnavailable, prompt.Reason);
+            return ValueTask.FromResult<SecretValue?>(++prompts == 1 ? null : new SecretValue([42]));
+        }
+        store.Add(new(reference, SecretKind.GatewayToken, "Wrong kind", username: "user"));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
+        store.Remove(reference);
+        store.Add(new(reference, SecretKind.UsernamePassword, "Missing username"));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
+        store.Remove(reference);
+        store.Add(new(reference, SecretKind.UsernamePassword, "Unavailable", "missing", [1], "user"));
+        Assert.Null(await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
+        ResolvedCredentials credentials = (await resolver.ResolveAsync(workspace, fileId, entryId, Prompt))!;
+        ReadOnlyMemory<byte> borrowed = credentials.Password!.Bytes;
+        Assert.Equal(42, borrowed.Span[0]);
+        credentials.Dispose();
+        Assert.Equal(0, borrowed.Span[0]);
+        Assert.Equal(2, prompts);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task ResolvesDirectCredentialsAtEachHierarchyLevel(int level)
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        SecretReference reference = new(Guid.NewGuid(), level == 0 ? null : fileId);
+        store.Add(new(reference, SecretKind.UsernamePassword, "User", username: "user"));
+        SettingsOverrides settings = new(credentials: new(null, reference));
+        ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server", level == 3 ? settings : null);
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], level == 2 ? settings : null);
+        ConnectionDocument file = new(fileId, "File", [group], level == 1 ? settings : null);
+        ConnectionWorkspace workspace = new([file], level == 0 ? settings : null);
+        ConnectionCredentialsResolver resolver = new(store);
+        static ValueTask<SecretValue?> Prompt(SecretPrompt prompt, CancellationToken token)
+        {
+            Assert.Equal(SecretPromptReason.NotSaved, prompt.Reason);
+            return ValueTask.FromResult<SecretValue?>(new SecretValue([7]));
+        }
+        using ResolvedCredentials? result = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt);
+        Assert.Equal("user", result!.Username);
+        Assert.Equal(new byte[] { 7 }, result.Password!.Bytes.ToArray());
+    }
+}

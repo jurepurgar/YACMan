@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text;
 using AxMSTSCLib;
 using MSTSCLib;
+using YACMan.Core.ConnectionSettings.Rdp;
+using YACMan.Core.ConnectionTree;
 
 namespace YACMan.Rdp;
 
@@ -10,7 +13,9 @@ public sealed class RdpSessionView : UserControl
     private readonly AxHost host;
     private readonly System.Windows.Forms.Timer resizeTimer = new() { Interval = 300 };
     private bool connected;
+    private bool displayReady;
     private bool resizeFailed;
+    private Size? lastRequestedSize;
 
     public int ClientVersion { get; }
     public string? ClientWarning { get; }
@@ -28,6 +33,8 @@ public sealed class RdpSessionView : UserControl
             Type type = host.GetType();
             (type.GetEvent("OnConnected") ?? throw new InvalidOperationException("The RDP wrapper has no connected event."))
                 .AddEventHandler(host, new EventHandler(Client_OnConnected));
+            (type.GetEvent("OnLoginComplete") ?? throw new InvalidOperationException("The RDP wrapper has no login-complete event."))
+                .AddEventHandler(host, new EventHandler(Client_OnLoginComplete));
             (type.GetEvent("OnDisconnected") ?? throw new InvalidOperationException("The RDP wrapper has no disconnected event."))
                 .AddEventHandler(host, new AxMSTSCLib.IMsTscAxEvents_OnDisconnectedEventHandler(Client_OnDisconnected));
             Controls.Add(host);
@@ -55,20 +62,64 @@ public sealed class RdpSessionView : UserControl
     private IMsRdpClient9 Client => host.GetOcx() as IMsRdpClient9
         ?? throw new InvalidOperationException("The RDP control does not support the required client 9 interface.");
 
-    public void Connect(string server)
+    public void Connect(RdpConnectionPlan plan, ResolvedCredentials credentials)
     {
-        if (string.IsNullOrWhiteSpace(server))
-        {
-            throw new ArgumentException("Enter a server name or address.", nameof(server));
-        }
-
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(credentials);
         IMsRdpClient9 client = Client;
         Size size = GetDesktopSize();
         client.DesktopWidth = size.Width;
         client.DesktopHeight = size.Height;
-        client.Server = server.Trim();
-        client.AdvancedSettings7.EnableCredSspSupport = true;
+        lastRequestedSize = size;
+        client.Server = plan.Host;
+        client.AdvancedSettings2.RDPPort = plan.Connection.Port;
+        if (plan.Connection.LoadBalanceInfo is not null)
+        {
+            client.AdvancedSettings2.LoadBalanceInfo = plan.Connection.LoadBalanceInfo;
+        }
+
+        if (plan.Connection.StartProgram is not null)
+        {
+            client.SecuredSettings2.StartProgram = plan.Connection.StartProgram;
+        }
+
+        if (plan.Connection.WorkingDirectory is not null)
+        {
+            client.SecuredSettings2.WorkDir = plan.Connection.WorkingDirectory;
+        }
+
+        client.TransportSettings.GatewayUsageMethod = 0;
+        client.AdvancedSettings7.EnableCredSspSupport = plan.Security?.EnableCredSsp ?? true;
+        if (plan.Resources is { } resources)
+        {
+            RdpLocalResources.Apply(client, resources);
+        }
+
+        if (plan.Security is { } security)
+        {
+            client.AdvancedSettings5.AuthenticationLevel = security.ServerAuthentication switch
+            {
+                RdpServerAuthentication.AlwaysConnect => 0,
+                RdpServerAuthentication.Warn => 2,
+                RdpServerAuthentication.DoNotConnect => 1,
+                _ => throw new ArgumentOutOfRangeException(nameof(plan))
+            };
+        }
+
         client.AdvancedSettings2.SmartSizing = true;
+        if (credentials.Username is not null)
+        {
+            client.UserName = credentials.Username;
+            if (credentials.Domain is not null)
+            {
+                client.Domain = credentials.Domain;
+            }
+
+            if (credentials.Password is { } password)
+            {
+                client.AdvancedSettings2.ClearTextPassword = new UTF8Encoding(false, true).GetString(password.Bytes.Span);
+            }
+        }
         client.Connect();
     }
 
@@ -84,14 +135,26 @@ public sealed class RdpSessionView : UserControl
     private void Client_OnConnected(object? sender, EventArgs e)
     {
         connected = true;
+        displayReady = false;
         resizeFailed = false;
         Connected?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Client_OnLoginComplete(object? sender, EventArgs e)
+    {
+        if (!connected)
+        {
+            return;
+        }
+
+        displayReady = true;
         ScheduleDisplayResize();
     }
 
     private void Client_OnDisconnected(object _, IMsTscAxEvents_OnDisconnectedEvent e)
     {
         connected = false;
+        displayReady = false;
         resizeTimer.Stop();
         Disconnected?.Invoke(this, e.discReason);
     }
@@ -104,8 +167,8 @@ public sealed class RdpSessionView : UserControl
     private void ScheduleDisplayResize()
     {
         resizeTimer.Stop();
-        if (connected && host.ClientSize.Width > 0 && host.ClientSize.Height > 0 &&
-            FindForm()?.WindowState != FormWindowState.Minimized)
+        if (connected && displayReady && host.ClientSize.Width > 0 && host.ClientSize.Height > 0 &&
+            FindForm()?.WindowState != FormWindowState.Minimized && GetDesktopSize() != lastRequestedSize)
         {
             resizeTimer.Start();
         }
@@ -114,17 +177,23 @@ public sealed class RdpSessionView : UserControl
     private void ResizeTimer_Tick(object? sender, EventArgs e)
     {
         resizeTimer.Stop();
-        if (!connected || host.ClientSize.Width <= 0 || host.ClientSize.Height <= 0 ||
+        if (!connected || !displayReady || host.ClientSize.Width <= 0 || host.ClientSize.Height <= 0 ||
             FindForm()?.WindowState == FormWindowState.Minimized)
         {
             return;
         }
 
         Size size = GetDesktopSize();
+        if (size == lastRequestedSize)
+        {
+            return;
+        }
+
         try
         {
             // Physical dimensions are unspecified; keep the remote scale at 100%.
             Client.UpdateSessionDisplaySettings((uint)size.Width, (uint)size.Height, 0, 0, 0, 100, 100);
+            lastRequestedSize = size;
             if (resizeFailed)
             {
                 resizeFailed = false;

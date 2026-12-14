@@ -40,19 +40,31 @@ public sealed class WorkspaceSession
         RestoredConnectionFile current = Find(document.Id);
         if (ReferenceEquals(current.Document, document))
         {
-            if (newSecret is not null) throw new ArgumentException("A new secret requires a document change.", nameof(newSecret));
+            if (newSecret is not null)
+            {
+                throw new ArgumentException("A new secret requires a document change.", nameof(newSecret));
+            }
+
             return;
         }
         HashSet<SecretReference> updatedReferences = DirectReferences(document).ToHashSet();
+        updatedReferences.UnionWith(document.Profiles.Select(profile => profile.Secret).OfType<SecretReference>());
         if (newSecret is not null && (newSecret.Reference.FileId != document.Id ||
             newSecret.Kind != SecretKind.UsernamePassword || !updatedReferences.Contains(newSecret.Reference)))
-            throw new ArgumentException("The new secret must be a direct credential in this file.", nameof(newSecret));
+        {
+            throw new ArgumentException("The new secret must be a credential in this file.", nameof(newSecret));
+        }
 
         HashSet<SecretReference> affected = directSecrets.TryGetValue(document.Id, out var existing)
             ? new(existing) : [];
         affected.UnionWith(DirectReferences(current.Document));
+        affected.UnionWith(current.Document.Profiles.Select(profile => profile.Secret).OfType<SecretReference>());
         affected.UnionWith(updatedReferences);
-        if (newSecret is not null) secrets.Add(newSecret);
+        if (newSecret is not null)
+        {
+            secrets.Add(newSecret);
+        }
+
         files[files.IndexOf(current)] = new(current.Path, document);
         directSecrets[document.Id] = affected;
         dirtyFiles.Add(document.Id);
@@ -88,13 +100,24 @@ public sealed class WorkspaceSession
     {
         string fullPath = Normalize(path);
         EnsureNotGlobal(fullPath);
-        if (files.Any(file => SamePath(file.Path, fullPath))) throw new InvalidOperationException("This file is already open.");
+        if (files.Any(file => SamePath(file.Path, fullPath)))
+        {
+            throw new InvalidOperationException("This file is already open.");
+        }
+
         ConnectionFileData data = storage.LoadConnection(fullPath);
         if (files.Any(file => file.Document.Id == data.Document.Id))
+        {
             throw new InvalidOperationException("A connection file with the same ID is already open.");
+        }
+
         RegisterSecrets(secrets, data.Secrets);
         files.Add(new(fullPath, data.Document));
-        if (!rememberedPaths.Any(saved => SamePath(saved, fullPath))) rememberedPaths.Add(fullPath);
+        if (!rememberedPaths.Any(saved => SamePath(saved, fullPath)))
+        {
+            rememberedPaths.Add(fullPath);
+        }
+
         failures.RemoveAll(failure => SamePath(failure.Path, fullPath));
     }
 
@@ -102,9 +125,16 @@ public sealed class WorkspaceSession
     {
         string fullPath = Normalize(path);
         EnsureNotGlobal(fullPath);
-        if (File.Exists(fullPath)) throw new IOException("The selected file already exists. Open it instead.");
+        if (File.Exists(fullPath))
+        {
+            throw new IOException("The selected file already exists. Open it instead.");
+        }
+
         if (rememberedPaths.Any(saved => SamePath(saved, fullPath)))
+        {
             throw new InvalidOperationException("The selected path is already remembered. Open it or choose another path.");
+        }
+
         ConnectionDocument document = new(Guid.NewGuid(), Path.GetFileNameWithoutExtension(fullPath), []);
         storage.SaveConnection(fullPath, new(document, []));
         files.Add(new(fullPath, document));
@@ -131,9 +161,15 @@ public sealed class WorkspaceSession
             return;
         }
         if (files.Any(other => other.Document.Id != fileId && SamePath(other.Path, fullPath)))
+        {
             throw new InvalidOperationException("Another open file already uses this path.");
+        }
+
         if (failures.Any(failure => SamePath(failure.Path, fullPath)))
+        {
             throw new InvalidOperationException("The selected path belongs to an unavailable remembered file.");
+        }
+
         ProtectedSecret[] removed = UnusedDirectSecrets(file.Document);
         storage.SaveConnection(fullPath, new(file.Document, FileSecrets(fileId).Except(removed)));
         RemoveSavedSecrets(fileId, removed);
@@ -150,8 +186,15 @@ public sealed class WorkspaceSession
     {
         RestoredConnectionFile file = Find(fileId);
         if (dirtyFiles.Contains(fileId) && !discardChanges)
+        {
             throw new InvalidOperationException("The file has unsaved changes.");
-        foreach (ProtectedSecret secret in FileSecrets(fileId)) secrets.Remove(secret.Reference);
+        }
+
+        foreach (ProtectedSecret secret in FileSecrets(fileId))
+        {
+            secrets.Remove(secret.Reference);
+        }
+
         files.Remove(file);
         dirtyFiles.Remove(fileId);
         directSecrets.Remove(fileId);
@@ -162,10 +205,16 @@ public sealed class WorkspaceSession
     public void ForgetUnavailable(string path)
     {
         if (failures.RemoveAll(failure => SamePath(failure.Path, path)) == 0)
+        {
             throw new InvalidOperationException("The file is not unavailable.");
+        }
+
         int index = rememberedPaths.FindIndex(saved => SamePath(saved, path));
         rememberedPaths.RemoveAll(saved => SamePath(saved, path));
-        if (index >= 0 && files.Any(file => SamePath(file.Path, path))) rememberedPaths.Insert(index, path);
+        if (index >= 0 && files.Any(file => SamePath(file.Path, path)))
+        {
+            rememberedPaths.Insert(index, path);
+        }
     }
 
     public void UpdateGlobalSettings(SettingsOverrides defaults, ProtectedSecret? newSecret = null)
@@ -174,20 +223,140 @@ public sealed class WorkspaceSession
         _ = new ConnectionWorkspace([], defaults, global.Profiles);
         SecretReference? reference = defaults.Credentials?.DirectSecret;
         if (newSecret is not null && (newSecret.Reference != reference || newSecret.Reference.FileId is not null || newSecret.Kind != SecretKind.UsernamePassword))
+        {
             throw new ArgumentException("The new secret must be a global direct credential.", nameof(newSecret));
+        }
+
         ProtectedSecret[] snapshot = secrets.Snapshot().Where(secret => secret.Reference.FileId is null).ToArray();
         if (newSecret is not null && snapshot.Any(secret => secret.Reference == newSecret.Reference))
+        {
             throw new ArgumentException("The secret reference is already registered.", nameof(newSecret));
+        }
+
         SecretReference? previous = global.Defaults.Credentials?.DirectSecret;
         bool removePrevious = previous is not null && previous != reference && !global.Profiles.Any(profile => profile.Secret == previous);
         ProtectedSecret[] next = snapshot.Where(secret => !removePrevious || secret.Reference != previous).ToArray();
-        if (newSecret is not null) next = [.. next, newSecret];
+        if (newSecret is not null)
+        {
+            next = [.. next, newSecret];
+        }
+
         GlobalData updated = new(defaults, global.Profiles, next, rememberedPaths);
         string directory = Path.GetDirectoryName(globalPath) ?? throw new InvalidOperationException("The global settings path has no directory.");
         Directory.CreateDirectory(directory);
         storage.SaveGlobal(globalPath, updated);
-        if (newSecret is not null) secrets.Add(newSecret);
-        if (removePrevious && snapshot.Any(secret => secret.Reference == previous)) secrets.Remove(previous!);
+        if (newSecret is not null)
+        {
+            secrets.Add(newSecret);
+        }
+
+        if (removePrevious && snapshot.Any(secret => secret.Reference == previous))
+        {
+            secrets.Remove(previous!);
+        }
+
+        global = updated;
+    }
+
+    public void SaveProfile(Guid? fileId, CredentialProfile profile, ProtectedSecret? newSecret = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (profile.Secret is { } reference && reference.FileId != fileId)
+        {
+            throw new ArgumentException("The profile secret must belong to its own scope.", nameof(profile));
+        }
+
+        if (newSecret is not null && (newSecret.Reference != profile.Secret || newSecret.Kind != SecretKind.UsernamePassword))
+        {
+            throw new ArgumentException("The new secret must be the profile's username and password.", nameof(newSecret));
+        }
+
+        if (fileId is { } id)
+        {
+            ConnectionDocument current = Find(id).Document;
+            CredentialProfile? existing = current.Profiles.FirstOrDefault(item => item.Id == profile.Id);
+            if (newSecret is null && SameProfile(existing, profile))
+            {
+                return;
+            }
+
+            CredentialProfile[] profiles = ReplaceProfile(current.Profiles, profile);
+            UpdateDocument(new(current.Id, current.Name, current.Groups, current.Overrides, profiles), newSecret);
+            return;
+        }
+        CredentialProfile? previous = global.Profiles.FirstOrDefault(item => item.Id == profile.Id);
+        if (newSecret is null && SameProfile(previous, profile))
+        {
+            return;
+        }
+
+        SaveGlobalProfiles(ReplaceProfile(global.Profiles, profile), previous?.Secret, newSecret);
+    }
+
+    public void DeleteProfile(ProfileReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ConnectionWorkspace updated = Workspace.DeleteProfile(reference);
+        if (reference.FileId is { } id)
+        {
+            UpdateDocument(updated.Files.First(file => file.Id == id));
+            return;
+        }
+        CredentialProfile previous = global.Profiles.First(profile => profile.Id == reference.ProfileId);
+        SaveGlobalProfiles(updated.GlobalProfiles, previous.Secret, null);
+    }
+
+    private static bool SameProfile(CredentialProfile? first, CredentialProfile second) =>
+        first is not null && first.Id == second.Id && first.Name == second.Name &&
+        first.Secret == second.Secret && first.Laps == second.Laps;
+
+    private static CredentialProfile[] ReplaceProfile(IReadOnlyList<CredentialProfile> profiles, CredentialProfile profile)
+    {
+        List<CredentialProfile> result = profiles.ToList();
+        int index = result.FindIndex(item => item.Id == profile.Id);
+        if (index < 0)
+        {
+            result.Add(profile);
+        }
+        else
+        {
+            result[index] = profile;
+        }
+
+        return [.. result];
+    }
+
+    private void SaveGlobalProfiles(IReadOnlyList<CredentialProfile> profiles, SecretReference? previous, ProtectedSecret? newSecret)
+    {
+        ProtectedSecret[] snapshot = secrets.Snapshot().Where(secret => secret.Reference.FileId is null).ToArray();
+        if (newSecret is not null && (newSecret.Reference.FileId is not null || snapshot.Any(secret => secret.Reference == newSecret.Reference)))
+        {
+            throw new ArgumentException("The new global secret is already registered or has an invalid scope.", nameof(newSecret));
+        }
+
+        bool used = previous is not null && (global.Defaults.Credentials?.DirectSecret == previous ||
+            profiles.Any(profile => profile.Secret == previous) || files.Any(file => file.Document.Profiles.Any(profile => profile.Secret == previous)));
+        bool removePrevious = previous is not null && !used;
+        ProtectedSecret[] next = snapshot.Where(secret => !removePrevious || secret.Reference != previous).ToArray();
+        if (newSecret is not null)
+        {
+            next = [.. next, newSecret];
+        }
+
+        GlobalData updated = new(global.Defaults, profiles, next, rememberedPaths);
+        string directory = Path.GetDirectoryName(globalPath) ?? throw new InvalidOperationException("The global settings path has no directory.");
+        Directory.CreateDirectory(directory);
+        storage.SaveGlobal(globalPath, updated);
+        if (newSecret is not null)
+        {
+            secrets.Add(newSecret);
+        }
+
+        if (removePrevious && snapshot.Any(secret => secret.Reference == previous))
+        {
+            secrets.Remove(previous!);
+        }
+
         global = updated;
     }
 
@@ -211,7 +380,11 @@ public sealed class WorkspaceSession
 
     private ProtectedSecret[] UnusedDirectSecrets(ConnectionDocument document)
     {
-        if (!directSecrets.TryGetValue(document.Id, out var affected)) return [];
+        if (!directSecrets.TryGetValue(document.Id, out var affected))
+        {
+            return [];
+        }
+
         HashSet<SecretReference> used = DirectReferences(document).ToHashSet();
         used.UnionWith(document.Profiles.Concat(global.Profiles).Select(profile => profile.Secret).OfType<SecretReference>());
         return FileSecrets(document.Id).Where(secret => affected.Contains(secret.Reference) && !used.Contains(secret.Reference)).ToArray();
@@ -219,7 +392,11 @@ public sealed class WorkspaceSession
 
     private void RemoveSavedSecrets(Guid fileId, IEnumerable<ProtectedSecret> removed)
     {
-        foreach (ProtectedSecret secret in removed) secrets.Remove(secret.Reference);
+        foreach (ProtectedSecret secret in removed)
+        {
+            secrets.Remove(secret.Reference);
+        }
+
         directSecrets.Remove(fileId);
     }
 
@@ -228,14 +405,23 @@ public sealed class WorkspaceSession
         HashSet<SecretReference> references = [.. store.Snapshot().Select(secret => secret.Reference)];
         foreach (ProtectedSecret record in records)
         {
-            if (!references.Add(record.Reference)) throw new InvalidOperationException("A secret reference is already registered.");
+            if (!references.Add(record.Reference))
+            {
+                throw new InvalidOperationException("A secret reference is already registered.");
+            }
         }
-        foreach (ProtectedSecret record in records) store.Add(record);
+        foreach (ProtectedSecret record in records)
+        {
+            store.Add(record);
+        }
     }
 
     private void EnsureNotGlobal(string path)
     {
-        if (SamePath(path, globalPath)) throw new InvalidOperationException("The global settings file cannot be used as a connection file.");
+        if (SamePath(path, globalPath))
+        {
+            throw new InvalidOperationException("The global settings file cannot be used as a connection file.");
+        }
     }
 
     private static string Normalize(string path)

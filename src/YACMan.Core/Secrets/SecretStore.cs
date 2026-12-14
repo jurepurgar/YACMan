@@ -85,8 +85,15 @@ public sealed class SecretStore : IDisposable
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (!secrets.Remove(reference)) throw new KeyNotFoundException("The secret is not registered.");
-            if (sessionCiphertexts.Remove(reference, out byte[]? ciphertext)) CryptographicOperations.ZeroMemory(ciphertext);
+            if (!secrets.Remove(reference))
+            {
+                throw new KeyNotFoundException("The secret is not registered.");
+            }
+
+            if (sessionCiphertexts.Remove(reference, out byte[]? ciphertext))
+            {
+                CryptographicOperations.ZeroMemory(ciphertext);
+            }
         }
     }
 
@@ -114,7 +121,11 @@ public sealed class SecretStore : IDisposable
             lock (sync)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
-                if (!secrets.TryGetValue(reference, out secret!)) throw new KeyNotFoundException("The secret is not registered.");
+                if (!secrets.TryGetValue(reference, out secret!))
+                {
+                    throw new KeyNotFoundException("The secret is not registered.");
+                }
+
                 session = sessionCiphertexts.TryGetValue(reference, out byte[]? cached) ? [.. cached] : null;
             }
 
@@ -152,7 +163,11 @@ public sealed class SecretStore : IDisposable
             }
 
             SecretValue? value = await prompt(request, cancellationToken).ConfigureAwait(false);
-            if (value is null) return null;
+            if (value is null)
+            {
+                return null;
+            }
+
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -185,9 +200,17 @@ public sealed class SecretStore : IDisposable
     {
         lock (sync)
         {
-            if (disposed) return;
+            if (disposed)
+            {
+                return;
+            }
+
             disposed = true;
-            foreach (byte[] ciphertext in sessionCiphertexts.Values) CryptographicOperations.ZeroMemory(ciphertext);
+            foreach (byte[] ciphertext in sessionCiphertexts.Values)
+            {
+                CryptographicOperations.ZeroMemory(ciphertext);
+            }
+
             sessionCiphertexts.Clear();
             secrets.Clear();
         }

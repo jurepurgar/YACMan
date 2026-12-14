@@ -195,7 +195,11 @@ public sealed class JsonFileStorageTests : IDisposable
     [Fact]
     public async Task SecretStoreSnapshotPersistsCiphertextButNotPromptedSessionValues()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         DpapiSecretProtector protector = new();
         using SecretStore secrets = new([protector], protector);
         SecretReference persistent = new(Guid.NewGuid());
@@ -215,7 +219,11 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Equal(encrypted.GetCiphertext(), loaded.Secrets.Single(secret => secret.Reference == persistent).GetCiphertext());
         Assert.Null(loaded.Secrets.Single(secret => secret.Reference == memoryOnly).GetCiphertext());
         using SecretStore restored = new([protector], protector);
-        foreach (ProtectedSecret record in loaded.Secrets) restored.Add(record);
+        foreach (ProtectedSecret record in loaded.Secrets)
+        {
+            restored.Add(record);
+        }
+
         using SecretValue? roundTrip = await restored.ResolveAsync(persistent, (request, token) => throw new InvalidOperationException("Unexpected prompt."));
         Assert.Equal(value.Bytes.ToArray(), roundTrip!.Bytes.ToArray());
     }

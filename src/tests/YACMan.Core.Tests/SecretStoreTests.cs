@@ -18,13 +18,21 @@ public class SecretStoreTests
         public byte[] Protect(ReadOnlySpan<byte> plaintext)
         {
             ProtectCount++;
-            if (FailProtect) throw new SecretProtectionException("Protection failed.");
+            if (FailProtect)
+            {
+                throw new SecretProtectionException("Protection failed.");
+            }
+
             return [.. plaintext.ToArray().Select(value => (byte)(value ^ 0xAA))];
         }
 
         public byte[] Unprotect(ReadOnlySpan<byte> ciphertext)
         {
-            if (FailUnprotect) throw new SecretProtectionException("Decryption failed.");
+            if (FailUnprotect)
+            {
+                throw new SecretProtectionException("Decryption failed.");
+            }
+
             return [.. ciphertext.ToArray().Select(value => (byte)(value ^ 0xAA))];
         }
     }
@@ -226,7 +234,11 @@ public class SecretStoreTests
     [Fact]
     public async Task CorruptDpapiCiphertextPromptsAndRemainsUnchanged()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         DpapiSecretProtector dpapi = new();
         using SecretStore store = new([dpapi], dpapi);
         SecretReference reference = Reference();
@@ -246,7 +258,11 @@ public class SecretStoreTests
     [Fact]
     public async Task DpapiProtectsAndRestoresActualDataOnWindows()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         DpapiSecretProtector dpapi = new();
         using SecretStore store = new([dpapi], dpapi);
         using SecretValue input = new([42, 0, 101, 255]);
@@ -259,7 +275,10 @@ public class SecretStoreTests
         CryptographicOperations.ZeroMemory(broken);
         Assert.Throws<SecretProtectionException>(() =>
         {
-            if (OperatingSystem.IsWindows()) dpapi.Unprotect(broken);
+            if (OperatingSystem.IsWindows())
+            {
+                dpapi.Unprotect(broken);
+            }
         });
     }
 }

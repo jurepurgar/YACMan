@@ -12,9 +12,21 @@ public sealed record RdpLocalResourcesSettings : SettingsSection
         RdpKeyboardCombinations keyboardCombinations, bool clipboard, bool smartCards, bool webAuthn,
         bool ports, bool location, bool printers, RdpDriveRedirection drives, IReadOnlyList<string>? selectedDrives = null)
     {
-        if (!Enum.IsDefined(soundPlayback)) throw new ArgumentOutOfRangeException(nameof(soundPlayback));
-        if (!Enum.IsDefined(keyboardCombinations)) throw new ArgumentOutOfRangeException(nameof(keyboardCombinations));
-        if (!Enum.IsDefined(drives)) throw new ArgumentOutOfRangeException(nameof(drives));
+        if (!Enum.IsDefined(soundPlayback))
+        {
+            throw new ArgumentOutOfRangeException(nameof(soundPlayback));
+        }
+
+        if (!Enum.IsDefined(keyboardCombinations))
+        {
+            throw new ArgumentOutOfRangeException(nameof(keyboardCombinations));
+        }
+
+        if (!Enum.IsDefined(drives))
+        {
+            throw new ArgumentOutOfRangeException(nameof(drives));
+        }
+
         string[] copy = selectedDrives?.ToArray() ?? [];
         if (Array.Exists(copy, string.IsNullOrWhiteSpace))
         {

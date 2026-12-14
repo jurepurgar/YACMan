@@ -50,7 +50,9 @@ public sealed class ConnectionDocument
     private static void ValidateCredentialScope(SettingsOverrides overrides, Guid fileId)
     {
         if (overrides.Credentials?.DirectSecret is { } secret && secret.FileId != fileId)
+        {
             throw new ArgumentException("Direct credentials must belong to their connection file.", nameof(overrides));
+        }
     }
 
     public Guid Id { get; }

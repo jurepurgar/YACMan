@@ -45,7 +45,11 @@ public static class ConnectionDocumentEditor
         string name, ConnectionType type, string host) => UpdateGroup(document, groupId, group =>
     {
         ConnectionEntry original = FindEntry(group, entryId);
-        if (original.Name == name && original.ConnectionType == type && original.Host == host) return group;
+        if (original.Name == name && original.ConnectionType == type && original.Host == host)
+        {
+            return group;
+        }
+
         ConnectionEntry updated = new(original.Id, name, type, host, original.Overrides, original.Notes);
         return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides);
     });
@@ -57,7 +61,11 @@ public static class ConnectionDocumentEditor
         return UpdateGroup(document, groupId, group =>
         {
             ConnectionEntry original = FindEntry(group, entryId);
-            if (original.Name == name && original.Host == host && ReferenceEquals(original.Overrides, overrides)) return group;
+            if (original.Name == name && original.Host == host && ReferenceEquals(original.Overrides, overrides))
+            {
+                return group;
+            }
+
             ConnectionEntry updated = new(original.Id, name, original.ConnectionType, host, overrides, original.Notes);
             return new(group.Id, group.Name, [.. group.Entries.Select(entry => entry.Id == entryId ? updated : entry)], group.Overrides);
         });
@@ -75,7 +83,11 @@ public static class ConnectionDocumentEditor
         ArgumentNullException.ThrowIfNull(document);
         ConnectionGroup original = FindGroup(document, groupId);
         ConnectionGroup updated = update(original);
-        if (ReferenceEquals(original, updated)) return document;
+        if (ReferenceEquals(original, updated))
+        {
+            return document;
+        }
+
         return Copy(document, document.Groups.Select(group => group.Id == groupId ? updated : group));
     }
 

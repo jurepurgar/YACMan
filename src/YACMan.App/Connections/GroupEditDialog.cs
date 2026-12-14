@@ -1,8 +1,9 @@
 using YACMan.Abstractions.Secrets;
+using YACMan.App.Credentials;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 
-namespace YACMan.App;
+namespace YACMan.App.Connections;
 
 internal sealed class GroupEditDialog : Form
 {

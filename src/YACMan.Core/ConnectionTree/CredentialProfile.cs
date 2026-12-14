@@ -5,21 +5,29 @@ namespace YACMan.Core.ConnectionTree;
 
 public sealed class CredentialProfile
 {
-    public CredentialProfile(Guid id, string name, SecretReference? secret = null)
+    public CredentialProfile(Guid id, string name, SecretReference? secret = null, LapsSettings? laps = null)
     {
         if (id == Guid.Empty)
         {
             throw new ArgumentException("A profile ID is required.", nameof(id));
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (laps is not null && laps.UseCurrentAccount == (secret is not null))
+        {
+            throw new ArgumentException("LAPS must use either the current account or a lookup credential.");
+        }
+
         Id = id;
         Name = name;
         Secret = secret;
+        Laps = laps;
     }
 
     public Guid Id { get; }
     public string Name { get; }
     public SecretReference? Secret { get; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LapsSettings? Laps { get; }
 
     internal static IReadOnlyList<CredentialProfile> CopyAndValidate(IEnumerable<CredentialProfile>? profiles)
     {
@@ -71,9 +79,15 @@ public sealed record ProfileSelection
     public ProfileSelection(ProfileReference? reference, SecretReference? directSecret = null, LapsSettings? laps = null)
     {
         if (reference is not null && (directSecret is not null || laps is not null))
+        {
             throw new ArgumentException("A profile cannot be combined with direct credentials or LAPS settings.");
+        }
+
         if (laps is not null && (laps.UseCurrentAccount == (directSecret is not null)))
+        {
             throw new ArgumentException("LAPS must use either the current account or a lookup credential.");
+        }
+
         Reference = reference;
         DirectSecret = directSecret;
         Laps = laps;

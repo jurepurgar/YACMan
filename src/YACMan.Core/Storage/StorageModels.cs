@@ -31,7 +31,10 @@ public sealed class GlobalData
         Secrets = StorageValidation.CopySecrets(secrets, null);
         string[] paths = [.. openFiles];
         if (Array.Exists(paths, static path => string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)))
+        {
             throw new ArgumentException("Open file paths must be absolute.", nameof(openFiles));
+        }
+
         OpenFiles = Array.AsReadOnly(paths);
     }
 
@@ -51,7 +54,9 @@ internal static class StorageValidation
         foreach (ProtectedSecret secret in copy)
         {
             if (secret is null || secret.Reference.FileId != fileId || !references.Add(secret.Reference))
+            {
                 throw new ArgumentException("Secrets must have unique references in the correct scope.", nameof(secrets));
+            }
         }
         return Array.AsReadOnly(copy);
     }

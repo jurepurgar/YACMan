@@ -24,7 +24,10 @@ public sealed class ConnectionWorkspace
         }
         GlobalDefaults = globalDefaults ?? SettingsOverrides.Empty;
         if (GlobalDefaults.Credentials?.DirectSecret is { FileId: not null })
+        {
             throw new ArgumentException("Global credentials must use a global secret.", nameof(globalDefaults));
+        }
+
         if (GetProfileReferences(GlobalDefaults).Any(reference => reference.FileId is not null))
         {
             throw new ArgumentException("Global defaults can only reference a global profile.", nameof(globalDefaults));
@@ -74,7 +77,10 @@ public sealed class ConnectionWorkspace
     {
         ProfileSelection? selection = ResolveCredentials(fileId, nodeId)?.Value;
         if (selection?.DirectSecret is not null || selection?.Laps is not null)
+        {
             throw new InvalidOperationException("The selected credentials are direct settings, not a profile.");
+        }
+
         ProfileReference? reference = selection?.Reference;
         if (reference is null)
         {

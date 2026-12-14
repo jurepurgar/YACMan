@@ -29,7 +29,11 @@ public sealed class ProtectedSecret
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+        if (!Enum.IsDefined(kind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        }
+
         if ((providerId is null) != (ciphertext is null))
         {
             throw new ArgumentException("A provider and ciphertext must either both be present or both be absent.");
@@ -37,7 +41,10 @@ public sealed class ProtectedSecret
         if (providerId is not null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
-            if (ciphertext!.Length == 0) throw new ArgumentException("Ciphertext cannot be empty.", nameof(ciphertext));
+            if (ciphertext!.Length == 0)
+            {
+                throw new ArgumentException("Ciphertext cannot be empty.", nameof(ciphertext));
+            }
         }
         Reference = reference;
         Kind = kind;

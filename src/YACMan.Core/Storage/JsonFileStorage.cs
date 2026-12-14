@@ -37,7 +37,10 @@ public sealed class JsonFileStorage
         if (typeof(SettingsSection).IsAssignableFrom(info.Type))
         {
             JsonPropertyInfo? references = info.Properties.FirstOrDefault(property => property.Name == "profileReferences");
-            if (references is not null) info.Properties.Remove(references);
+            if (references is not null)
+            {
+                info.Properties.Remove(references);
+            }
         }
     }
 
@@ -84,10 +87,20 @@ public sealed class JsonFileStorage
         JsonElement root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out JsonElement versionElement)
             || versionElement.ValueKind != JsonValueKind.Number || !versionElement.TryGetInt32(out int version) || version < 1)
+        {
             throw new JsonException("A positive numeric file version is required.");
-        if (version > CurrentVersion) throw new UnsupportedFileVersionException(path, version, CurrentVersion);
+        }
+
+        if (version > CurrentVersion)
+        {
+            throw new UnsupportedFileVersionException(path, version, CurrentVersion);
+        }
+
         if (!root.TryGetProperty("kind", out JsonElement kind) || kind.ValueKind != JsonValueKind.String || kind.GetString() != expectedKind)
+        {
             throw new JsonException($"Expected a {expectedKind} file.");
+        }
+
         return JsonNode.Parse(json) ?? throw new JsonException("An object is required.");
     }
 
@@ -98,7 +111,11 @@ public sealed class JsonFileStorage
             HashSet<string> names = new(StringComparer.Ordinal);
             foreach (JsonProperty property in element.EnumerateObject())
             {
-                if (!names.Add(property.Name)) throw new JsonException($"Duplicate property '{property.Name}'.");
+                if (!names.Add(property.Name))
+                {
+                    throw new JsonException($"Duplicate property '{property.Name}'.");
+                }
+
                 CheckDuplicates(property.Value);
             }
         }
@@ -106,7 +123,11 @@ public sealed class JsonFileStorage
         {
             foreach (JsonElement child in element.EnumerateArray())
             {
-                if (child.ValueKind == JsonValueKind.Null) throw new JsonException("Array elements cannot be null.");
+                if (child.ValueKind == JsonValueKind.Null)
+                {
+                    throw new JsonException("Array elements cannot be null.");
+                }
+
                 CheckDuplicates(child);
             }
         }
@@ -118,8 +139,15 @@ public sealed class JsonFileStorage
     {
         JsonObject root = RequireObject(node);
         ValidateSettings(root[connection ? "overrides" : "defaults"]);
-        foreach (JsonNode? profile in RequireArray(root["profiles"])) RequireModel(profile, typeof(CredentialProfile));
-        if (!connection) return;
+        foreach (JsonNode? profile in RequireArray(root["profiles"]))
+        {
+            RequireModel(profile, typeof(CredentialProfile));
+        }
+
+        if (!connection)
+        {
+            return;
+        }
 
         foreach (JsonNode? groupNode in RequireArray(root["groups"]))
         {
@@ -140,7 +168,10 @@ public sealed class JsonFileStorage
         {
             JsonObject section = RequireObject(sectionNode);
             if (section["kind"] is not JsonValue kind || !kind.TryGetValue(out string? name))
+            {
                 throw new JsonException("A settings section kind is required.");
+            }
+
             RequireModel(section["value"], SectionType(name));
         }
     }
@@ -160,10 +191,19 @@ public sealed class JsonFileStorage
         foreach (JsonPropertyInfo property in options.GetTypeInfo(type).Properties)
         {
             if (!obj.TryGetPropertyValue(property.Name, out JsonNode? value))
+            {
+                if (type == typeof(CredentialProfile) && property.Name == "laps")
+                {
+                    continue;
+                }
+
                 throw new JsonException($"Missing required property '{property.Name}' in {type.Name}.");
+            }
             if (value is null && (!property.IsGetNullable ||
                 (property.PropertyType.IsValueType && Nullable.GetUnderlyingType(property.PropertyType) is null)))
+            {
                 throw new JsonException($"Property '{property.Name}' in {type.Name} cannot be null.");
+            }
         }
         return obj;
     }
@@ -178,8 +218,14 @@ public sealed class JsonFileStorage
         if (File.Exists(fullPath))
         {
             // Refuse to overwrite incompatible, malformed, or different-kind files.
-            if (kind == ConnectionKind) _ = LoadConnection(fullPath);
-            else _ = LoadGlobal(fullPath);
+            if (kind == ConnectionKind)
+            {
+                _ = LoadConnection(fullPath);
+            }
+            else
+            {
+                _ = LoadGlobal(fullPath);
+            }
         }
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data, options);
         string directory = Path.GetDirectoryName(fullPath)!;
@@ -195,7 +241,10 @@ public sealed class JsonFileStorage
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            if (File.Exists(temporary))
+            {
+                File.Delete(temporary);
+            }
         }
     }
 

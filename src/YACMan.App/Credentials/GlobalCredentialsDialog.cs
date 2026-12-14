@@ -2,19 +2,18 @@ using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 
-namespace YACMan.App;
+namespace YACMan.App.Credentials;
 
-internal sealed class FileEditDialog : Form
+internal sealed class GlobalCredentialsDialog : Form
 {
     private readonly CredentialSettingsEditor credentials;
     private readonly SettingsOverrides original;
 
-    public FileEditDialog(ConnectionWorkspace workspace, ConnectionDocument file, SecretStore secrets)
+    public GlobalCredentialsDialog(ConnectionWorkspace workspace, SecretStore secrets)
     {
-        Text = "Edit file";
-        original = file.Overrides;
-        SettingsEditingContext context = new(workspace, file.Id, SettingsEditingLevel.File, null);
-        credentials = new(context, original.Credentials, secrets);
+        Text = "Global credentials";
+        original = workspace.GlobalDefaults;
+        credentials = new(new(workspace, Guid.Empty, SettingsEditingLevel.Global, null), original.Credentials, secrets);
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
@@ -27,7 +26,7 @@ internal sealed class FileEditDialog : Form
     {
         try
         {
-            (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("File credentials");
+            (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("Global credentials");
             ResultOverrides = Equals(selection, original.Credentials) ? original : new(original.Sections, selection);
             NewSecret = secret;
             DialogResult = DialogResult.OK;

@@ -1,8 +1,9 @@
 using YACMan.Abstractions.Secrets;
+using YACMan.App.Credentials;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 
-namespace YACMan.App;
+namespace YACMan.App.Connections;
 
 internal sealed class ConnectionEditDialog : Form
 {
@@ -53,12 +54,18 @@ internal sealed class ConnectionEditDialog : Form
         if (ConnectionType == ConnectionType.Rdp)
         {
             tabs.TabPages.Remove(sshPage);
-            if (!tabs.TabPages.Contains(rdpPage)) tabs.TabPages.Add(rdpPage);
+            if (!tabs.TabPages.Contains(rdpPage))
+            {
+                tabs.TabPages.Add(rdpPage);
+            }
         }
         else
         {
             tabs.TabPages.Remove(rdpPage);
-            if (!tabs.TabPages.Contains(sshPage)) tabs.TabPages.Add(sshPage);
+            if (!tabs.TabPages.Contains(sshPage))
+            {
+                tabs.TabPages.Add(sshPage);
+            }
         }
     }
 

@@ -1,0 +1,73 @@
+using System.Security.Cryptography;
+using System.Text;
+using YACMan.Core.Secrets;
+
+namespace YACMan.App.Credentials;
+
+internal sealed class SecretPromptDialog : Form
+{
+    private readonly TextBox password = new() { UseSystemPasswordChar = true, Dock = DockStyle.Fill };
+
+    public SecretPromptDialog(SecretPrompt prompt)
+    {
+        Text = "Password required";
+        StartPosition = FormStartPosition.CenterParent;
+        MinimizeBox = false;
+        MaximizeBox = false;
+        ShowInTaskbar = false;
+        AutoScaleMode = AutoScaleMode.Font;
+        MinimumSize = new Size(420, 200);
+        ClientSize = new Size(500, 220);
+        string reason = prompt.Reason switch
+        {
+            SecretPromptReason.NotSaved => "The password was not saved.",
+            SecretPromptReason.ProviderUnavailable => prompt.Detail ?? "The password provider is unavailable.",
+            SecretPromptReason.DecryptionFailed => "The saved password could not be decrypted.",
+            _ => throw new ArgumentOutOfRangeException(nameof(prompt))
+        };
+        string account = string.IsNullOrEmpty(prompt.Secret.Domain) ? prompt.Secret.Username ?? ""
+            : $"{prompt.Secret.Domain}\\{prompt.Secret.Username}";
+        TableLayoutPanel layout = new() { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2, RowCount = 4 };
+        layout.ColumnStyles.Add(new(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new(SizeType.Percent, 100));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.Percent, 100));
+        Label info = new() { Text = reason, AutoSize = true, Dock = DockStyle.Fill };
+        layout.Controls.Add(info, 0, 0);
+        layout.SetColumnSpan(info, 2);
+        layout.Controls.Add(new Label { Text = "Account:", AutoSize = true }, 0, 1);
+        layout.Controls.Add(new Label { Text = account, AutoSize = true }, 1, 1);
+        layout.Controls.Add(new Label { Text = "&Password:", AutoSize = true }, 0, 2);
+        layout.Controls.Add(password, 1, 2);
+        FlowLayoutPanel buttons = new() { AutoSize = true, Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft };
+        Button cancel = new() { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        Button ok = new() { Text = "OK", AutoSize = true, DialogResult = DialogResult.OK };
+        buttons.Controls.Add(cancel);
+        buttons.Controls.Add(ok);
+        layout.Controls.Add(buttons, 0, 3);
+        layout.SetColumnSpan(buttons, 2);
+        Controls.Add(layout);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        ActiveControl = password;
+    }
+
+    public SecretValue TakePassword()
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(password.Text);
+        try { return new SecretValue(bytes); }
+        finally { CryptographicOperations.ZeroMemory(bytes); password.Clear(); }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            password.Clear();
+        }
+
+        base.Dispose(disposing);
+    }
+}
