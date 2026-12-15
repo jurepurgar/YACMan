@@ -1,10 +1,12 @@
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text.Json;
+using System.Xml;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
+using YACMan.Core.Import;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
 using YACMan.Rdp;
@@ -27,6 +29,9 @@ public partial class MainForm : Form
         InitializeComponent();
         InitializeTreeIcons();
         InitializeTreeCommands();
+        ToolStripMenuItem importItem = new("&Import RDCMan file...");
+        importItem.Click += ImportRdg_Click;
+        fileMenu.DropDownItems.Insert(fileMenu.DropDownItems.IndexOf(openFileMenuItem) + 1, importItem);
         ToolStripMenuItem settingsMenu = new("&Settings");
         ToolStripMenuItem defaultsItem = new("&Default connection settings...");
         defaultsItem.Click += DefaultConnectionSettings_Click;
@@ -168,6 +173,45 @@ public partial class MainForm : Form
         if (RunFileAction(() => workspace.Open(dialog.FileName), dialog.FileName))
         {
             ReportMissingProfiles();
+        }
+    }
+
+    private void ImportRdg_Click(object? sender, EventArgs e)
+    {
+        if (workspace is null)
+        {
+            return;
+        }
+
+        using OpenFileDialog source = new() { Filter = "RDCMan files (*.rdg)|*.rdg|All files (*.*)|*.*", CheckFileExists = true };
+        if (source.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        RdgImportResult result;
+        try
+        {
+            result = RdgImporter.Read(source.FileName);
+        }
+        catch (Exception ex) when (IsFileOperationError(ex) || ex is XmlException or InvalidDataException or FormatException)
+        {
+            MessageBox.Show(this, ex.Message, "Import failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        using RdgImportPreviewDialog preview = new(result);
+        if (preview.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        using SaveFileDialog destination = NewSaveDialog();
+        destination.OverwritePrompt = false;
+        destination.FileName = Path.GetFileNameWithoutExtension(source.FileName) + ".json";
+        if (destination.ShowDialog(this) == DialogResult.OK)
+        {
+            RunFileAction(() => workspace.ImportNew(destination.FileName, result.Data), destination.FileName);
         }
     }
 

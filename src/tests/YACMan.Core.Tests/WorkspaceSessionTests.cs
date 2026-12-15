@@ -18,6 +18,37 @@ public sealed class WorkspaceSessionTests : IDisposable
     private SecretStore NewStore() => new([protector], protector);
 
     [Fact]
+    public void ImportNewCreatesOpensAndRestoresWithoutOverwriting()
+    {
+        string path = PathFor("import.json");
+        string global = PathFor("global.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(global, storage, secrets);
+        Guid fileId = Guid.NewGuid();
+        SecretReference reference = new(Guid.NewGuid(), fileId);
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server", new(credentials: new(null, reference)));
+        ConnectionDocument document = new(fileId, "Imported", [new ConnectionGroup(Guid.NewGuid(), "Group", [entry])]);
+        ConnectionFileData data = new(document, [new ProtectedSecret(reference, SecretKind.UsernamePassword, "Imported", username: "alice")]);
+        File.WriteAllText(path, "original");
+        Assert.Throws<IOException>(() => session.ImportNew(path, data));
+        Assert.Equal("original", File.ReadAllText(path));
+        Assert.Empty(session.Files);
+        Assert.Empty(secrets.Snapshot());
+        File.Delete(path);
+        session.ImportNew(path, data);
+        Assert.Equal(fileId, Assert.Single(session.Files).Document.Id);
+        Assert.False(session.IsDirty(fileId));
+        Assert.Equal(reference, Assert.Single(secrets.Snapshot()).Reference);
+        session.SaveGlobal();
+        using SecretStore restoredSecrets = NewStore();
+        WorkspaceSession restored = WorkspaceSession.Load(global, storage, restoredSecrets);
+        Assert.Equal("server", Assert.Single(restored.Files).Document.FindEntry(entry.Id).Host);
+        Assert.Equal("alice", Assert.Single(restoredSecrets.Snapshot()).Username);
+        Assert.Throws<InvalidOperationException>(() => session.ImportNew(PathFor("another.json"), data));
+        Assert.False(File.Exists(PathFor("another.json")));
+    }
+
+    [Fact]
     public void SharedDirectSecretSurvivesEditsAndFailedSaveUntilNoLongerUsed()
     {
         string path = PathFor("file.json");

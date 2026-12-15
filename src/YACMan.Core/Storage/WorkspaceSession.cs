@@ -136,8 +136,33 @@ public sealed class WorkspaceSession
         }
 
         ConnectionDocument document = new(Guid.NewGuid(), Path.GetFileNameWithoutExtension(fullPath), []);
-        storage.SaveConnection(fullPath, new(document, []));
+        storage.CreateConnection(fullPath, new(document, []));
         files.Add(new(fullPath, document));
+        rememberedPaths.Add(fullPath);
+    }
+
+    public void ImportNew(string path, ConnectionFileData data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        string fullPath = Normalize(path);
+        EnsureNotGlobal(fullPath);
+        if (rememberedPaths.Any(saved => SamePath(saved, fullPath)))
+        {
+            throw new InvalidOperationException("The selected path is already remembered. Choose another path.");
+        }
+        if (files.Any(file => file.Document.Id == data.Document.Id))
+        {
+            throw new InvalidOperationException("A connection file with the same ID is already open.");
+        }
+        HashSet<SecretReference> registered = [.. secrets.Snapshot().Select(secret => secret.Reference)];
+        if (data.Secrets.Any(secret => registered.Contains(secret.Reference)))
+        {
+            throw new InvalidOperationException("A secret reference is already registered.");
+        }
+
+        storage.CreateConnection(fullPath, data);
+        RegisterSecrets(secrets, data.Secrets);
+        files.Add(new(fullPath, data.Document));
         rememberedPaths.Add(fullPath);
     }
 

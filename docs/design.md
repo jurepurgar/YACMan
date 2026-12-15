@@ -125,6 +125,7 @@ The shell:
 - Newer unsupported files are refused for both load and overwrite. Unknown sections, fields, duplicate properties, malformed data and files of the wrong kind are rejected rather than overwritten or silently discarded. Writes use a temporary file in the same directory and then replace the destination.
 - Secrets are never stored in plaintext. File-scoped secrets are stored as protected records in their connection file; global secret records are stored with global data. Memory-only records contain no persisted ciphertext. Loaded records are registered with the common secret store without decrypting them.
 - Workspace restoration reports per-file failures without preventing other files from opening. The application reports missing profile references, preserves unavailable file paths, and saves the open-file list on shutdown. Dedicated profile repair is not yet implemented.
+- RDCMan import reads RDG schema versions 1 to 3, previews conversion notes, and creates a new connection file without modifying the source or overwriting an existing destination. It imports the hierarchy, server comments, RDP connection settings and direct usernames/domains. Passwords are not imported; named profile references become empty file-scoped profiles that must be configured. Unsupported settings are reported for manual review. Servers at file level or mixed with subgroups are placed in an `Imported servers` group. RDCMan application-wide defaults are unavailable; YACMan defaults apply where settings are inherited.
 
 ### 5.6 Profiles, credentials and LAPS
 
@@ -180,7 +181,7 @@ The shell:
 3. **SSH terminal.** Choose between libghostty-vt-dotnet and XTerm.NET, including evaluation of native dependencies and Windows compatibility (D9).
 4. **SSH jump hosts.** Design SSH jump host settings separately from the RDP gateway section.
 5. **Plugin loading.** Whether connection types are compiled in, or can be loaded from separate assemblies.
-6. **`.rdg` coverage.** Which parts of the format to import in the first version, and whether to export.
+6. **`.rdg` coverage.** Whether to expand import beyond the currently supported settings and add export.
 7. **Tiles.** Interaction model for the tile view, given that each session is a native window.
 8. **Packaging.** MSI, MSIX, a portable zip, winget.
 9. **Verify D6** on a real WS2019 machine: the RDP client interface versions available.

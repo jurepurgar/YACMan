@@ -68,13 +68,17 @@ public sealed class JsonFileStorage
         return new(dto.Defaults, dto.Profiles, dto.Secrets.Select(FromDto), dto.OpenFiles);
     }
 
-    public void SaveConnection(string path, ConnectionFileData data)
+    public void SaveConnection(string path, ConnectionFileData data) => SaveConnection(path, data, createNew: false);
+
+    public void CreateConnection(string path, ConnectionFileData data) => SaveConnection(path, data, createNew: true);
+
+    private void SaveConnection(string path, ConnectionFileData data, bool createNew)
     {
         ArgumentNullException.ThrowIfNull(data);
         ConnectionDocument document = data.Document;
         ConnectionFileDto dto = new(CurrentVersion, ConnectionKind, document.Id, document.Name, document.Overrides,
             [.. document.Profiles], [.. data.Secrets.Select(ToDto)], [.. document.Groups]);
-        Save(path, dto, ConnectionKind);
+        Save(path, dto, ConnectionKind, createNew);
     }
 
     public void SaveGlobal(string path, GlobalData data)
@@ -232,11 +236,11 @@ public sealed class JsonFileStorage
     private static JsonObject RequireObject(JsonNode? node) => node as JsonObject ?? throw new JsonException("An object is required.");
     private static JsonArray RequireArray(JsonNode? node) => node as JsonArray ?? throw new JsonException("An array is required.");
 
-    private void Save<T>(string path, T data, string kind)
+    private void Save<T>(string path, T data, string kind, bool createNew = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string fullPath = Path.GetFullPath(path);
-        if (File.Exists(fullPath))
+        if (!createNew && File.Exists(fullPath))
         {
             // Refuse to overwrite incompatible, malformed, or different-kind files.
             if (kind == ConnectionKind)
@@ -258,7 +262,7 @@ public sealed class JsonFileStorage
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temporary, fullPath, overwrite: true);
+            File.Move(temporary, fullPath, overwrite: !createNew);
         }
         finally
         {

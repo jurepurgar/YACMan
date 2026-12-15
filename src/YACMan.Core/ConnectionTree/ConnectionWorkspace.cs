@@ -5,6 +5,7 @@ public enum SettingsSourceKind { ProtocolDefault, Global, File, Node }
 public sealed record SettingsSource(SettingsSourceKind Kind, Guid? FileId = null, Guid? NodeId = null);
 public sealed record ResolvedSetting<T>(T Value, SettingsSource Source);
 public sealed record ProfileReferenceIssue(ProfileReference Reference, SettingsSource Source);
+public sealed record ProfileReferenceUsage(SettingsSource Source, Type? SectionType);
 
 public sealed class ConnectionWorkspace
 {
@@ -111,6 +112,23 @@ public sealed class ConnectionWorkspace
         return issues.AsReadOnly();
     }
 
+    public IReadOnlyList<ProfileReferenceUsage> FindProfileReferences(ProfileReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        List<ProfileReferenceUsage> usages = [];
+        foreach (var (overrides, source) in AllLevels())
+        {
+            foreach (var (found, sectionType) in GetProfileReferenceDetails(overrides).Distinct())
+            {
+                if (found == reference)
+                {
+                    usages.Add(new(source, sectionType));
+                }
+            }
+        }
+        return usages.AsReadOnly();
+    }
+
     public ConnectionWorkspace DeleteProfile(ProfileReference reference)
     {
         ArgumentNullException.ThrowIfNull(reference);
@@ -118,7 +136,7 @@ public sealed class ConnectionWorkspace
         {
             throw new KeyNotFoundException("The profile does not exist in this workspace.");
         }
-        if (AllLevels().Any(level => GetProfileReferences(level.Overrides).Contains(reference)))
+        if (FindProfileReferences(reference).Count != 0)
         {
             throw new InvalidOperationException("The profile is referenced by global settings or an open file.");
         }
@@ -163,7 +181,11 @@ public sealed class ConnectionWorkspace
             while (true)
             {
                 yield return (group.Overrides, new(SettingsSourceKind.Node, fileId, group.Id));
-                if (file.GetParentGroupId(group.Id) is not { } parentId) break;
+                if (file.GetParentGroupId(group.Id) is not { } parentId)
+                {
+                    break;
+                }
+
                 group = file.FindGroup(parentId);
             }
         }
@@ -188,17 +210,20 @@ public sealed class ConnectionWorkspace
         }
     }
 
-    private static IEnumerable<ProfileReference> GetProfileReferences(SettingsOverrides overrides)
+    private static IEnumerable<ProfileReference> GetProfileReferences(SettingsOverrides overrides) =>
+        GetProfileReferenceDetails(overrides).Select(item => item.Reference);
+
+    private static IEnumerable<(ProfileReference Reference, Type? SectionType)> GetProfileReferenceDetails(SettingsOverrides overrides)
     {
         if (overrides.Credentials?.Reference is { } reference)
         {
-            yield return reference;
+            yield return (reference, null);
         }
         foreach (SettingsSection section in overrides.Sections)
         {
             foreach (ProfileReference sectionReference in section.ProfileReferences)
             {
-                yield return sectionReference;
+                yield return (sectionReference, section.GetType());
             }
         }
     }

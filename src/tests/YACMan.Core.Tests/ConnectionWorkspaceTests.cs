@@ -22,6 +22,56 @@ public class ConnectionWorkspaceTests
         new(Guid.NewGuid(), "Branch", [], overrides, groups: [child]);
 
     [Fact]
+    public void ProfileReferencesIdentifyExplicitSourcesAndSectionsAcrossOpenFiles()
+    {
+        CredentialProfile profile = new(Guid.NewGuid(), "Shared");
+        ProfileReference reference = new(profile.Id);
+        Guid firstId = Guid.NewGuid();
+        ProfileReference localReference = new(profile.Id, firstId);
+        SettingsOverrides both = new([new RdpGatewaySettings(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.Profile, reference)],
+            new(reference));
+        ConnectionEntry server = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server", both);
+        ConnectionEntry inherited = new(Guid.NewGuid(), "Inherited", ConnectionType.Rdp, "other");
+        ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [server, inherited], Profile(reference));
+        ConnectionGroup parent = Branch(leaf);
+        ConnectionDocument first = new(firstId, "First", [parent], Profile(reference), [new CredentialProfile(profile.Id, "Local")]);
+        ConnectionDocument second = new(Guid.NewGuid(), "Second", [], Profile(reference));
+        ConnectionWorkspace workspace = new([first, second], Profile(reference), [profile]);
+
+        IReadOnlyList<ProfileReferenceUsage> usages = workspace.FindProfileReferences(reference);
+        Assert.Equal(6, usages.Count);
+        Assert.Contains(new ProfileReferenceUsage(new(SettingsSourceKind.Global), null), usages);
+        Assert.Contains(new ProfileReferenceUsage(new(SettingsSourceKind.File, firstId), null), usages);
+        Assert.Contains(new ProfileReferenceUsage(new(SettingsSourceKind.File, second.Id), null), usages);
+        Assert.Contains(new ProfileReferenceUsage(new(SettingsSourceKind.Node, firstId, leaf.Id), null), usages);
+        Assert.Contains(new ProfileReferenceUsage(new(SettingsSourceKind.Node, firstId, server.Id), null), usages);
+        Assert.Contains(new ProfileReferenceUsage(new(SettingsSourceKind.Node, firstId, server.Id), typeof(RdpGatewaySettings)), usages);
+        Assert.DoesNotContain(usages, usage => usage.Source.NodeId == inherited.Id);
+        Assert.Empty(workspace.FindProfileReferences(localReference));
+        Assert.Throws<InvalidOperationException>(() => workspace.DeleteProfile(reference));
+        Assert.Empty(workspace.DeleteProfile(localReference).Files[0].Profiles);
+    }
+
+    [Fact]
+    public void FileProfileReferencesIncludeForeignOpenFilesAndNestedGroups()
+    {
+        Guid fileId = Guid.NewGuid();
+        CredentialProfile profile = new(Guid.NewGuid(), "Local");
+        ProfileReference reference = new(profile.Id, fileId);
+        ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [], Profile(reference));
+        ConnectionDocument owner = new(fileId, "Owner", [Branch(leaf)], profiles: [profile]);
+        ConnectionDocument foreign = new(Guid.NewGuid(), "Foreign", [], Profile(reference));
+        ConnectionWorkspace workspace = new([owner, foreign]);
+
+        IReadOnlyList<ProfileReferenceUsage> usages = workspace.FindProfileReferences(reference);
+        Assert.Equal(2, usages.Count);
+        Assert.Contains(new ProfileReferenceUsage(new(SettingsSourceKind.Node, fileId, leaf.Id), null), usages);
+        Assert.Contains(new ProfileReferenceUsage(new(SettingsSourceKind.File, foreign.Id), null), usages);
+        Assert.Throws<InvalidOperationException>(() => workspace.DeleteProfile(reference));
+        Assert.Single(workspace.FindMissingProfiles());
+    }
+
+    [Fact]
     public void DeepInheritanceTracksSourceAndRdpPlanFindsEntry()
     {
         ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
