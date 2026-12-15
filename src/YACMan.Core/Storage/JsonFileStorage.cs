@@ -41,6 +41,11 @@ public sealed class JsonFileStorage
             JsonPropertyInfo groups = info.Properties.First(property => property.Name == "groups");
             groups.ShouldSerialize = static (_, value) => ((IReadOnlyList<ConnectionGroup>)value!).Count != 0;
         }
+        if (info.Type == typeof(RdpConnectionSettings))
+        {
+            JsonPropertyInfo administerServer = info.Properties.First(property => property.Name == "connectToAdministerServer");
+            administerServer.ShouldSerialize = static (_, value) => (bool)value!;
+        }
         if (typeof(SettingsSection).IsAssignableFrom(info.Type))
         {
             JsonPropertyInfo? references = info.Properties.FirstOrDefault(property => property.Name == "profileReferences");
@@ -238,7 +243,8 @@ public sealed class JsonFileStorage
             if (!obj.TryGetPropertyValue(property.Name, out JsonNode? value))
             {
                 if ((type == typeof(CredentialProfile) && property.Name == "laps") ||
-                    (type == typeof(ConnectionGroup) && (property.Name == "color" || property.Name == "groups")))
+                    (type == typeof(ConnectionGroup) && (property.Name == "color" || property.Name == "groups")) ||
+                    (type == typeof(RdpConnectionSettings) && property.Name == "connectToAdministerServer"))
                 {
                     continue;
                 }

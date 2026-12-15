@@ -75,6 +75,7 @@ public sealed class RdpSessionView : UserControl
         lastRequestedSize = size;
         client.Server = plan.Host;
         client.AdvancedSettings2.RDPPort = plan.Connection.Port;
+        client.AdvancedSettings7.ConnectToAdministerServer = plan.Connection.ConnectToAdministerServer;
         if (plan.Connection.LoadBalanceInfo is not null)
         {
             client.AdvancedSettings2.LoadBalanceInfo = plan.Connection.LoadBalanceInfo;

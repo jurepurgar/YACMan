@@ -60,12 +60,13 @@ public sealed class RdgImportTests : IDisposable
         Assert.Equal("shell", doc.Overrides.GetSection<RdpConnectionSettings>()!.StartProgram);
         Assert.Equal("C:\\work", doc.Overrides.GetSection<RdpConnectionSettings>()!.WorkingDirectory);
         Assert.Equal("cookie", doc.Overrides.GetSection<RdpConnectionSettings>()!.LoadBalanceInfo);
+        Assert.True(doc.Overrides.GetSection<RdpConnectionSettings>()!.ConnectToAdministerServer);
         ProtectedSecret secret = Assert.Single(result.Data.Secrets);
         Assert.Equal("alice", secret.Username);
         Assert.Equal("corp", secret.Domain);
         Assert.Null(secret.GetCiphertext());
         Assert.Equal(secret.Reference, workspace.ResolveCredentials(doc.Id, server.Id)!.Value.DirectSecret);
-        Assert.Contains(result.Warnings, warning => warning.Contains("connectToConsole"));
+        Assert.DoesNotContain(result.Warnings, warning => warning.Contains("connectToConsole"));
         Assert.Contains(result.Warnings, warning => warning.Contains("password"));
         Assert.DoesNotContain(result.Warnings, warning => warning.Contains("not-to-copy"));
 
@@ -101,6 +102,7 @@ public sealed class RdgImportTests : IDisposable
 
     [Theory]
     [InlineData("<RDCMan schemaVersion='4'><file/></RDCMan>")]
+    [InlineData("<RDCMan><file><properties><name>x</name></properties><connectionSettings><connectToConsole>yes</connectToConsole></connectionSettings></file></RDCMan>")]
     [InlineData("<other/>")]
     [InlineData("<RDCMan><file><properties><name>x</name></properties><server><properties/></server></file></RDCMan>")]
     [InlineData("<RDCMan><file><properties><name>x</name></properties><connectionSettings inherit='None'><port>0</port></connectionSettings></file></RDCMan>")]

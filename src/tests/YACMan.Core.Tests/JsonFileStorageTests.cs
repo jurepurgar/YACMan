@@ -153,7 +153,7 @@ public sealed class JsonFileStorageTests : IDisposable
         RdpGatewaySettings gateway = new(RdpGatewayUsage.Always, "gateway.example", RdpGatewayCredentials.Profile, missingProfile);
         ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server.example", new([security], new(null)), "note");
         ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], new([gateway, resources]));
-        ConnectionDocument document = new(fileId, "File", [group], new([new RdpConnectionSettings(3390, "app", "dir", "cookie")]), [profile]);
+        ConnectionDocument document = new(fileId, "File", [group], new([new RdpConnectionSettings(3390, "app", "dir", "cookie", true)]), [profile]);
         string path = PathFor("first.json");
         storage.SaveConnection(path, new(document, [secret, memoryOnly]));
         ConnectionFileData loaded = storage.LoadConnection(path);
@@ -161,6 +161,7 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Equal(fileId, loaded.Document.Id);
         Assert.Equal("note", Assert.Single(Assert.Single(loaded.Document.Groups).Entries).Notes);
         Assert.Equal(3390, workspace.ResolveSection<RdpConnectionSettings>(fileId, entry.Id)!.Value.Port);
+        Assert.True(workspace.ResolveSection<RdpConnectionSettings>(fileId, entry.Id)!.Value.ConnectToAdministerServer);
         Assert.Equal(["C:", "D:"], workspace.ResolveSection<RdpLocalResourcesSettings>(fileId, entry.Id)!.Value.SelectedDrives);
         Assert.True(workspace.ResolveSection<RdpLocalResourcesSettings>(fileId, entry.Id)!.Value.WebAuthn);
         Assert.Equal(RdpCredentialProtection.RestrictedAdmin, workspace.ResolveSection<RdpSecuritySettings>(fileId, entry.Id)!.Value.CredentialProtection);

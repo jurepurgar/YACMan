@@ -11,7 +11,7 @@ public sealed class RdpConnectionPlanTests
     {
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         RdpConnectionSettings global = new(3390);
-        RdpConnectionSettings groupSettings = new(3391, "program", "directory", "cookie");
+        RdpConnectionSettings groupSettings = new(3391, "program", "directory", "cookie", true);
         RdpSecuritySettings security = new(RdpServerAuthentication.DoNotConnect, false, false, RdpCredentialProtection.None);
         ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server.example", new([security]));
         ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], new([groupSettings]));
@@ -19,6 +19,7 @@ public sealed class RdpConnectionPlanTests
         RdpConnectionPlan plan = RdpConnectionPlan.Create(new([file], new([global])), fileId, entryId);
         Assert.Equal("server.example", plan.Host);
         Assert.Same(groupSettings, plan.Connection);
+        Assert.True(plan.Connection.ConnectToAdministerServer);
         Assert.Same(security, plan.Security);
     }
 

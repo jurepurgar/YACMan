@@ -174,14 +174,16 @@ internal sealed class RdpSettingsEditor : TabControl
     {
         private readonly NumericUpDown port = new() { Minimum = 1, Maximum = 65535 };
         private readonly TextBox program = new(), directory = new(), loadBalance = new();
+        private readonly CheckBox administerServer = new() { Text = "Connect to admin session", AutoSize = true };
         private RdpConnectionSettings initial = RdpConnectionSettings.Default;
-        public ConnectionFields() { Row("Port:", port); Row("Start program:", program); Row("Working directory:", directory); Row("Load balancing:", loadBalance); }
+        public ConnectionFields() { Row("Port:", port); Row("Start program:", program); Row("Working directory:", directory); Row("Load balancing:", loadBalance); Row("Session:", administerServer); }
         public override void Write(RdpConnectionSettings? value)
         {
             initial = value ?? RdpConnectionSettings.Default;
             port.Value = initial.Port; program.Text = initial.StartProgram; directory.Text = initial.WorkingDirectory; loadBalance.Text = initial.LoadBalanceInfo;
+            administerServer.Checked = initial.ConnectToAdministerServer;
         }
-        public override RdpConnectionSettings Read() => new((int)port.Value, Optional(program, initial.StartProgram), Optional(directory, initial.WorkingDirectory), Optional(loadBalance, initial.LoadBalanceInfo));
+        public override RdpConnectionSettings Read() => new((int)port.Value, Optional(program, initial.StartProgram), Optional(directory, initial.WorkingDirectory), Optional(loadBalance, initial.LoadBalanceInfo), administerServer.Checked);
     }
 
     private sealed record ProfileOption(string Text, ProfileReference Reference)

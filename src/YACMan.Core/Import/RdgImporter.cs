@@ -121,9 +121,15 @@ public sealed class RdgImporter
                 throw new InvalidDataException($"{location}: the RDP port is invalid.");
             }
             int port = portText is null ? RdpConnectionSettings.DefaultPort : int.Parse(portText, CultureInfo.InvariantCulture);
+            string? connectToConsoleText = OptionalText(connection, "connectToConsole");
+            if (connectToConsoleText is not null && !bool.TryParse(connectToConsoleText, out _))
+            {
+                throw new InvalidDataException($"{location}: 'connectToConsole' must be 'True' or 'False'.");
+            }
+            bool connectToAdministerServer = bool.TryParse(connectToConsoleText, out bool connectToAdmin) && connectToAdmin;
             sections.Add(new RdpConnectionSettings(port, OptionalText(connection, "startProgram"),
-                OptionalText(connection, "workingDir"), OptionalText(connection, "loadBalanceInfo")));
-            WarnUnknown(connection, location + " connection settings", "port", "startProgram", "workingDir", "loadBalanceInfo");
+                OptionalText(connection, "workingDir"), OptionalText(connection, "loadBalanceInfo"), connectToAdministerServer));
+            WarnUnknown(connection, location + " connection settings", "port", "startProgram", "workingDir", "loadBalanceInfo", "connectToConsole");
         }
         XElement? logon = Setting(parent, properties, "logonCredentials");
         if (logon is not null && !Inherits(logon, location))

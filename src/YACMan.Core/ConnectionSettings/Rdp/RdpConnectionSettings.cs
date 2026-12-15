@@ -8,7 +8,7 @@ public sealed record RdpConnectionSettings : SettingsSection
     public static RdpConnectionSettings Default { get; } = new(DefaultPort);
 
     public RdpConnectionSettings(int port, string? startProgram = null, string? workingDirectory = null,
-        string? loadBalanceInfo = null)
+        string? loadBalanceInfo = null, bool connectToAdministerServer = false)
     {
         if (port is < 1 or > 65535)
         {
@@ -18,10 +18,12 @@ public sealed record RdpConnectionSettings : SettingsSection
         StartProgram = startProgram;
         WorkingDirectory = workingDirectory;
         LoadBalanceInfo = loadBalanceInfo;
+        ConnectToAdministerServer = connectToAdministerServer;
     }
 
     public int Port { get; }
     public string? StartProgram { get; }
     public string? WorkingDirectory { get; }
     public string? LoadBalanceInfo { get; }
+    public bool ConnectToAdministerServer { get; }
 }
