@@ -85,14 +85,13 @@ public partial class MainForm
     private TreeNode? FindEntryNode(TreeSelection selection) => DescendantNodes(connectionTree.Nodes)
         .FirstOrDefault(node => Equals(node.Tag, selection));
 
-    private void UpdateEntryIcon(SessionState state)
+    private void UpdateEntryIcon(TreeSelection selection)
     {
-        TreeSelection selection = state.Selection;
         ConnectionDocument? document = workspace?.Files.FirstOrDefault(file => file.Document.Id == selection.FileId)?.Document;
         ConnectionEntry? entry = document is not null && selection.EntryId is { } id ? document.FindEntry(id) : null;
         if (entry is not null && FindEntryNode(selection) is { } node)
         {
-            string key = TreeIcons.EntryKey(entry.ConnectionType, state.Connected);
+            string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsConnected(selection));
             node.ImageKey = node.SelectedImageKey = key;
         }
     }
@@ -120,10 +119,10 @@ public partial class MainForm
             return;
         }
         bool isEntry = selection.EntryId is not null;
-        bool hasSession = sessions.TryGetValue(selection, out SessionState? state);
+        bool hasSession = sessionManager.HasSession(selection);
         connectItem.Visible = disconnectItem.Visible = isEntry;
-        connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !connectionBusy && !hasSession;
-        disconnectItem.Enabled = hasSession && !connectionBusy && !state!.CleanupPending && !state.CleanupFailed;
+        connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !sessionManager.IsBusy && !hasSession;
+        disconnectItem.Enabled = sessionManager.CanDisconnect(selection);
         bool isGroup = selection.GroupId is not null && !isEntry;
         ConnectionGroup? group = isGroup ? SelectedFile()?.Document.FindGroup(selection.GroupId!.Value) : null;
         addGroupItem.Visible = selection.GroupId is null || isGroup;
@@ -140,10 +139,9 @@ public partial class MainForm
 
     private void DisconnectItem_Click(object? sender, EventArgs e)
     {
-        if (connectionTree.SelectedNode?.Tag is TreeSelection selection && sessions.TryGetValue(selection, out SessionState? state) &&
-            !connectionBusy && !state.CleanupPending && !state.CleanupFailed)
+        if (connectionTree.SelectedNode?.Tag is TreeSelection selection)
         {
-            DisconnectSession(state);
+            sessionManager.Disconnect(selection);
         }
     }
 
@@ -287,7 +285,7 @@ public partial class MainForm
     private bool HasActiveSessionInSelection(TreeSelection selection, ConnectionGroup group)
     {
         HashSet<Guid> groupIds = DescendantGroups(group).Select(item => item.Id).ToHashSet();
-        return sessions.Keys.Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
+        return sessionManager.Selections.Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
             (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }
 

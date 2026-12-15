@@ -1,15 +1,12 @@
-using System.Runtime.InteropServices;
 using System.Security;
 using System.Text.Json;
 using System.Xml;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
-using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Import;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
-using YACMan.Rdp;
 using YACMan.Secrets.Dpapi;
 
 namespace YACMan.App;
@@ -20,15 +17,16 @@ public partial class MainForm : Form
     private readonly JsonFileStorage storage = new();
     private SecretStore? secrets;
     private WorkspaceSession? workspace;
-    private readonly Dictionary<TreeSelection, SessionState> sessions = [];
-    private readonly List<RememberedConnection> unavailableConnections = [];
-    private string? sessionStatePath;
-    private bool connectionBusy;
+    private readonly SessionManager sessionManager;
     private TreeIcons? treeIcons;
 
     public MainForm()
     {
         InitializeComponent();
+        sessionManager = new(sessionPanel, storage);
+        sessionManager.ConnectionChanged += UpdateEntryIcon;
+        sessionManager.BusyChanged += SessionManager_BusyChanged;
+        sessionManager.Message += SessionManager_Message;
         InitializeTreeIcons();
         InitializeTreeCommands();
         ToolStripMenuItem importItem = new("&Import RDCMan file...");
@@ -73,13 +71,13 @@ public partial class MainForm : Form
     {
         try
         {
-            string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            if (string.IsNullOrWhiteSpace(roaming))
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(local))
             {
-                throw new InvalidOperationException("The roaming application data folder is unavailable.");
+                throw new InvalidOperationException("The local application data folder is unavailable.");
             }
 
-            string globalPath = Path.Combine(roaming, "YACMan", "global.json");
+            string globalPath = Path.Combine(local, "YACMan", "global.json");
             DpapiSecretProtector protector = new();
             secrets = new SecretStore([protector], protector);
             workspace = WorkspaceSession.Load(globalPath, storage, secrets);
@@ -99,7 +97,7 @@ public partial class MainForm : Form
 
     private async Task OfferReconnectAsync()
     {
-        IReadOnlyList<RememberedConnection> remembered;
+        IReadOnlyList<TreeSelection> selections;
         try
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -108,19 +106,8 @@ public partial class MainForm : Form
                 throw new InvalidOperationException("The local application data folder is unavailable.");
             }
             string path = Path.Combine(local, "YACMan", "session.json");
-            try
-            {
-                remembered = storage.LoadSession(path);
-            }
-            catch (FileNotFoundException)
-            {
-                remembered = [];
-            }
-            catch (DirectoryNotFoundException)
-            {
-                remembered = [];
-            }
-            sessionStatePath = path;
+            selections = sessionManager.LoadRemembered(path, DescendantNodes(connectionTree.Nodes)
+                .Select(node => node.Tag).OfType<TreeSelection>());
         }
         catch (Exception ex) when (IsFileOperationError(ex))
         {
@@ -129,23 +116,10 @@ public partial class MainForm : Form
             return;
         }
 
-        List<TreeNode> available = [];
-        foreach (RememberedConnection item in remembered)
+        List<TreeNode> available = selections.Select(FindEntryNode).OfType<TreeNode>().ToList();
+        if (sessionManager.UnavailableConnections.Count > 0)
         {
-            TreeNode? node = DescendantNodes(connectionTree.Nodes).FirstOrDefault(candidate =>
-                candidate.Tag is TreeSelection selection && selection.FileId == item.FileId && selection.EntryId == item.EntryId);
-            if (node is null)
-            {
-                unavailableConnections.Add(item);
-            }
-            else
-            {
-                available.Add(node);
-            }
-        }
-        if (unavailableConnections.Count > 0)
-        {
-            string details = string.Join(Environment.NewLine, unavailableConnections.Select(item => $"File {item.FileId}, server {item.EntryId}"));
+            string details = string.Join(Environment.NewLine, sessionManager.UnavailableConnections.Select(item => $"File {item.FileId}, server {item.EntryId}"));
             MessageBox.Show(this, $"Some previously connected servers are unavailable. Their references will be retained.\n\n{details}",
                 "Previously connected servers unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
@@ -173,14 +147,14 @@ public partial class MainForm : Form
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (connectionBusy || sessions.Values.Any(item => item.CleanupPending))
+        if (sessionManager.IsBusy || sessionManager.HasPendingCleanup)
         {
             e.Cancel = true;
             MessageBox.Show(this, "A connection or disconnection is in progress. Please wait before closing YACMan.",
                 "Connection in progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (sessions.Count > 0 && MessageBox.Show(this, "Close YACMan and disconnect all active sessions?",
+        if (sessionManager.HasSessions && MessageBox.Show(this, "Close YACMan and disconnect all active sessions?",
             "Active connections", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             e.Cancel = true;
@@ -215,30 +189,18 @@ public partial class MainForm : Form
             }
         }
 
-        if (sessionStatePath is not null)
+        try
         {
-            try
+            sessionManager.SaveRemembered();
+        }
+        catch (Exception ex) when (IsFileOperationError(ex))
+        {
+            if (MessageBox.Show(this, $"Connected servers could not be remembered: {ex.Message}\n\nExit anyway?",
+                "YACMan shutdown failed", MessageBoxButtons.YesNo, MessageBoxIcon.Error) != DialogResult.Yes)
             {
-                SaveSessionState(sessionStatePath);
-            }
-            catch (Exception ex) when (IsFileOperationError(ex))
-            {
-                if (MessageBox.Show(this, $"Connected servers could not be remembered: {ex.Message}\n\nExit anyway?",
-                    "YACMan shutdown failed", MessageBoxButtons.YesNo, MessageBoxIcon.Error) != DialogResult.Yes)
-                {
-                    e.Cancel = true;
-                }
+                e.Cancel = true;
             }
         }
-    }
-
-    private void SaveSessionState(string path)
-    {
-        RememberedConnection[] connected = sessions.Values.Where(state => state.Connected && state.Selection.EntryId is not null)
-            .Select(state => new RememberedConnection(state.Selection.FileId, state.Selection.EntryId!.Value))
-            .Concat(unavailableConnections).Distinct().ToArray();
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        storage.SaveSession(path, connected);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -356,7 +318,7 @@ public partial class MainForm : Form
 
         if (SelectedFile() is { } file)
         {
-            if (sessions.Keys.Any(item => item.FileId == file.Document.Id))
+            if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id))
             {
                 MessageBox.Show(this, "Disconnect all active servers in this file before closing it.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
@@ -507,11 +469,8 @@ public partial class MainForm : Form
         foreach (ConnectionEntry entry in group.Entries)
         {
             TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
-            bool connected = sessions.TryGetValue(entrySelection, out SessionState? state) && state.Connected;
-            if (state is not null)
-            {
-                state.DisplayName = $"{entry.Name} ({groupPath})";
-            }
+            bool connected = sessionManager.IsConnected(entrySelection);
+            sessionManager.UpdateDisplayName(entrySelection, $"{entry.Name} ({groupPath})");
             string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected);
             node.Nodes.Add(new TreeNode(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon });
         }
@@ -559,78 +518,19 @@ public partial class MainForm : Form
 
     private async Task ConnectSelectedAsync()
     {
-        if (connectionBusy || workspace is null || secrets is null)
+        if (sessionManager.IsBusy || workspace is null || secrets is null)
         {
             return;
         }
 
-        if (connectionTree.SelectedNode is not { Tag: TreeSelection { EntryId: { } entryId } selection } node)
+        if (connectionTree.SelectedNode is not { Tag: TreeSelection { EntryId: not null } selection } node)
         {
             MessageBox.Show(this, "Select an RDP server in the connection tree.", "RDP connection", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (sessions.TryGetValue(selection, out SessionState? existing))
-        {
-            ShowSelectedSession();
-            if (existing.CleanupFailed)
-            {
-                MessageBox.Show(this, "Restart YACMan before reconnecting this server.", "RDP cleanup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            return;
-        }
 
         string name = $"{node.Text} ({node.Parent?.FullPath})";
-        SessionState? state = null;
-        connectionBusy = true;
-        connectionTree.Enabled = false;
-        menuStrip.Enabled = false;
-        try
-        {
-            ConnectionWorkspace current = workspace.Workspace;
-            RdpConnectionPlan plan = RdpConnectionPlan.Create(current, selection.FileId, entryId);
-            ConnectionCredentialsResolver resolver = new(secrets);
-            using ResolvedCredentials? credentials = await resolver.ResolveAsync(current, selection.FileId, entryId, PromptForSecretAsync);
-            if (credentials is null)
-            {
-                return;
-            }
-
-            RdpSessionView view = new() { Dock = DockStyle.Fill, Visible = false };
-            state = new(selection, view, name);
-            sessions.Add(selection, state);
-            view.Connected += Session_Connected;
-            view.Disconnected += Session_Disconnected;
-            view.DisplayResizeStatusChanged += Session_DisplayResizeStatusChanged;
-            view.SettingUnavailable += Session_SettingUnavailable;
-            sessionPanel.Controls.Add(view);
-            ShowSelectedSession();
-            sessionPanel.PerformLayout();
-            if (view.ClientWarning is not null)
-            {
-                MessageBox.Show(this, $"{name}: {view.ClientWarning}", "RDP client selection", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            view.Connect(plan, credentials);
-        }
-        catch (Exception ex)
-        {
-            string message = $"{name}: {ex.Message}";
-            if (state is not null && !state.CleanupPending)
-            {
-                try { DisposeSession(state); }
-                catch (Exception cleanupError)
-                {
-                    state.CleanupFailed = true;
-                    message += $"\n\nRDP cleanup failed. Restart YACMan before reconnecting: {cleanupError.Message}";
-                }
-            }
-            MessageBox.Show(this, message, "RDP connection failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            connectionBusy = false;
-            connectionTree.Enabled = true;
-            menuStrip.Enabled = true;
-        }
+        await sessionManager.ConnectAsync(selection, name, workspace.Workspace, secrets, PromptForSecretAsync);
     }
 
     private async ValueTask<SecretValue?> PromptForSecretAsync(SecretPrompt prompt, CancellationToken token)
@@ -643,107 +543,16 @@ public partial class MainForm : Form
         }, token);
     }
 
-    private void ShowSelectedSession()
+    private void ShowSelectedSession() => sessionManager.ShowSelection(connectionTree.SelectedNode?.Tag as TreeSelection);
+
+    private void SessionManager_BusyChanged(bool busy)
     {
-        TreeSelection? selected = connectionTree.SelectedNode?.Tag as TreeSelection;
-        foreach (SessionState state in sessions.Values)
-        {
-            if (state.Selection != selected && !state.View.IsDisposed)
-            {
-                state.View.Visible = false;
-            }
-        }
-        if (selected is not null && sessions.TryGetValue(selected, out SessionState? active) && !active.View.IsDisposed)
-        {
-            active.View.Visible = true;
-            active.View.BringToFront();
-        }
+        connectionTree.Enabled = !busy;
+        menuStrip.Enabled = !busy;
     }
 
-    private SessionState? FindSession(object? sender) => sessions.Values.FirstOrDefault(state => ReferenceEquals(state.View, sender));
-
-    private void DisposeSession(SessionState state)
+    private void SessionManager_Message(string message, string title, MessageBoxIcon icon)
     {
-        state.View.Connected -= Session_Connected;
-        state.View.Disconnected -= Session_Disconnected;
-        state.View.DisplayResizeStatusChanged -= Session_DisplayResizeStatusChanged;
-        state.View.SettingUnavailable -= Session_SettingUnavailable;
-        state.View.Dispose();
-        sessions.Remove(state.Selection);
-    }
-
-    private void DisconnectSession(SessionState state)
-    {
-        try
-        {
-            if (!state.View.Disconnect())
-            {
-                Session_Disconnected(state.View, 0);
-            }
-        }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException)
-        {
-            MessageBox.Show(this, $"{state.DisplayName}: {ex.Message}", "RDP disconnect failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-    }
-
-    private void Session_Connected(object? sender, EventArgs e)
-    {
-        if (FindSession(sender) is { CleanupPending: false, CleanupFailed: false } state)
-        {
-            state.Connected = true;
-            UpdateEntryIcon(state);
-        }
-    }
-
-    private async void Session_Disconnected(object? sender, int reason)
-    {
-        if (FindSession(sender) is not { CleanupPending: false, CleanupFailed: false } state)
-        {
-            return;
-        }
-        state.Connected = false;
-        UpdateEntryIcon(state);
-        state.CleanupPending = true;
-        await Task.Yield();
-        if (IsDisposed)
-        {
-            return;
-        }
-
-        string name = state.DisplayName;
-        try
-        {
-            DisposeSession(state);
-            if (reason is not (0 or 1 or 2))
-            {
-                MessageBox.Show(this, $"{name}: the RDP session ended (reason {reason}).", "RDP disconnected", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-        catch (Exception ex)
-        {
-            state.CleanupFailed = true;
-            MessageBox.Show(this, $"{name}: restart YACMan before reconnecting.\n\n{ex.Message}", "RDP cleanup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            state.CleanupPending = false;
-        }
-    }
-
-    private void Session_SettingUnavailable(object? sender, string warning)
-    {
-        if (FindSession(sender) is { } state)
-        {
-            MessageBox.Show(this, $"{state.DisplayName}: {warning}", "RDP setting unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
-    }
-
-    private void Session_DisplayResizeStatusChanged(object? sender, string? error)
-    {
-        if (error is not null && FindSession(sender) is { } state)
-        {
-            MessageBox.Show(this, $"{state.DisplayName}: display resize failed: {error}", "RDP display resize", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
+        MessageBox.Show(this, message, title, MessageBoxButtons.OK, icon);
     }
 }

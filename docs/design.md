@@ -117,7 +117,7 @@ The shell:
 
 ### 5.5 Storage
 
-- Each connection document is stored as its own file; the app can have multiple documents open concurrently. Global defaults, global profiles and the open-file list are stored per user in `%APPDATA%\YACMan\global.json` (roaming application data).
+- Each connection document is stored as its own file; the app can have multiple documents open concurrently. Global defaults, global profiles and the open-file list are stored per user in `%LOCALAPPDATA%\YACMan\global.json`.
 - The app automatically reopens the connection files that were open in the previous session. Files that cannot be reopened are reported and retained in the remembered list unless explicitly removed.
 - On confirmed shutdown, connected server IDs are saved in `%LOCALAPPDATA%\YACMan\session.json`, separate from shared connection files and credentials. At startup the user can choose which available servers to reconnect; unresolved references are reported and retained. Canceled shutdown leaves this state unchanged.
 - Connection files and global data use JSON, including explicit override state, profiles, protected secret records and absolute paths of open files.

@@ -11,7 +11,7 @@ Use **File > Import RDCMan file** to preview a one-way import into a new JSON co
 
 Choose a preset color when adding or editing a group: red, orange, yellow, green, blue, purple, teal, cyan, pink, brown, olive or indigo. The color is saved with the connection file and does not apply to servers. Tree icons distinguish RDP from SSH, and a badge marks an established session. Existing files without a group color use the default color. Tree text is dimmed when the tree does not have focus, except in high-contrast mode.
 
-Unsaved files are marked with `*` and prompt for saving before close or exit. Exiting with active sessions requires confirmation. Previously open files are restored on startup; unavailable files are reported and retained. Per-user global data is stored in roaming application data at `%APPDATA%\YACMan\global.json`.
+Unsaved files are marked with `*` and prompt for saving before close or exit. Exiting with active sessions requires confirmation. Previously open files are restored on startup; unavailable files are reported and retained. Per-user global data is stored locally at `%LOCALAPPDATA%\YACMan\global.json`.
 
 On a confirmed exit, connected server identities are saved separately in `%LOCALAPPDATA%\YACMan\session.json`; connection files are not changed. At startup, choose which available servers to reconnect. Unavailable references are reported and retained. Servers added only in unsaved changes cannot be restored unless those changes are saved. No passwords or live session data are stored in the session file.
 
