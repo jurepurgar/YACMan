@@ -39,8 +39,26 @@ To publish a portable Windows x64 executable, run this from PowerShell at the re
 .\scripts\publish.ps1
 ```
 
-The script locates Visual Studio MSBuild, restores dependencies and publishes a Release build to `artifacts\publish\win-x64\YACMan.App.exe`. It replaces the existing executable only after publishing succeeds and produces the expected single-file output. The executable includes .NET; users do not need to install the .NET runtime. It is not Native AOT, trimmed or ReadyToRun. A separate MSI installer is not yet provided.
+The script locates Visual Studio MSBuild, restores dependencies and publishes a Release build to `artifacts\publish\win-x64\YACMan.exe`. It replaces the existing executable only after publishing succeeds and produces the expected single-file output. The executable includes .NET; users do not need to install the .NET runtime. It is not Native AOT, trimmed or ReadyToRun.
 
 The single-file executable uses .NET's legacy all-content extraction mode so the hosted PowerShell SDK's module files are available on disk. MSBuild reports `NETSDK1244` for this mode. Contents are extracted under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured; the extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable. LAPS additionally requires the Windows LAPS PowerShell module and a domain-joined machine. End-to-end RDP and LAPS connections and the Windows Server 2019 client baseline still require verification.
+
+### Build the MSI installer
+
+After publishing, build the MSI separately:
+
+```powershell
+.\installers\msi\build.ps1
+```
+
+The MSI build requires the published executable and does not publish it. It restores the pinned WiX 6 SDK using NuGet and writes `artifacts\installers\msi\win-x64\YACMan-<version>-win-x64.msi`. The MSI version is taken from the executable's file version, set in the app project; Windows Installer requires three version components within 255.255.65535, with a zero fourth file-version component. Increase the version for each release. WiX 6 binary releases are subject to the [Open Source Maintenance Fee terms](https://docs.firegiant.com/wix/osmf/); review them before use.
+
+After accepting the MIT license, the interactive MSI lets you choose **Install only for me** (`%LOCALAPPDATA%\Programs\YACMan`) or **Install for all users** (`Program Files\YACMan`). The latter requires administrator approval. Unattended installs default to the current user. For an unattended all-users install, run this command from an **elevated** PowerShell, substituting the MSI version:
+
+```powershell
+msiexec.exe /i .\artifacts\installers\msi\win-x64\YACMan-0.1.0-win-x64.msi /qn /norestart ALLUSERS=1
+```
+
+The MSI creates a Start menu shortcut and leaves user settings and connection files untouched on uninstall. Keep upgrades in the same scope; uninstall the old installation first when switching scopes. Rebuilt packages with the same three-part version replace each other, so don't reuse a release version for a different build. WiX validation reports `ICE61` because same-version replacement is enabled. An elevated all-users installation, upgrade and uninstall still need end-to-end verification before distribution.
 
 The spike selects the highest available supported ActiveX class (11, 10, or 9) and shows its number. Building with a type library that lacks newer classes omits their wrappers; a newer runtime class cannot be used without its generated wrapper, and the app warns if it must use an older one. Build distributable binaries with a type library that includes all supported classes. Selecting a newer class does not yet enable its version-specific features.

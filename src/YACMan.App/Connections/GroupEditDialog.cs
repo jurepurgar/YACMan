@@ -50,7 +50,7 @@ internal sealed class GroupEditDialog : Form
             return;
         }
         e.DrawBackground();
-        object item = colorBox.Items[e.Index];
+        object item = colorBox.Items[e.Index] ?? throw new InvalidOperationException("The group color option cannot be null.");
         Color color = item is GroupColor selected ? TreeIcons.GroupColorValue(selected) : SystemColors.GrayText;
         int size = Math.Max(1, e.Bounds.Height - 6);
         using SolidBrush brush = new(color);

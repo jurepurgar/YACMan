@@ -41,11 +41,11 @@ try {
 	}
 
 	$files = @(Get-ChildItem -LiteralPath $stagingDirectory -File -Recurse)
-	if ($files.Count -ne 1 -or $files[0].Name -ne 'YACMan.App.exe' -or $files[0].DirectoryName -ne $stagingDirectory) {
-		throw 'Publish did not produce exactly one YACMan.App.exe; the existing distribution has not been replaced.'
+	if ($files.Count -ne 1 -or $files[0].Name -ne 'YACMan.exe' -or $files[0].DirectoryName -ne $stagingDirectory) {
+		throw 'Publish did not produce exactly one YACMan.exe; the existing distribution has not been replaced.'
 	}
 
-	$output = Join-Path $outputDirectory 'YACMan.App.exe'
+	$output = Join-Path $outputDirectory 'YACMan.exe'
 	Copy-Item -LiteralPath $files[0].FullName -Destination $output -Force
 	Write-Host "Published self-contained application: $output"
 }

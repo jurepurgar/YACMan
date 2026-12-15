@@ -1,0 +1,28 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+	<Fragment>
+	<UI Id="YACManScopeUI">
+		<Dialog Id="YACManScopeDialog" Width="370" Height="200" Title="[ProductName] Setup">
+		<Control Id="Heading" Type="Text" X="20" Y="15" Width="330" Height="25" Text="Choose who can use YACMan" />
+		<Control Id="UserDescription" Type="Text" X="20" Y="45" Width="330" Height="25" Text="Install in your profile without administrator permission." />
+		<Control Id="InstallForUser" Type="PushButton" X="20" Y="72" Width="160" Height="22" Default="yes" Text="Install only for me">
+			<Publish Event="SpawnDialog" Value="OutOfDiskDlg" Order="1" Condition="OutOfDiskSpace = 1" />
+			<Publish Property="MSIINSTALLPERUSER" Value="1" Order="2" />
+			<Publish Property="ALLUSERS" Value="2" Order="3" />
+			<Publish Event="EndDialog" Value="Return" Order="4" Condition="OutOfDiskSpace &lt;&gt; 1" />
+		</Control>
+		<Control Id="MachineDescription" Type="Text" X="20" Y="107" Width="330" Height="25" Text="Install in Program Files for all users. Administrator approval is required." />
+		<Control Id="InstallForMachine" Type="PushButton" X="20" Y="134" Width="160" Height="22" ElevationShield="yes" Text="Install for all users">
+			<Publish Event="SpawnDialog" Value="OutOfDiskDlg" Order="1" Condition="OutOfDiskSpace = 1" />
+			<Publish Property="ALLUSERS" Value="1" Order="2" />
+			<Publish Event="EndDialog" Value="Return" Order="3" Condition="OutOfDiskSpace &lt;&gt; 1" />
+		</Control>
+		<Control Id="Cancel" Type="PushButton" X="285" Y="170" Width="65" Height="20" Cancel="yes" Text="Cancel">
+			<Publish Event="EndDialog" Value="Exit" />
+		</Control>
+		</Dialog>
+	</UI>
+	<InstallUISequence>
+		<Show Dialog="YACManScopeDialog" After="WelcomeEulaDlg" Condition="NOT Installed" />
+	</InstallUISequence>
+	</Fragment>
+</Wix>

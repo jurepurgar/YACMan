@@ -1,0 +1,26 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="YACMan" Manufacturer="Jure Purgar" Version="$(var.YACManVersion)"
+		   UpgradeCode="{0EDC0D64-D0A3-4AB3-9223-84D75C0D581A}" Scope="perUserOrMachine">
+	<MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+				  DowngradeErrorMessage="A newer version of YACMan is already installed." />
+	<MediaTemplate EmbedCab="yes" />
+	<ui:WixUI Id="WixUI_Minimal" />
+	<WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+	<UIRef Id="YACManScopeUI" />
+
+	<StandardDirectory Id="ProgramFiles64Folder">
+	  <Directory Id="INSTALLFOLDER" Name="YACMan">
+		<Component Id="Application" Guid="{C1F203A1-7C03-4BDC-9E9B-4E1E2E9C07CD}">
+		  <File Id="ApplicationExe" Source="$(var.PublishedExe)" KeyPath="yes">
+			<Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="YACMan" Advertise="yes"
+					  Description="YACMan connection manager" WorkingDirectory="INSTALLFOLDER" />
+		  </File>
+		</Component>
+		<Component Id="License" Guid="{16D1D59B-2244-402F-AE3A-0C4EE9EB40DE}">
+		  <File Source="$(var.LicenseFile)" Name="LICENSE.txt" KeyPath="yes" />
+		</Component>
+	  </Directory>
+	</StandardDirectory>
+	<StandardDirectory Id="ProgramMenuFolder" />
+  </Package>
+</Wix>

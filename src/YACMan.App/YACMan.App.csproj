@@ -4,6 +4,15 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>YACMan</AssemblyName>
+    <RootNamespace>YACMan.App</RootNamespace>
+    <Product>YACMan</Product>
+    <AssemblyTitle>Yet Another Connection Manager</AssemblyTitle>
+    <Description>Yet Another Connection Manager</Description>
+    <Company>Jure Purgar</Company>
+    <Authors>Jure Purgar</Authors>
+    <Copyright>Copyright (c) 2026 Jure Purgar</Copyright>
+    <Version>0.1.0</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
