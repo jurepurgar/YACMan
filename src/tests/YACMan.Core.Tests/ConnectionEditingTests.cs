@@ -74,7 +74,7 @@ public sealed class ConnectionEditingTests : IDisposable
         Assert.Equal(3395, session.Workspace.ResolveSection<RdpConnectionSettings>(fileId, overridden.Id)!.Value.Port);
         Assert.Equal(reference, session.Workspace.ResolveCredentials(fileId, inherited.Id)!.Value.DirectSecret);
 
-        GlobalData saved = storage.LoadGlobal(globalPath);
+        GlobalData saved = storage.LoadApplication(globalPath).Settings;
         Assert.Equal(3391, saved.Defaults.GetSection<RdpConnectionSettings>()!.Port);
         Assert.Equal(security, saved.Defaults.GetSection<RdpSecuritySettings>());
         Assert.Equal(reference, saved.Defaults.Credentials!.DirectSecret);
@@ -532,8 +532,8 @@ public sealed class ConnectionEditingTests : IDisposable
         Assert.Throws<ArgumentException>(() => new ProfileSelection(null, new(Guid.NewGuid()), new("example.org", true)));
         string path = Path.Combine(directory, "global-laps.json");
         SettingsOverrides settings = new(credentials: new(null, laps: new("example.org", true)));
-        storage.SaveGlobal(path, new(settings, [], [], []));
-        ProfileSelection loaded = storage.LoadGlobal(path).Defaults.Credentials!;
+        storage.SaveApplication(path, new(new(settings, [], []), new([])));
+        ProfileSelection loaded = storage.LoadApplication(path).Settings.Defaults.Credentials!;
         Assert.Equal("example.org", loaded.Laps!.Domain);
         Assert.True(loaded.Laps.UseCurrentAccount);
         Assert.Null(loaded.DirectSecret);

@@ -14,19 +14,23 @@ public sealed class WorkspaceSession
     private readonly HashSet<Guid> dirtyFiles = [];
     private readonly Dictionary<Guid, HashSet<SecretReference>> directSecrets = [];
     private GlobalData global;
+    private SessionData sessionData;
 
-    private WorkspaceSession(string globalPath, JsonFileStorage storage, SecretStore secrets, GlobalData global)
+    private WorkspaceSession(string globalPath, JsonFileStorage storage, SecretStore secrets, ApplicationData application)
     {
         this.globalPath = Path.GetFullPath(globalPath);
         this.storage = storage;
         this.secrets = secrets;
-        this.global = global;
-        rememberedPaths.AddRange(global.OpenFiles);
+        global = application.Settings;
+        sessionData = application.Session;
+        rememberedPaths.AddRange(sessionData.OpenFiles);
     }
 
     public IReadOnlyList<RestoredConnectionFile> Files => files.AsReadOnly();
     public IReadOnlyList<FileRestoreFailure> Failures => failures.AsReadOnly();
     public ConnectionWorkspace Workspace => new(files.Select(file => file.Document), global.Defaults, global.Profiles);
+    public SessionData Session => sessionData;
+    public Func<SessionData>? CaptureSession { get; set; }
 
     public bool IsDirty(Guid fileId)
     {
@@ -82,14 +86,14 @@ public sealed class WorkspaceSession
         }
         catch (FileNotFoundException)
         {
-            return new(globalPath, storage, secrets, new GlobalData(SettingsOverrides.Empty, [], [], []));
+            return new(globalPath, storage, secrets, new ApplicationData(new(SettingsOverrides.Empty, [], []), new([])));
         }
         catch (DirectoryNotFoundException)
         {
-            return new(globalPath, storage, secrets, new GlobalData(SettingsOverrides.Empty, [], [], []));
+            return new(globalPath, storage, secrets, new ApplicationData(new(SettingsOverrides.Empty, [], []), new([])));
         }
 
-        WorkspaceSession session = new(globalPath, storage, secrets, restored.Global);
+        WorkspaceSession session = new(globalPath, storage, secrets, restored.Application);
         RegisterSecrets(secrets, restored.Secrets);
         session.files.AddRange(restored.Files);
         session.failures.AddRange(restored.Failures);
@@ -266,10 +270,8 @@ public sealed class WorkspaceSession
             next = [.. next, newSecret];
         }
 
-        GlobalData updated = new(defaults, global.Profiles, next, rememberedPaths);
-        string directory = Path.GetDirectoryName(globalPath) ?? throw new InvalidOperationException("The global settings path has no directory.");
-        Directory.CreateDirectory(directory);
-        storage.SaveGlobal(globalPath, updated);
+        GlobalData updated = new(defaults, global.Profiles, next);
+        SaveApplication(updated);
         if (newSecret is not null)
         {
             secrets.Add(newSecret);
@@ -368,10 +370,8 @@ public sealed class WorkspaceSession
             next = [.. next, newSecret];
         }
 
-        GlobalData updated = new(global.Defaults, profiles, next, rememberedPaths);
-        string directory = Path.GetDirectoryName(globalPath) ?? throw new InvalidOperationException("The global settings path has no directory.");
-        Directory.CreateDirectory(directory);
-        storage.SaveGlobal(globalPath, updated);
+        GlobalData updated = new(global.Defaults, profiles, next);
+        SaveApplication(updated);
         if (newSecret is not null)
         {
             secrets.Add(newSecret);
@@ -385,12 +385,17 @@ public sealed class WorkspaceSession
         global = updated;
     }
 
-    public void SaveGlobal()
+    public void SaveApplication() => SaveApplication(new GlobalData(global.Defaults, global.Profiles,
+        secrets.Snapshot().Where(secret => secret.Reference.FileId is null)));
+
+    private void SaveApplication(GlobalData settings)
     {
-        string directory = Path.GetDirectoryName(globalPath) ?? throw new InvalidOperationException("The global settings path has no directory.");
+        SessionData current = CaptureSession?.Invoke() ?? sessionData;
+        SessionData next = new(current.Connections, current.MainWindow, current.TreeWidth, rememberedPaths);
+        string directory = Path.GetDirectoryName(globalPath) ?? throw new InvalidOperationException("The application state path has no directory.");
         Directory.CreateDirectory(directory);
-        storage.SaveGlobal(globalPath, new GlobalData(global.Defaults, global.Profiles,
-            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), rememberedPaths));
+        storage.SaveApplication(globalPath, new(settings, next));
+        sessionData = next;
     }
 
     private RestoredConnectionFile Find(Guid fileId) => files.Find(file => file.Document.Id == fileId)
@@ -445,7 +450,7 @@ public sealed class WorkspaceSession
     {
         if (SamePath(path, globalPath))
         {
-            throw new InvalidOperationException("The global settings file cannot be used as a connection file.");
+            throw new InvalidOperationException("The application state file cannot be used as a connection file.");
         }
     }
 

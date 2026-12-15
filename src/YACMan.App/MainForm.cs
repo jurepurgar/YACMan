@@ -25,7 +25,7 @@ public partial class MainForm : Form
     public MainForm()
     {
         InitializeComponent();
-        sessionManager = new(sessionPanel, storage);
+        sessionManager = new(sessionPanel);
         sessionManager.ConnectionChanged += UpdateEntryIcon;
         sessionManager.BusyChanged += SessionManager_BusyChanged;
         sessionManager.Message += SessionManager_Message;
@@ -79,17 +79,24 @@ public partial class MainForm : Form
             {
                 throw new InvalidOperationException("The local application data folder is unavailable.");
             }
-            SessionData session = sessionManager.LoadRemembered(Path.Combine(local, "YACMan", "session.json"));
+            string path = Path.Combine(local, "YACMan", "application.json");
+            DpapiSecretProtector protector = new();
+            secrets = new SecretStore([protector], protector);
+            WorkspaceSession loaded = WorkspaceSession.Load(path, storage, secrets);
+            SessionData session = loaded.Session;
+            sessionManager.LoadRemembered(session);
+            loaded.CaptureSession = () => sessionManager.Capture(CaptureWindowPlacement(), workspaceSplit.SplitterDistance);
             rememberedTreeWidth = session.TreeWidth;
             if (session.MainWindow is { } placement)
             {
                 RestoreWindowPlacement(placement);
             }
+            workspace = loaded;
         }
         catch (Exception ex) when (IsFileOperationError(ex))
         {
-            MessageBox.Show(this, $"The previous session could not be loaded. The session file will not be overwritten.\n\n{ex.Message}",
-                "Session restore failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, $"Application state could not be loaded. No state was overwritten.\n\n{ex.Message}",
+                "YACMan startup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -152,29 +159,13 @@ public partial class MainForm : Form
     private async void MainForm_Shown(object? sender, EventArgs e)
     {
         RestoreTreeWidth();
-        try
+        if (workspace is null)
         {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(local))
-            {
-                throw new InvalidOperationException("The local application data folder is unavailable.");
-            }
-
-            string globalPath = Path.Combine(local, "YACMan", "global.json");
-            DpapiSecretProtector protector = new();
-            secrets = new SecretStore([protector], protector);
-            workspace = WorkspaceSession.Load(globalPath, storage, secrets);
-            RefreshTree();
-            ReportWorkspaceIssues();
-        }
-        catch (Exception ex) when (IsFileOperationError(ex))
-        {
-            MessageBox.Show(this, $"Global settings could not be loaded. No settings were overwritten.\n\n{ex.Message}",
-                "YACMan startup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
             return;
         }
-
+        RefreshTree();
+        ReportWorkspaceIssues();
         await OfferReconnectAsync();
     }
 
@@ -241,27 +232,11 @@ public partial class MainForm : Form
         }
         try
         {
-            workspace.SaveGlobal();
+            workspace.SaveApplication();
         }
         catch (Exception ex) when (IsFileOperationError(ex))
         {
-            DialogResult result = MessageBox.Show(this,
-                $"Global settings could not be saved: {ex.Message}\n\nExit without saving the open-file list?",
-                "YACMan shutdown failed", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
-            if (result != DialogResult.Yes)
-            {
-                e.Cancel = true;
-                return;
-            }
-        }
-
-        try
-        {
-            sessionManager.SaveRemembered(CaptureWindowPlacement(), workspaceSplit.SplitterDistance);
-        }
-        catch (Exception ex) when (IsFileOperationError(ex))
-        {
-            if (MessageBox.Show(this, $"The window, tree width and connected servers could not be remembered: {ex.Message}\n\nExit anyway?",
+            if (MessageBox.Show(this, $"Application state could not be saved: {ex.Message}\n\nExit anyway?",
                 "YACMan shutdown failed", MessageBoxButtons.YesNo, MessageBoxIcon.Error) != DialogResult.Yes)
             {
                 e.Cancel = true;

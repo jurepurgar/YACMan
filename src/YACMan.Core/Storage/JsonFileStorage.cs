@@ -13,8 +13,7 @@ public sealed class JsonFileStorage
     public const int CurrentVersion = 1;
     private const int MaxJsonDepth = 512;
     private const string ConnectionKind = "connections";
-    private const string GlobalKind = "global";
-    private const string SessionKind = "session";
+    private const string ApplicationKind = "application";
     private readonly JsonSerializerOptions options = CreateOptions();
 
     private static JsonSerializerOptions CreateOptions()
@@ -61,39 +60,41 @@ public sealed class JsonFileStorage
         return new(document, dto.Secrets.Select(FromDto));
     }
 
-    public GlobalData LoadGlobal(string path)
+    public ApplicationData LoadApplication(string path)
     {
-        JsonNode node = Read(path, GlobalKind);
-        ValidateModels(node, connection: false);
-        GlobalFileDto dto = Deserialize<GlobalFileDto>(node);
-        return new(dto.Defaults, dto.Profiles, dto.Secrets.Select(FromDto), dto.OpenFiles);
-    }
-
-    public SessionData LoadSession(string path)
-    {
-        JsonNode node = Read(path, SessionKind);
+        JsonNode node = Read(path, ApplicationKind);
         JsonObject root = RequireObject(node);
-        JsonArray connections = RequireArray(root["connections"]);
-        foreach (JsonNode? item in connections)
+        JsonObject settings = RequireObject(root["settings"]);
+        ValidateModels(settings, connection: false);
+        JsonObject session = RequireObject(root["session"]);
+        _ = RequireArray(session["openFiles"]);
+        foreach (JsonNode? item in RequireArray(session["connections"]))
         {
             RequireModel(item, typeof(RememberedConnection));
         }
-        if (root["mainWindow"] is { } window)
+        if (session["mainWindow"] is { } window)
         {
             RequireModel(window, typeof(WindowPlacement));
         }
-        SessionFileDto dto = Deserialize<SessionFileDto>(node);
-        if (dto.Connections.Distinct().Count() != dto.Connections.Length)
+        ApplicationFileDto dto = Deserialize<ApplicationFileDto>(node);
+        if (dto.Session.Connections.Distinct().Count() != dto.Session.Connections.Length)
         {
             throw new JsonException("Remembered connections must be unique.");
         }
-        return new(dto.Connections, dto.MainWindow, dto.TreeWidth);
+        return new(new(dto.Settings.Defaults, dto.Settings.Profiles, dto.Settings.Secrets.Select(FromDto)),
+            new(dto.Session.Connections, dto.Session.MainWindow, dto.Session.TreeWidth, dto.Session.OpenFiles));
     }
 
-    public void SaveSession(string path, SessionData data)
+    public void SaveApplication(string path, ApplicationData data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        Save(path, new SessionFileDto(CurrentVersion, SessionKind, [.. data.Connections], data.MainWindow, data.TreeWidth), SessionKind);
+        ArgumentNullException.ThrowIfNull(data.Settings);
+        ArgumentNullException.ThrowIfNull(data.Session);
+        GlobalData settings = data.Settings;
+        SessionData session = data.Session;
+        Save(path, new ApplicationFileDto(CurrentVersion, ApplicationKind,
+            new(settings.Defaults, [.. settings.Profiles], [.. settings.Secrets.Select(ToDto)]),
+            new([.. session.OpenFiles], [.. session.Connections], session.MainWindow, session.TreeWidth)), ApplicationKind);
     }
 
     public void SaveConnection(string path, ConnectionFileData data) => SaveConnection(path, data, createNew: false);
@@ -107,14 +108,6 @@ public sealed class JsonFileStorage
         ConnectionFileDto dto = new(CurrentVersion, ConnectionKind, document.Id, document.Name, document.Overrides,
             [.. document.Profiles], [.. data.Secrets.Select(ToDto)], [.. document.Groups]);
         Save(path, dto, ConnectionKind, createNew);
-    }
-
-    public void SaveGlobal(string path, GlobalData data)
-    {
-        ArgumentNullException.ThrowIfNull(data);
-        GlobalFileDto dto = new(CurrentVersion, GlobalKind, data.Defaults, [.. data.Profiles],
-            [.. data.Secrets.Select(ToDto)], [.. data.OpenFiles]);
-        Save(path, dto, GlobalKind);
     }
 
     private static JsonNode Read(string path, string expectedKind)
@@ -275,13 +268,9 @@ public sealed class JsonFileStorage
             {
                 _ = LoadConnection(fullPath);
             }
-            else if (kind == GlobalKind)
-            {
-                _ = LoadGlobal(fullPath);
-            }
             else
             {
-                _ = LoadSession(fullPath);
+                _ = LoadApplication(fullPath);
             }
         }
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data, options);

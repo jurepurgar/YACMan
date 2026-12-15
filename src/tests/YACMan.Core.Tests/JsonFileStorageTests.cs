@@ -23,73 +23,85 @@ public sealed class JsonFileStorageTests : IDisposable
     [Fact]
     public void SessionStateRoundTripsAndDoesNotOverwriteInvalidOrFutureFiles()
     {
-        string path = PathFor("session.json");
+        string path = PathFor("application.json");
         RememberedConnection first = new(Guid.NewGuid(), Guid.NewGuid());
         RememberedConnection second = new(Guid.NewGuid(), Guid.NewGuid());
         WindowPlacement placement = new(-1200, 40, 1000, 700, true);
-        storage.SaveSession(path, new([first, second], placement, treeWidth: 315));
-        SessionData loaded = storage.LoadSession(path);
+        GlobalData settings = new(SettingsOverrides.Empty, [], []);
+        storage.SaveApplication(path, new(settings, new([first, second], placement, treeWidth: 315)));
+        SessionData loaded = storage.LoadApplication(path).Session;
         Assert.Equal(new[] { first, second }, loaded.Connections);
         Assert.Equal(placement, loaded.MainWindow);
         Assert.Equal(315, loaded.TreeWidth);
         WindowPlacement normal = new(50, 80, 900, 600, false);
-        storage.SaveSession(path, new([], normal));
-        Assert.Equal(normal, storage.LoadSession(path).MainWindow);
-        storage.SaveSession(path, new([]));
-        Assert.Empty(storage.LoadSession(path).Connections);
+        storage.SaveApplication(path, new(settings, new([], normal)));
+        Assert.Equal(normal, storage.LoadApplication(path).Session.MainWindow);
+        storage.SaveApplication(path, new(settings, new([])));
+        Assert.Empty(storage.LoadApplication(path).Session.Connections);
         Assert.Throws<ArgumentException>(() => new SessionData([first, first]));
-        Assert.Empty(storage.LoadSession(path).Connections);
+        Assert.Empty(storage.LoadApplication(path).Session.Connections);
 
-        string invalid = "{\"version\":1,\"kind\":\"session\",\"connections\":[{}]}";
+        JsonNode malformed = JsonNode.Parse(File.ReadAllText(path))!;
+        malformed["session"]!["connections"] = JsonNode.Parse("[{}]");
+        string invalid = malformed.ToJsonString();
         File.WriteAllText(path, invalid);
-        Assert.Throws<JsonException>(() => storage.LoadSession(path));
-        Assert.Throws<JsonException>(() => storage.SaveSession(path, new([first])));
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
+        Assert.Throws<JsonException>(() => storage.SaveApplication(path, new(settings, new([first]))));
         Assert.Equal(invalid, File.ReadAllText(path));
-        string future = "{\"version\":2,\"kind\":\"session\",\"connections\":[]}";
+        string future = "{\"version\":2,\"kind\":\"application\"}";
         File.WriteAllText(path, future);
-        Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadSession(path));
-        Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveSession(path, new([])));
+        Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadApplication(path));
+        Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveApplication(path, new(settings, new([]))));
         Assert.Equal(future, File.ReadAllText(path));
     }
 
     [Fact]
     public void SessionWindowIsOptionalButMalformedWindowIsRejectedWithoutOverwrite()
     {
-        string path = PathFor("session.json");
-        File.WriteAllText(path, "{\"version\":1,\"kind\":\"session\",\"connections\":[]}");
-        Assert.Null(storage.LoadSession(path).MainWindow);
-        Assert.Null(storage.LoadSession(path).TreeWidth);
+        string path = PathFor("application.json");
+        ApplicationData state = new(new(SettingsOverrides.Empty, [], []), new([]));
+        storage.SaveApplication(path, state);
+        Assert.Null(storage.LoadApplication(path).Session.MainWindow);
+        Assert.Null(storage.LoadApplication(path).Session.TreeWidth);
         Assert.Throws<ArgumentOutOfRangeException>(() => new WindowPlacement(0, 0, 0, 500, false));
         Assert.Throws<ArgumentOutOfRangeException>(() => new SessionData([], treeWidth: 0));
 
-        string missingField = "{\"version\":1,\"kind\":\"session\",\"connections\":[],\"mainWindow\":{\"x\":0,\"y\":0,\"width\":900,\"height\":600}}";
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["session"]!["mainWindow"] = JsonNode.Parse("{\"x\":0,\"y\":0,\"width\":900,\"height\":600}");
+        string missingField = node.ToJsonString();
         File.WriteAllText(path, missingField);
-        Assert.Throws<JsonException>(() => storage.LoadSession(path));
-        Assert.Throws<JsonException>(() => storage.SaveSession(path, new([])));
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
+        Assert.Throws<JsonException>(() => storage.SaveApplication(path, state));
         Assert.Equal(missingField, File.ReadAllText(path));
 
-        string invalidSize = "{\"version\":1,\"kind\":\"session\",\"connections\":[],\"mainWindow\":{\"x\":0,\"y\":0,\"width\":900,\"height\":0,\"maximized\":false}}";
+        node["session"]!["mainWindow"] = JsonNode.Parse("{\"x\":0,\"y\":0,\"width\":900,\"height\":0,\"maximized\":false}");
+        string invalidSize = node.ToJsonString();
         File.WriteAllText(path, invalidSize);
-        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadSession(path));
-        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveSession(path, new([])));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadApplication(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveApplication(path, state));
         Assert.Equal(invalidSize, File.ReadAllText(path));
 
-        string invalidTreeWidth = "{\"version\":1,\"kind\":\"session\",\"connections\":[],\"treeWidth\":-1}";
+        node["session"]!["mainWindow"] = null;
+        node["session"]!["treeWidth"] = -1;
+        string invalidTreeWidth = node.ToJsonString();
         File.WriteAllText(path, invalidTreeWidth);
-        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadSession(path));
-        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveSession(path, new([])));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadApplication(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveApplication(path, state));
         Assert.Equal(invalidTreeWidth, File.ReadAllText(path));
     }
 
     [Fact]
     public void SessionStateRejectsDuplicateAndInvalidIds()
     {
-        string path = PathFor("session.json");
+        string path = PathFor("application.json");
         Guid fileId = Guid.NewGuid();
         Guid entryId = Guid.NewGuid();
         string item = $"{{\"fileId\":\"{fileId}\",\"entryId\":\"{entryId}\"}}";
-        File.WriteAllText(path, $"{{\"version\":1,\"kind\":\"session\",\"connections\":[{item},{item}]}}");
-        Assert.Throws<JsonException>(() => storage.LoadSession(path));
+        storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], []), new([])));
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["session"]!["connections"] = JsonNode.Parse($"[{item},{item}]");
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
         Assert.Throws<ArgumentException>(() => new RememberedConnection(Guid.Empty, entryId));
         Assert.Throws<ArgumentException>(() => new RememberedConnection(fileId, Guid.Empty));
     }
@@ -198,25 +210,27 @@ public sealed class JsonFileStorageTests : IDisposable
     }
 
     [Fact]
-    public void VersionOneGlobalFileRetainsItsCompleteJsonContract()
+    public void VersionOneApplicationFileRetainsItsCompleteJsonContract()
     {
         const string original = """
             {
-              "version": 1, "kind": "global",
-              "defaults": { "credentials": { "reference": { "profileId": "00000000-0000-0000-0000-000000000001", "fileId": null } }, "sections": [] },
-              "profiles": [{ "id": "00000000-0000-0000-0000-000000000001", "name": "Profile", "secret": null }],
-              "secrets": [{ "reference": { "id": "00000000-0000-0000-0000-000000000002", "fileId": null }, "kind": "GatewayToken", "name": "Token", "providerId": null, "ciphertext": null, "username": null, "domain": null }],
-              "openFiles": ["C:\\YACMan\\one.json", "C:\\YACMan\\two.json"]
+              "version": 1, "kind": "application",
+              "settings": {
+                "defaults": { "credentials": { "reference": { "profileId": "00000000-0000-0000-0000-000000000001", "fileId": null } }, "sections": [] },
+                "profiles": [{ "id": "00000000-0000-0000-0000-000000000001", "name": "Profile", "secret": null }],
+                "secrets": [{ "reference": { "id": "00000000-0000-0000-0000-000000000002", "fileId": null }, "kind": "GatewayToken", "name": "Token", "providerId": null, "ciphertext": null, "username": null, "domain": null }]
+              },
+              "session": { "openFiles": ["C:\\YACMan\\one.json", "C:\\YACMan\\two.json"], "connections": [], "mainWindow": null, "treeWidth": null }
             }
             """;
         string input = PathFor("global-v1.json");
         string output = PathFor("roundtrip-global-v1.json");
         File.WriteAllText(input, original);
 
-        GlobalData loaded = new JsonFileStorage().LoadGlobal(input);
-        Assert.Equal(2, loaded.OpenFiles.Count);
-        Assert.True(Assert.Single(loaded.Secrets).IsMemoryOnly);
-        storage.SaveGlobal(output, loaded);
+        ApplicationData loaded = new JsonFileStorage().LoadApplication(input);
+        Assert.Equal(2, loaded.Session.OpenFiles.Count);
+        Assert.True(Assert.Single(loaded.Settings.Secrets).IsMemoryOnly);
+        storage.SaveApplication(output, loaded);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), JsonNode.Parse(File.ReadAllText(output))));
     }
 
@@ -282,14 +296,15 @@ public sealed class JsonFileStorageTests : IDisposable
     public void InvalidDirectlySerializedSettingsStillRunModelValidation()
     {
         string path = PathFor("invalid-port.json");
-        storage.SaveGlobal(path, new(new([new RdpConnectionSettings(3389)]), [], [], []));
+        ApplicationData state = new(new(new([new RdpConnectionSettings(3389)]), [], []), new([]));
+        storage.SaveApplication(path, state);
         JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
-        node["defaults"]!["sections"]![0]!["value"]!["port"] = 0;
+        node["settings"]!["defaults"]!["sections"]![0]!["value"]!["port"] = 0;
         string invalid = node.ToJsonString();
         File.WriteAllText(path, invalid);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadGlobal(path));
-        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], [])));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadApplication(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveApplication(path, state));
         Assert.Equal(invalid, File.ReadAllText(path));
     }
 
@@ -306,11 +321,12 @@ public sealed class JsonFileStorageTests : IDisposable
         ProtectedSecret secret = new(reference, SecretKind.UsernamePassword, "Global", "dpapi-current-user-v1", [8, 9]);
         CredentialProfile profile = new(Guid.NewGuid(), "Global profile", reference);
         string globalPath = PathFor("global.json");
-        storage.SaveGlobal(globalPath, new(new([new RdpConnectionSettings(3392)], new(new ProfileReference(profile.Id))),
-            [profile], [secret], [firstPath, secondPath]));
-        GlobalData global = storage.LoadGlobal(globalPath);
-        ConnectionWorkspace workspace = new(global.OpenFiles.Select(path => storage.LoadConnection(path).Document), global.Defaults, global.Profiles);
-        Assert.Equal([firstPath, secondPath], global.OpenFiles);
+        storage.SaveApplication(globalPath, new(new(new([new RdpConnectionSettings(3392)], new(new ProfileReference(profile.Id))),
+            [profile], [secret]), new([], openFiles: [firstPath, secondPath])));
+        ApplicationData application = storage.LoadApplication(globalPath);
+        GlobalData global = application.Settings;
+        ConnectionWorkspace workspace = new(application.Session.OpenFiles.Select(path => storage.LoadConnection(path).Document), global.Defaults, global.Profiles);
+        Assert.Equal([firstPath, secondPath], application.Session.OpenFiles);
         Assert.Equal(2, workspace.Files.Count);
         Assert.Equal(3392, workspace.ResolveSection<RdpConnectionSettings>(second.Id, null)!.Value.Port);
         Assert.Equal(reference, Assert.Single(global.Profiles).Secret);
@@ -336,11 +352,11 @@ public sealed class JsonFileStorageTests : IDisposable
         using SecretValue? prompted = await secrets.ResolveAsync(memoryOnly,
             (request, token) => ValueTask.FromResult<SecretValue?>(new SecretValue("session-only-token"u8)));
         string path = PathFor("global.json");
-        storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], secrets.Snapshot(), []));
+        storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], secrets.Snapshot()), new([])));
         string json = File.ReadAllText(path);
         Assert.DoesNotContain("not-for-plaintext-json", json);
         Assert.DoesNotContain("session-only-token", json);
-        GlobalData loaded = storage.LoadGlobal(path);
+        GlobalData loaded = storage.LoadApplication(path).Settings;
         Assert.Equal(encrypted.GetCiphertext(), loaded.Secrets.Single(secret => secret.Reference == persistent).GetCiphertext());
         Assert.Null(loaded.Secrets.Single(secret => secret.Reference == memoryOnly).GetCiphertext());
         using SecretStore restored = new([protector], protector);
@@ -364,15 +380,15 @@ public sealed class JsonFileStorageTests : IDisposable
         ProtectedSecret secret = new(new(file.Id, file.Id), SecretKind.GatewayToken, "Token");
         storage.SaveConnection(existing, new(file, [secret]));
         File.WriteAllText(future, "{\"version\":999,\"kind\":\"connections\"}");
-        storage.SaveGlobal(globalPath, new(SettingsOverrides.Empty, [], [], [existing, missing, future]));
+        storage.SaveApplication(globalPath, new(new(SettingsOverrides.Empty, [], []), new([], openFiles: [existing, missing, future])));
         WorkspaceRestoreResult result = new WorkspaceRestore(storage).Restore(globalPath);
         Assert.Equal(file.Id, Assert.Single(result.Workspace.Files).Id);
         Assert.Equal(secret.Reference, Assert.Single(result.Secrets).Reference);
         Assert.Equal(2, result.Failures.Count);
         Assert.Equal(missing, result.Failures[0].Path);
         Assert.IsType<UnsupportedFileVersionException>(result.Failures[1].Error);
-        storage.SaveGlobal(globalPath, result.Global);
-        Assert.Equal([existing, missing, future], storage.LoadGlobal(globalPath).OpenFiles);
+        storage.SaveApplication(globalPath, result.Application);
+        Assert.Equal([existing, missing, future], storage.LoadApplication(globalPath).Session.OpenFiles);
     }
 
     [Theory]
@@ -383,7 +399,7 @@ public sealed class JsonFileStorageTests : IDisposable
     public void NewerVersionCannotBeOpenedOrOverwritten(bool connection, int version)
     {
         string path = PathFor("future.json");
-        string kind = connection ? "connections" : "global";
+        string kind = connection ? "connections" : "application";
         string original = $$"""{"version":{{version}},"kind":"{{kind}}","future":true}""";
         File.WriteAllText(path, original);
         UnsupportedFileVersionException loadError;
@@ -395,8 +411,8 @@ public sealed class JsonFileStorageTests : IDisposable
         }
         else
         {
-            loadError = Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadGlobal(path));
-            saveError = Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], [])));
+            loadError = Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadApplication(path));
+            saveError = Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], []), new([]))));
         }
         Assert.Equal(version, loadError.Version);
         Assert.Equal(JsonFileStorage.CurrentVersion, loadError.SupportedVersion);
@@ -409,18 +425,19 @@ public sealed class JsonFileStorageTests : IDisposable
     public void UnknownOrMalformedDataCannotBeSilentlyOverwritten()
     {
         string path = PathFor("bad.json");
-        storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], []));
+        ApplicationData state = new(new(SettingsOverrides.Empty, [], []), new([]));
+        storage.SaveApplication(path, state);
         JsonNode json = JsonNode.Parse(File.ReadAllText(path))!;
-        json["defaults"]!["sections"]!.AsArray().Add(JsonNode.Parse("{\"kind\":\"future-section\",\"value\":{}}"));
+        json["settings"]!["defaults"]!["sections"]!.AsArray().Add(JsonNode.Parse("{\"kind\":\"future-section\",\"value\":{}}"));
         string original = json.ToJsonString();
         File.WriteAllText(path, original);
-        Assert.Throws<JsonException>(() => storage.LoadGlobal(path));
-        Assert.Throws<JsonException>(() => storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], [])));
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
+        Assert.Throws<JsonException>(() => storage.SaveApplication(path, state));
         Assert.Equal(original, File.ReadAllText(path));
-        File.WriteAllText(path, "{\"version\":1,\"version\":1,\"kind\":\"global\"}");
-        Assert.Throws<JsonException>(() => storage.LoadGlobal(path));
-        File.WriteAllText(path, "{\"version\":\"1\",\"kind\":\"global\"}");
-        Assert.Throws<JsonException>(() => storage.LoadGlobal(path));
+        File.WriteAllText(path, "{\"version\":1,\"version\":1,\"kind\":\"application\"}");
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
+        File.WriteAllText(path, "{\"version\":\"1\",\"kind\":\"application\"}");
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
         File.WriteAllText(path, "{\"version\":1,\"kind\":\"connections\",\"groups\":{}}");
         Assert.Throws<JsonException>(() => storage.LoadConnection(path));
     }
@@ -428,12 +445,12 @@ public sealed class JsonFileStorageTests : IDisposable
     [Fact]
     public void ExistingFileOfAnotherKindIsNotOverwritten()
     {
-        string path = PathFor("global.json");
-        storage.SaveGlobal(path, new(SettingsOverrides.Empty, [], [], []));
+        string path = PathFor("application.json");
+        storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], []), new([])));
         string original = File.ReadAllText(path);
         Assert.Throws<JsonException>(() => storage.SaveConnection(path, new(new ConnectionDocument(Guid.NewGuid(), "File", []), [])));
         Assert.Equal(original, File.ReadAllText(path));
-        Assert.Throws<ArgumentException>(() => new GlobalData(SettingsOverrides.Empty, [], [], ["relative.json"]));
+        Assert.Throws<ArgumentException>(() => new SessionData([], openFiles: ["relative.json"]));
     }
 
     [Fact]
@@ -442,6 +459,6 @@ public sealed class JsonFileStorageTests : IDisposable
         ConnectionDocument file = new(Guid.NewGuid(), "File", []);
         ProtectedSecret global = new(new SecretReference(Guid.NewGuid()), SecretKind.GatewayToken, "Token");
         Assert.Throws<ArgumentException>(() => new ConnectionFileData(file, [global]));
-        Assert.Throws<ArgumentException>(() => new GlobalData(SettingsOverrides.Empty, [], [global, global], []));
+        Assert.Throws<ArgumentException>(() => new GlobalData(SettingsOverrides.Empty, [], [global, global]));
     }
 }

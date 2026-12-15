@@ -9,18 +9,18 @@ public sealed record RestoredConnectionFile(string Path, ConnectionDocument Docu
 
 public sealed class WorkspaceRestoreResult
 {
-    internal WorkspaceRestoreResult(GlobalData global, ConnectionWorkspace workspace,
+    internal WorkspaceRestoreResult(ApplicationData application, ConnectionWorkspace workspace,
         IReadOnlyList<ProtectedSecret> secrets, IReadOnlyList<FileRestoreFailure> failures,
         IReadOnlyList<RestoredConnectionFile> files)
     {
-        Global = global;
+        Application = application;
         Workspace = workspace;
         Secrets = secrets;
         Failures = failures;
         Files = files;
     }
 
-    public GlobalData Global { get; }
+    public ApplicationData Application { get; }
     public ConnectionWorkspace Workspace { get; }
     public IReadOnlyList<ProtectedSecret> Secrets { get; }
     public IReadOnlyList<FileRestoreFailure> Failures { get; }
@@ -29,16 +29,23 @@ public sealed class WorkspaceRestoreResult
 
 public sealed class WorkspaceRestore(JsonFileStorage storage)
 {
-    public WorkspaceRestoreResult Restore(string globalFilePath)
+    public WorkspaceRestoreResult Restore(string applicationFilePath)
     {
         ArgumentNullException.ThrowIfNull(storage);
-        GlobalData global = storage.LoadGlobal(globalFilePath);
+        return Restore(storage.LoadApplication(applicationFilePath));
+    }
+
+    public WorkspaceRestoreResult Restore(ApplicationData application)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentNullException.ThrowIfNull(application);
+        GlobalData global = application.Settings;
         List<ConnectionDocument> documents = [];
         List<RestoredConnectionFile> files = [];
         List<ProtectedSecret> secrets = [.. global.Secrets];
         List<FileRestoreFailure> failures = [];
         HashSet<Guid> fileIds = [];
-        foreach (string path in global.OpenFiles)
+        foreach (string path in application.Session.OpenFiles)
         {
             try
             {
@@ -58,6 +65,6 @@ public sealed class WorkspaceRestore(JsonFileStorage storage)
             }
         }
         ConnectionWorkspace workspace = new(documents, global.Defaults, global.Profiles);
-        return new(global, workspace, secrets.AsReadOnly(), failures.AsReadOnly(), files.AsReadOnly());
+        return new(application, workspace, secrets.AsReadOnly(), failures.AsReadOnly(), files.AsReadOnly());
     }
 }

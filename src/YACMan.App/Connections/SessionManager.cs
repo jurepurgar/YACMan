@@ -7,12 +7,12 @@ using YACMan.Rdp;
 
 namespace YACMan.App.Connections;
 
-internal sealed class SessionManager(Panel panel, JsonFileStorage storage)
+internal sealed class SessionManager(Panel panel)
 {
     private readonly Dictionary<TreeSelection, SessionState> sessions = [];
     private readonly List<RememberedConnection> unavailableConnections = [];
     private SessionData remembered = new([]);
-    private string? sessionStatePath;
+    private bool rememberedResolved;
 
     public event Action<TreeSelection>? ConnectionChanged;
     public event Action<bool>? BusyChanged;
@@ -37,22 +37,10 @@ internal sealed class SessionManager(Panel panel, JsonFileStorage storage)
         }
     }
 
-    public SessionData LoadRemembered(string path)
+    public void LoadRemembered(SessionData session)
     {
-        try
-        {
-            remembered = storage.LoadSession(path);
-        }
-        catch (FileNotFoundException)
-        {
-            remembered = new([]);
-        }
-        catch (DirectoryNotFoundException)
-        {
-            remembered = new([]);
-        }
-        sessionStatePath = path;
-        return remembered;
+        remembered = session;
+        rememberedResolved = false;
     }
 
     public IReadOnlyList<TreeSelection> ResolveRemembered(IEnumerable<TreeSelection> availableSelections)
@@ -73,21 +61,17 @@ internal sealed class SessionManager(Panel panel, JsonFileStorage storage)
                 unavailableConnections.Add(item);
             }
         }
+        rememberedResolved = true;
         return resolved;
     }
 
-    public void SaveRemembered(WindowPlacement mainWindow, int treeWidth)
+    public SessionData Capture(WindowPlacement mainWindow, int treeWidth)
     {
-        if (sessionStatePath is null)
-        {
-            return;
-        }
-
+        IEnumerable<RememberedConnection> retained = rememberedResolved ? unavailableConnections : remembered.Connections;
         RememberedConnection[] connected = sessions.Values.Where(state => state.Connected && state.Selection.EntryId is not null)
             .Select(state => new RememberedConnection(state.Selection.FileId, state.Selection.EntryId!.Value))
-            .Concat(unavailableConnections).Distinct().ToArray();
-        Directory.CreateDirectory(Path.GetDirectoryName(sessionStatePath)!);
-        storage.SaveSession(sessionStatePath, new(connected, mainWindow, treeWidth));
+            .Concat(retained).Distinct().ToArray();
+        return new(connected, mainWindow, treeWidth);
     }
 
     public async Task ConnectAsync(TreeSelection selection, string name, ConnectionWorkspace workspace, SecretStore secrets,

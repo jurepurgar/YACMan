@@ -19,30 +19,23 @@ public sealed class ConnectionFileData
 public sealed class GlobalData
 {
     public GlobalData(SettingsOverrides defaults, IEnumerable<CredentialProfile> profiles,
-        IEnumerable<ProtectedSecret> secrets, IEnumerable<string> openFiles)
+        IEnumerable<ProtectedSecret> secrets)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(profiles);
-        ArgumentNullException.ThrowIfNull(openFiles);
         // Reuse workspace validation for global profile scope and duplicate identities.
         ConnectionWorkspace workspace = new([], defaults, profiles);
         Defaults = workspace.GlobalDefaults;
         Profiles = workspace.GlobalProfiles;
         Secrets = StorageValidation.CopySecrets(secrets, null);
-        string[] paths = [.. openFiles];
-        if (Array.Exists(paths, static path => string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)))
-        {
-            throw new ArgumentException("Open file paths must be absolute.", nameof(openFiles));
-        }
-
-        OpenFiles = Array.AsReadOnly(paths);
     }
 
     public SettingsOverrides Defaults { get; }
     public IReadOnlyList<CredentialProfile> Profiles { get; }
     public IReadOnlyList<ProtectedSecret> Secrets { get; }
-    public IReadOnlyList<string> OpenFiles { get; }
 }
+
+public sealed record ApplicationData(GlobalData Settings, SessionData Session);
 
 internal static class StorageValidation
 {

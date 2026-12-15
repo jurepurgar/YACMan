@@ -32,9 +32,12 @@ public sealed class CredentialProfileManagementTests : IDisposable
                 new(credentials: new(new(profileId)))));
         }
 
+        session.CaptureSession = () => new([], treeWidth: 375);
         SecretReference second = new(Guid.NewGuid());
         session.SaveProfile(null, new(profileId, "Renamed", second, new("example.org", false)),
             new(second, SecretKind.UsernamePassword, "Lookup", "test", [9]));
+        Assert.Equal(375, storage.LoadApplication(globalPath).Session.TreeWidth);
+        Assert.Equal(2, storage.LoadApplication(globalPath).Session.OpenFiles.Count);
         foreach (var file in session.Files)
         {
             CredentialProfile effective = session.Workspace.ResolveProfile(file.Document.Id, null)!;
@@ -43,7 +46,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
             Assert.Equal("example.org", effective.Laps!.Domain);
         }
         Assert.Throws<InvalidOperationException>(() => session.DeleteProfile(new(profileId)));
-        Assert.Equal(second, Assert.Single(storage.LoadGlobal(globalPath).Secrets).Reference);
+        Assert.Equal(second, Assert.Single(storage.LoadApplication(globalPath).Settings.Secrets).Reference);
         Assert.Equal(second, Assert.Single(secrets.Snapshot()).Reference);
     }
 
@@ -125,7 +128,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
         CredentialProfile profile = new(Guid.NewGuid(), "LAPS", laps: new("example.org", true));
         session.SaveProfile(null, profile);
-        CredentialProfile loaded = Assert.Single(storage.LoadGlobal(path).Profiles);
+        CredentialProfile loaded = Assert.Single(storage.LoadApplication(path).Settings.Profiles);
         Assert.True(loaded.Laps!.UseCurrentAccount);
         Assert.Equal("example.org", loaded.Laps.Domain);
         Assert.Throws<ArgumentException>(() => new CredentialProfile(Guid.NewGuid(), "Invalid", laps: new("example.org", false)));

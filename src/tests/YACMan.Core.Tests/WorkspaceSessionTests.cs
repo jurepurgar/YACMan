@@ -39,7 +39,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(fileId, Assert.Single(session.Files).Document.Id);
         Assert.False(session.IsDirty(fileId));
         Assert.Equal(reference, Assert.Single(secrets.Snapshot()).Reference);
-        session.SaveGlobal();
+        session.SaveApplication();
         using SecretStore restoredSecrets = NewStore();
         WorkspaceSession restored = WorkspaceSession.Load(global, storage, restoredSecrets);
         Assert.Equal("server", Assert.Single(restored.Files).Document.FindEntry(entry.Id).Host);
@@ -88,9 +88,16 @@ public sealed class WorkspaceSessionTests : IDisposable
         WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
         Assert.Empty(session.Files);
         session.Create(PathFor("new.json"));
-        session.SaveGlobal();
+        RememberedConnection connection = new(Assert.Single(session.Files).Document.Id, Guid.NewGuid());
+        WindowPlacement placement = new(20, 30, 800, 600, true);
+        session.CaptureSession = () => new([connection], placement, 320);
+        session.SaveApplication();
         Assert.Equal(1, System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(globalPath))!["version"]!.GetValue<int>());
-        Assert.Equal(PathFor("new.json"), Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+        SessionData saved = storage.LoadApplication(globalPath).Session;
+        Assert.Equal(PathFor("new.json"), Assert.Single(saved.OpenFiles));
+        Assert.Equal(connection, Assert.Single(saved.Connections));
+        Assert.Equal(placement, saved.MainWindow);
+        Assert.Equal(320, saved.TreeWidth);
     }
 
     [Fact]
@@ -99,11 +106,14 @@ public sealed class WorkspaceSessionTests : IDisposable
         string path = PathFor("global-credentials.json");
         using SecretStore secrets = NewStore();
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        session.CaptureSession = () => new([], treeWidth: 250);
         SecretReference first = new(Guid.NewGuid());
         session.UpdateGlobalSettings(new(credentials: new(null, first)), new(first, SecretKind.UsernamePassword, "Global"));
-        Assert.Equal(first, storage.LoadGlobal(path).Defaults.Credentials!.DirectSecret);
-        Assert.Null(Assert.Single(storage.LoadGlobal(path).Secrets).GetCiphertext());
-        const string future = "{\"version\":2,\"kind\":\"global\"}";
+        Assert.Equal(first, storage.LoadApplication(path).Settings.Defaults.Credentials!.DirectSecret);
+        Assert.Null(Assert.Single(storage.LoadApplication(path).Settings.Secrets).GetCiphertext());
+        Assert.Equal(250, storage.LoadApplication(path).Session.TreeWidth);
+        session.CaptureSession = () => new([], treeWidth: 400);
+        const string future = "{\"version\":2,\"kind\":\"application\"}";
         File.WriteAllText(path, future);
         SecretReference second = new(Guid.NewGuid());
         Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateGlobalSettings(
@@ -111,6 +121,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(future, File.ReadAllText(path));
         Assert.Equal(first, session.Workspace.GlobalDefaults.Credentials!.DirectSecret);
         Assert.Equal(first, Assert.Single(secrets.Snapshot()).Reference);
+        Assert.Equal(250, session.Session.TreeWidth);
     }
 
     [Fact]
@@ -125,7 +136,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         ProtectedSecret shared = new(new(Guid.NewGuid()), SecretKind.UsernamePassword, "Global", "provider", [3, 4]);
         storage.SaveConnection(path, new(document, [local]));
         File.WriteAllText(future, "{\"version\":2,\"kind\":\"connections\"}");
-        storage.SaveGlobal(globalPath, new(SettingsOverrides.Empty, [], [shared], [path, missing, future]));
+        storage.SaveApplication(globalPath, new(new(SettingsOverrides.Empty, [], [shared]), new([], openFiles: [path, missing, future])));
         using SecretStore secrets = NewStore();
         WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
 
@@ -133,16 +144,16 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(2, session.Failures.Count);
         Assert.Contains(secrets.Snapshot(), item => item.Reference == local.Reference && item.GetCiphertext()!.SequenceEqual(new byte[] { 1, 2 }));
         Assert.Contains(secrets.Snapshot(), item => item.Reference == shared.Reference);
-        session.SaveGlobal();
-        Assert.Equal([path, missing, future], storage.LoadGlobal(globalPath).OpenFiles);
-        Assert.Equal(shared.Reference, Assert.Single(storage.LoadGlobal(globalPath).Secrets).Reference);
+        session.SaveApplication();
+        Assert.Equal([path, missing, future], storage.LoadApplication(globalPath).Session.OpenFiles);
+        Assert.Equal(shared.Reference, Assert.Single(storage.LoadApplication(globalPath).Settings.Secrets).Reference);
         session.Close(document.Id);
         Assert.Equal(shared.Reference, Assert.Single(secrets.Snapshot()).Reference);
-        session.SaveGlobal();
-        Assert.Equal([missing, future], storage.LoadGlobal(globalPath).OpenFiles);
+        session.SaveApplication();
+        Assert.Equal([missing, future], storage.LoadApplication(globalPath).Session.OpenFiles);
         session.ForgetUnavailable(missing);
-        session.SaveGlobal();
-        Assert.Equal(future, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+        session.SaveApplication();
+        Assert.Equal(future, Assert.Single(storage.LoadApplication(globalPath).Session.OpenFiles));
     }
 
     [Fact]
@@ -168,8 +179,8 @@ public sealed class WorkspaceSessionTests : IDisposable
         ProtectedSecret saved = Assert.Single(storage.LoadConnection(copy).Secrets);
         Assert.Equal("original-provider", saved.ProviderId);
         Assert.Equal(new byte[] { 9, 8 }, saved.GetCiphertext());
-        session.SaveGlobal();
-        Assert.Equal(copy, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+        session.SaveApplication();
+        Assert.Equal(copy, Assert.Single(storage.LoadApplication(globalPath).Session.OpenFiles));
         session.Close(document.Id);
         Assert.Empty(secrets.Snapshot());
     }
@@ -191,8 +202,8 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Throws<UnsupportedFileVersionException>(() => session.SaveAs(document.Id, future));
         Assert.Equal(futureContents, File.ReadAllText(future));
         Assert.Equal(first, Assert.Single(session.Files).Path);
-        session.SaveGlobal();
-        Assert.Equal(first, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+        session.SaveApplication();
+        Assert.Equal(first, Assert.Single(storage.LoadApplication(globalPath).Session.OpenFiles));
     }
 
     [Fact]
@@ -202,17 +213,17 @@ public sealed class WorkspaceSessionTests : IDisposable
         string globalPath = PathFor("global.json");
         ConnectionDocument document = new(Guid.NewGuid(), "File", []);
         storage.SaveConnection(file, new(document, []));
-        storage.SaveGlobal(globalPath, new(SettingsOverrides.Empty, [], [], [file, file]));
+        storage.SaveApplication(globalPath, new(new(SettingsOverrides.Empty, [], []), new([], openFiles: [file, file])));
         using SecretStore secrets = NewStore();
         WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
         Assert.Single(session.Files);
         Assert.Single(session.Failures);
 
         session.ForgetUnavailable(file);
-        session.SaveGlobal();
+        session.SaveApplication();
         Assert.Single(session.Files);
         Assert.Empty(session.Failures);
-        Assert.Equal(file, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+        Assert.Equal(file, Assert.Single(storage.LoadApplication(globalPath).Session.OpenFiles));
     }
 
     [Fact]
@@ -220,7 +231,7 @@ public sealed class WorkspaceSessionTests : IDisposable
     {
         string file = PathFor("later.json");
         string globalPath = PathFor("global.json");
-        storage.SaveGlobal(globalPath, new(SettingsOverrides.Empty, [], [], [file]));
+        storage.SaveApplication(globalPath, new(new(SettingsOverrides.Empty, [], []), new([], openFiles: [file])));
         using SecretStore secrets = NewStore();
         WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
         Assert.Single(session.Failures);
@@ -229,11 +240,11 @@ public sealed class WorkspaceSessionTests : IDisposable
         storage.SaveConnection(file, new(document, [secret]));
 
         session.Open(file);
-        session.SaveGlobal();
+        session.SaveApplication();
         Assert.Empty(session.Failures);
         Assert.Equal(document.Id, Assert.Single(session.Files).Document.Id);
         Assert.Equal(secret.Reference, Assert.Single(secrets.Snapshot()).Reference);
-        Assert.Equal(file, Assert.Single(storage.LoadGlobal(globalPath).OpenFiles));
+        Assert.Equal(file, Assert.Single(storage.LoadApplication(globalPath).Session.OpenFiles));
     }
 
     [Fact]
