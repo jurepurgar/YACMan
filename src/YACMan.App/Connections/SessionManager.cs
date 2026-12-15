@@ -11,6 +11,7 @@ internal sealed class SessionManager(Panel panel, JsonFileStorage storage)
 {
     private readonly Dictionary<TreeSelection, SessionState> sessions = [];
     private readonly List<RememberedConnection> unavailableConnections = [];
+    private SessionData remembered = new([]);
     private string? sessionStatePath;
 
     public event Action<TreeSelection>? ConnectionChanged;
@@ -36,28 +37,32 @@ internal sealed class SessionManager(Panel panel, JsonFileStorage storage)
         }
     }
 
-    public IReadOnlyList<TreeSelection> LoadRemembered(string path, IEnumerable<TreeSelection> availableSelections)
+    public SessionData LoadRemembered(string path)
     {
-        IReadOnlyList<RememberedConnection> remembered;
         try
         {
             remembered = storage.LoadSession(path);
         }
         catch (FileNotFoundException)
         {
-            remembered = [];
+            remembered = new([]);
         }
         catch (DirectoryNotFoundException)
         {
-            remembered = [];
+            remembered = new([]);
         }
+        sessionStatePath = path;
+        return remembered;
+    }
 
+    public IReadOnlyList<TreeSelection> ResolveRemembered(IEnumerable<TreeSelection> availableSelections)
+    {
         Dictionary<RememberedConnection, TreeSelection> available = availableSelections
             .Where(selection => selection.EntryId is not null)
             .ToDictionary(selection => new RememberedConnection(selection.FileId, selection.EntryId!.Value));
         List<TreeSelection> resolved = [];
         unavailableConnections.Clear();
-        foreach (RememberedConnection item in remembered)
+        foreach (RememberedConnection item in remembered.Connections)
         {
             if (available.TryGetValue(item, out TreeSelection? selection))
             {
@@ -68,11 +73,10 @@ internal sealed class SessionManager(Panel panel, JsonFileStorage storage)
                 unavailableConnections.Add(item);
             }
         }
-        sessionStatePath = path;
         return resolved;
     }
 
-    public void SaveRemembered()
+    public void SaveRemembered(WindowPlacement mainWindow, int treeWidth)
     {
         if (sessionStatePath is null)
         {
@@ -83,7 +87,7 @@ internal sealed class SessionManager(Panel panel, JsonFileStorage storage)
             .Select(state => new RememberedConnection(state.Selection.FileId, state.Selection.EntryId!.Value))
             .Concat(unavailableConnections).Distinct().ToArray();
         Directory.CreateDirectory(Path.GetDirectoryName(sessionStatePath)!);
-        storage.SaveSession(sessionStatePath, connected);
+        storage.SaveSession(sessionStatePath, new(connected, mainWindow, treeWidth));
     }
 
     public async Task ConnectAsync(TreeSelection selection, string name, ConnectionWorkspace workspace, SecretStore secrets,

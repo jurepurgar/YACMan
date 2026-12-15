@@ -19,6 +19,8 @@ public partial class MainForm : Form
     private WorkspaceSession? workspace;
     private readonly SessionManager sessionManager;
     private TreeIcons? treeIcons;
+    private bool lastWindowStateMaximized;
+    private int? rememberedTreeWidth;
 
     public MainForm()
     {
@@ -67,8 +69,89 @@ public partial class MainForm : Form
         }
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        try
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(local))
+            {
+                throw new InvalidOperationException("The local application data folder is unavailable.");
+            }
+            SessionData session = sessionManager.LoadRemembered(Path.Combine(local, "YACMan", "session.json"));
+            rememberedTreeWidth = session.TreeWidth;
+            if (session.MainWindow is { } placement)
+            {
+                RestoreWindowPlacement(placement);
+            }
+        }
+        catch (Exception ex) when (IsFileOperationError(ex))
+        {
+            MessageBox.Show(this, $"The previous session could not be loaded. The session file will not be overwritten.\n\n{ex.Message}",
+                "Session restore failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (WindowState != FormWindowState.Minimized)
+        {
+            lastWindowStateMaximized = WindowState == FormWindowState.Maximized;
+        }
+    }
+
+    private void RestoreWindowPlacement(WindowPlacement placement)
+    {
+        Rectangle bounds = new(placement.X, placement.Y, placement.Width, placement.Height);
+        bool visible = Screen.AllScreens.Any(screen =>
+        {
+            Rectangle area = screen.WorkingArea;
+            long horizontal = Math.Min((long)area.Right, (long)placement.X + placement.Width) - Math.Max((long)area.Left, placement.X);
+            return horizontal >= Math.Min(100, placement.Width) && placement.Y >= area.Top &&
+                (long)placement.Y + Math.Min(30, placement.Height) <= area.Bottom;
+        });
+        StartPosition = FormStartPosition.Manual;
+        if (visible)
+        {
+            Bounds = bounds;
+        }
+        else
+        {
+            Rectangle area = Screen.PrimaryScreen!.WorkingArea;
+            Size = new(Math.Min(placement.Width, area.Width), Math.Min(placement.Height, area.Height));
+            Location = new(area.Left + Math.Max(0, (area.Width - Width) / 2), area.Top + Math.Max(0, (area.Height - Height) / 2));
+        }
+        if (placement.Maximized)
+        {
+            WindowState = FormWindowState.Maximized;
+        }
+    }
+
+    private WindowPlacement CaptureWindowPlacement()
+    {
+        Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        return new(bounds.X, bounds.Y, bounds.Width, bounds.Height, lastWindowStateMaximized);
+    }
+
+    private void RestoreTreeWidth()
+    {
+        if (rememberedTreeWidth is not { } width)
+        {
+            return;
+        }
+        int minimum = workspaceSplit.Panel1MinSize;
+        int maximum = workspaceSplit.ClientSize.Width - workspaceSplit.SplitterWidth - workspaceSplit.Panel2MinSize;
+        if (maximum >= minimum)
+        {
+            workspaceSplit.SplitterDistance = Math.Clamp(width, minimum, maximum);
+        }
+    }
+
     private async void MainForm_Shown(object? sender, EventArgs e)
     {
+        RestoreTreeWidth();
         try
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -97,25 +180,8 @@ public partial class MainForm : Form
 
     private async Task OfferReconnectAsync()
     {
-        IReadOnlyList<TreeSelection> selections;
-        try
-        {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(local))
-            {
-                throw new InvalidOperationException("The local application data folder is unavailable.");
-            }
-            string path = Path.Combine(local, "YACMan", "session.json");
-            selections = sessionManager.LoadRemembered(path, DescendantNodes(connectionTree.Nodes)
-                .Select(node => node.Tag).OfType<TreeSelection>());
-        }
-        catch (Exception ex) when (IsFileOperationError(ex))
-        {
-            MessageBox.Show(this, $"Previously connected servers could not be loaded. The session file will not be overwritten.\n\n{ex.Message}",
-                "Session restore failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
+        IReadOnlyList<TreeSelection> selections = sessionManager.ResolveRemembered(DescendantNodes(connectionTree.Nodes)
+            .Select(node => node.Tag).OfType<TreeSelection>());
         List<TreeNode> available = selections.Select(FindEntryNode).OfType<TreeNode>().ToList();
         if (sessionManager.UnavailableConnections.Count > 0)
         {
@@ -191,11 +257,11 @@ public partial class MainForm : Form
 
         try
         {
-            sessionManager.SaveRemembered();
+            sessionManager.SaveRemembered(CaptureWindowPlacement(), workspaceSplit.SplitterDistance);
         }
         catch (Exception ex) when (IsFileOperationError(ex))
         {
-            if (MessageBox.Show(this, $"Connected servers could not be remembered: {ex.Message}\n\nExit anyway?",
+            if (MessageBox.Show(this, $"The window, tree width and connected servers could not be remembered: {ex.Message}\n\nExit anyway?",
                 "YACMan shutdown failed", MessageBoxButtons.YesNo, MessageBoxIcon.Error) != DialogResult.Yes)
             {
                 e.Cancel = true;

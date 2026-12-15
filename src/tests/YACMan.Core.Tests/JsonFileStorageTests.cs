@@ -26,23 +26,59 @@ public sealed class JsonFileStorageTests : IDisposable
         string path = PathFor("session.json");
         RememberedConnection first = new(Guid.NewGuid(), Guid.NewGuid());
         RememberedConnection second = new(Guid.NewGuid(), Guid.NewGuid());
-        storage.SaveSession(path, [first, second]);
-        Assert.Equal(new[] { first, second }, storage.LoadSession(path));
-        storage.SaveSession(path, []);
-        Assert.Empty(storage.LoadSession(path));
-        Assert.Throws<ArgumentException>(() => storage.SaveSession(path, [first, first]));
-        Assert.Empty(storage.LoadSession(path));
+        WindowPlacement placement = new(-1200, 40, 1000, 700, true);
+        storage.SaveSession(path, new([first, second], placement, treeWidth: 315));
+        SessionData loaded = storage.LoadSession(path);
+        Assert.Equal(new[] { first, second }, loaded.Connections);
+        Assert.Equal(placement, loaded.MainWindow);
+        Assert.Equal(315, loaded.TreeWidth);
+        WindowPlacement normal = new(50, 80, 900, 600, false);
+        storage.SaveSession(path, new([], normal));
+        Assert.Equal(normal, storage.LoadSession(path).MainWindow);
+        storage.SaveSession(path, new([]));
+        Assert.Empty(storage.LoadSession(path).Connections);
+        Assert.Throws<ArgumentException>(() => new SessionData([first, first]));
+        Assert.Empty(storage.LoadSession(path).Connections);
 
         string invalid = "{\"version\":1,\"kind\":\"session\",\"connections\":[{}]}";
         File.WriteAllText(path, invalid);
         Assert.Throws<JsonException>(() => storage.LoadSession(path));
-        Assert.Throws<JsonException>(() => storage.SaveSession(path, [first]));
+        Assert.Throws<JsonException>(() => storage.SaveSession(path, new([first])));
         Assert.Equal(invalid, File.ReadAllText(path));
         string future = "{\"version\":2,\"kind\":\"session\",\"connections\":[]}";
         File.WriteAllText(path, future);
         Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadSession(path));
-        Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveSession(path, []));
+        Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveSession(path, new([])));
         Assert.Equal(future, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void SessionWindowIsOptionalButMalformedWindowIsRejectedWithoutOverwrite()
+    {
+        string path = PathFor("session.json");
+        File.WriteAllText(path, "{\"version\":1,\"kind\":\"session\",\"connections\":[]}");
+        Assert.Null(storage.LoadSession(path).MainWindow);
+        Assert.Null(storage.LoadSession(path).TreeWidth);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WindowPlacement(0, 0, 0, 500, false));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SessionData([], treeWidth: 0));
+
+        string missingField = "{\"version\":1,\"kind\":\"session\",\"connections\":[],\"mainWindow\":{\"x\":0,\"y\":0,\"width\":900,\"height\":600}}";
+        File.WriteAllText(path, missingField);
+        Assert.Throws<JsonException>(() => storage.LoadSession(path));
+        Assert.Throws<JsonException>(() => storage.SaveSession(path, new([])));
+        Assert.Equal(missingField, File.ReadAllText(path));
+
+        string invalidSize = "{\"version\":1,\"kind\":\"session\",\"connections\":[],\"mainWindow\":{\"x\":0,\"y\":0,\"width\":900,\"height\":0,\"maximized\":false}}";
+        File.WriteAllText(path, invalidSize);
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadSession(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveSession(path, new([])));
+        Assert.Equal(invalidSize, File.ReadAllText(path));
+
+        string invalidTreeWidth = "{\"version\":1,\"kind\":\"session\",\"connections\":[],\"treeWidth\":-1}";
+        File.WriteAllText(path, invalidTreeWidth);
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadSession(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.SaveSession(path, new([])));
+        Assert.Equal(invalidTreeWidth, File.ReadAllText(path));
     }
 
     [Fact]

@@ -69,31 +69,31 @@ public sealed class JsonFileStorage
         return new(dto.Defaults, dto.Profiles, dto.Secrets.Select(FromDto), dto.OpenFiles);
     }
 
-    public IReadOnlyList<RememberedConnection> LoadSession(string path)
+    public SessionData LoadSession(string path)
     {
         JsonNode node = Read(path, SessionKind);
-        JsonArray connections = RequireArray(RequireObject(node)["connections"]);
+        JsonObject root = RequireObject(node);
+        JsonArray connections = RequireArray(root["connections"]);
         foreach (JsonNode? item in connections)
         {
             RequireModel(item, typeof(RememberedConnection));
+        }
+        if (root["mainWindow"] is { } window)
+        {
+            RequireModel(window, typeof(WindowPlacement));
         }
         SessionFileDto dto = Deserialize<SessionFileDto>(node);
         if (dto.Connections.Distinct().Count() != dto.Connections.Length)
         {
             throw new JsonException("Remembered connections must be unique.");
         }
-        return Array.AsReadOnly(dto.Connections);
+        return new(dto.Connections, dto.MainWindow, dto.TreeWidth);
     }
 
-    public void SaveSession(string path, IEnumerable<RememberedConnection> connections)
+    public void SaveSession(string path, SessionData data)
     {
-        ArgumentNullException.ThrowIfNull(connections);
-        RememberedConnection[] items = connections.ToArray();
-        if (items.Any(item => item is null) || items.Distinct().Count() != items.Length)
-        {
-            throw new ArgumentException("Remembered connections cannot be null or duplicated.", nameof(connections));
-        }
-        Save(path, new SessionFileDto(CurrentVersion, SessionKind, items), SessionKind);
+        ArgumentNullException.ThrowIfNull(data);
+        Save(path, new SessionFileDto(CurrentVersion, SessionKind, [.. data.Connections], data.MainWindow, data.TreeWidth), SessionKind);
     }
 
     public void SaveConnection(string path, ConnectionFileData data) => SaveConnection(path, data, createNew: false);
