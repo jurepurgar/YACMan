@@ -62,14 +62,13 @@ public sealed record ProfileReference
 
 public sealed record LapsSettings
 {
-    public LapsSettings(string domain, bool useCurrentAccount)
+    public LapsSettings(string? domain, bool useCurrentAccount)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(domain);
-        Domain = domain;
+        Domain = string.IsNullOrWhiteSpace(domain) ? null : domain.Trim();
         UseCurrentAccount = useCurrentAccount;
     }
 
-    public string Domain { get; }
+    public string? Domain { get; }
     public bool UseCurrentAccount { get; }
 }
 

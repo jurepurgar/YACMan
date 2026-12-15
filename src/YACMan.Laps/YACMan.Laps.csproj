@@ -6,5 +6,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\YACMan.Abstractions\YACMan.Abstractions.csproj" />
+    <PackageReference Include="Microsoft.PowerShell.SDK" Version="7.6.1" />
+    <!-- Override transitive versions of the PowerShell SDK that have known vulnerabilities. -->
+    <PackageReference Include="System.Net.Http.WinHttpHandler" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
   </ItemGroup>
 </Project>

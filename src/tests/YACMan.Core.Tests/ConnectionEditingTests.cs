@@ -527,7 +527,7 @@ public sealed class ConnectionEditingTests : IDisposable
     [Fact]
     public void LapsSettingsValidateIdentityAndRoundTripCurrentAccount()
     {
-        Assert.Throws<ArgumentException>(() => new LapsSettings(" ", true));
+        Assert.Null(new LapsSettings(" ", true).Domain);
         Assert.Throws<ArgumentException>(() => new ProfileSelection(null, laps: new("example.org", false)));
         Assert.Throws<ArgumentException>(() => new ProfileSelection(null, new(Guid.NewGuid()), new("example.org", true)));
         string path = Path.Combine(directory, "global-laps.json");
@@ -537,6 +537,10 @@ public sealed class ConnectionEditingTests : IDisposable
         Assert.Equal("example.org", loaded.Laps!.Domain);
         Assert.True(loaded.Laps.UseCurrentAccount);
         Assert.Null(loaded.DirectSecret);
+
+        SettingsOverrides noDomain = new(credentials: new(null, laps: new(null, true)));
+        storage.SaveApplication(path, new(new(noDomain, [], []), new([])));
+        Assert.Null(storage.LoadApplication(path).Settings.Defaults.Credentials!.Laps!.Domain);
     }
 
     private sealed class Protector : ISecretProtector

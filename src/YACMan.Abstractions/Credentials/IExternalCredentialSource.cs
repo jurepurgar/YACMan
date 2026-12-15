@@ -1,13 +1,13 @@
 namespace YACMan.Abstractions.Credentials;
 
-// Retrieves a credential for a target from an external system such as LAPS. Implementations must not persist retrieved passwords.
+// Retrieves a credential for a target from an external system such as a password management system. Implementations must not persist retrieved passwords.
 public interface IExternalCredentialSource
 {
-    // Stable identifier, e.g. "laps".
+    // Stable identifier, e.g. "laps" for the LAPS provider.
     string Id { get; }
     string DisplayName { get; }
 
-    // TLookup is the source-specific data needed to perform the lookup (e.g. LapsLookup, a URL or an API key).
+    // TLookup is the source-specific data needed to perform the lookup (e.g. a domain, a URL or an API key).
     // Throw ExternalCredentialException for unsupported lookup types and for lookup, decryption and authentication failures.
     ValueTask<ExternalCredential> GetCredentialAsync<TLookup>(ExternalCredentialRequest<TLookup> request,
         CancellationToken cancellationToken = default);
@@ -28,8 +28,6 @@ public sealed record ExternalCredentialRequest<TLookup>
 
 // Password is borrowed UTF-8 and only valid during the call; a null identity means use the current Windows account.
 public sealed record ExternalLookupIdentity(string Username, string? Domain, ReadOnlyMemory<byte> Password);
-
-public sealed record LapsLookup(string Domain, ExternalLookupIdentity? Identity);
 
 public sealed record ExternalCredentialMetadata
 {

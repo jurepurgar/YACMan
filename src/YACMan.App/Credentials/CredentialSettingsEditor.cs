@@ -66,7 +66,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         DialogLayout.AddRow(this, "", credentialSource);
         DialogLayout.AddRow(this, "", credentialSummary);
         DialogLayout.AddRow(this, "", replaceDirect);
-        lapsDomainLabel = DialogLayout.AddRow(this, "LAPS domain:", lapsDomain);
+        lapsDomainLabel = DialogLayout.AddRow(this, "LAPS domain (optional):", lapsDomain);
         lapsIdentityLabel = DialogLayout.AddRow(this, "LAPS lookup identity:", lapsIdentity);
         usernameLabel = DialogLayout.AddRow(this, "Username:", username);
         domainLabel = DialogLayout.AddRow(this, "Account domain:", domain);
@@ -145,7 +145,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         credentialSource.Text = inherited is null ? "Inherited: no credentials configured" : $"Inherited: {inheritedValue}, source: {inherited.Source.Kind}";
         if (original?.Laps is { } laps)
         {
-            lapsDomain.Text = laps.Domain;
+            lapsDomain.Text = laps.Domain ?? "";
             lapsIdentity.SelectedIndex = laps.UseCurrentAccount ? 0 : 1;
         }
         if (original?.DirectSecret is { } reference)
@@ -180,9 +180,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         lapsDomainLabel.Visible = lapsDomain.Visible = laps;
         lapsIdentityLabel.Visible = lapsIdentity.Visible = laps;
         lapsDomain.Enabled = lapsIdentity.Enabled = laps && edit;
-        featureNotice.Visible = laps;
-        featureNotice.Text = ExternalCredentialSources.IsAvailable(ExternalCredentialSources.Laps)
-            ? "LAPS lookup is not yet implemented." : "The LAPS provider is unavailable; connections using it will fail.";
+        featureNotice.Visible = laps && !ExternalCredentialSources.IsAvailable(ExternalCredentialSources.Laps);
+        featureNotice.Text = "The LAPS provider is unavailable; connections using it will fail.";
         bool showAccount = mode == CredentialMode.Direct || (laps && lapsIdentity.SelectedIndex == 1);
         usernameLabel.Visible = username.Visible = showAccount;
         domainLabel.Visible = domain.Visible = showAccount;
@@ -240,7 +239,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             }
         }
 
-        string lapsDetails = laps is null ? "" : $"LAPS domain: {laps.Domain}\nLAPS lookup identity: {(laps.UseCurrentAccount ? "Current Windows account" : "Specified lookup account")}\nLAPS lookup is not yet implemented.\n";
+        string lapsDetails = laps is null ? "" : $"LAPS domain: {laps.Domain ?? "(this machine's domain)"}\nLAPS lookup identity: {(laps.UseCurrentAccount ? "Current Windows account" : "Specified lookup account")}\n";
         if (laps?.UseCurrentAccount == true)
         {
             return lapsDetails.TrimEnd();

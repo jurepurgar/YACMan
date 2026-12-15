@@ -68,6 +68,8 @@ public sealed class ConnectionCredentialsResolverTests
             Workspace(new(null, new(Guid.NewGuid(), fileId))), fileId, entryId, Cancel));
     }
 
+    private sealed record TestLookup(string? Domain, ExternalLookupIdentity? Identity);
+
     private sealed class FakeSource : IExternalCredentialSource
     {
         public string Id => "laps";
@@ -92,14 +94,14 @@ public sealed class ConnectionCredentialsResolverTests
         ConnectionWorkspace workspace = new([new ConnectionDocument(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group",
             [new(entryId, "Server", ConnectionType.Rdp, "server1", new(credentials: new(null, laps: new("example.org", true))))])])]);
         FakeSource source = new();
-        ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<LapsLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
+        ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<TestLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
         using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId,
             (_, _) => ValueTask.FromResult<SecretValue?>(null));
         Assert.Equal("admin", credentials!.Username);
         Assert.Equal(new byte[] { 9, 8 }, credentials.Password!.Bytes.ToArray());
         Assert.Equal("Admin", credentials.Metadata!.DisplayName);
         Assert.Equal("server1", source.Target);
-        LapsLookup lookup = Assert.IsType<LapsLookup>(source.Lookup);
+        TestLookup lookup = Assert.IsType<TestLookup>(source.Lookup);
         Assert.Equal("example.org", lookup.Domain);
         Assert.Null(lookup.Identity);
     }
