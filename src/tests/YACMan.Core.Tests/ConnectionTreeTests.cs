@@ -56,7 +56,11 @@ public class ConnectionTreeTests
         Assert.Throws<ArgumentException>(() => new ConnectionDocument(fileId, "File", [first, duplicate]));
         SecretReference foreign = new(Guid.NewGuid(), Guid.NewGuid());
         ConnectionGroup invalid = new(Guid.NewGuid(), "Leaf", [Entry(overrides: new(credentials: new(null, foreign)))]);
-        for (int i = 0; i < 30; i++) invalid = Branch(invalid);
+        for (int i = 0; i < 30; i++)
+        {
+            invalid = Branch(invalid);
+        }
+
         Assert.Throws<ArgumentException>(() => new ConnectionDocument(fileId, "File", [invalid]));
     }
 

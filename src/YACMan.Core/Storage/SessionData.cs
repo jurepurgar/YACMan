@@ -10,7 +10,7 @@ public sealed class SessionData
         {
             throw new ArgumentOutOfRangeException(nameof(treeWidth), "Tree width must be positive.");
         }
-        RememberedConnection[] items = connections.ToArray();
+        RememberedConnection[] items = [.. connections];
         if (items.Any(item => item is null) || items.Distinct().Count() != items.Length)
         {
             throw new ArgumentException("Remembered connections cannot be null or duplicated.", nameof(connections));

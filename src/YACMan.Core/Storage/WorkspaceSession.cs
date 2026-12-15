@@ -51,7 +51,7 @@ public sealed class WorkspaceSession
 
             return;
         }
-        HashSet<SecretReference> updatedReferences = DirectReferences(document).ToHashSet();
+        HashSet<SecretReference> updatedReferences = [.. DirectReferences(document)];
         updatedReferences.UnionWith(document.Profiles.Select(profile => profile.Secret).OfType<SecretReference>());
         if (newSecret is not null && (newSecret.Reference.FileId != document.Id ||
             newSecret.Kind != SecretKind.UsernamePassword || !updatedReferences.Contains(newSecret.Reference)))
@@ -256,7 +256,7 @@ public sealed class WorkspaceSession
             throw new ArgumentException("The new secret must be a global direct credential.", nameof(newSecret));
         }
 
-        ProtectedSecret[] snapshot = secrets.Snapshot().Where(secret => secret.Reference.FileId is null).ToArray();
+        ProtectedSecret[] snapshot = [.. secrets.Snapshot().Where(secret => secret.Reference.FileId is null)];
         if (newSecret is not null && snapshot.Any(secret => secret.Reference == newSecret.Reference))
         {
             throw new ArgumentException("The secret reference is already registered.", nameof(newSecret));
@@ -264,7 +264,7 @@ public sealed class WorkspaceSession
 
         SecretReference? previous = global.Defaults.Credentials?.DirectSecret;
         bool removePrevious = previous is not null && previous != reference && !global.Profiles.Any(profile => profile.Secret == previous);
-        ProtectedSecret[] next = snapshot.Where(secret => !removePrevious || secret.Reference != previous).ToArray();
+        ProtectedSecret[] next = [.. snapshot.Where(secret => !removePrevious || secret.Reference != previous)];
         if (newSecret is not null)
         {
             next = [.. next, newSecret];
@@ -339,7 +339,7 @@ public sealed class WorkspaceSession
 
     private static CredentialProfile[] ReplaceProfile(IReadOnlyList<CredentialProfile> profiles, CredentialProfile profile)
     {
-        List<CredentialProfile> result = profiles.ToList();
+        List<CredentialProfile> result = [.. profiles];
         int index = result.FindIndex(item => item.Id == profile.Id);
         if (index < 0)
         {
@@ -355,7 +355,7 @@ public sealed class WorkspaceSession
 
     private void SaveGlobalProfiles(IReadOnlyList<CredentialProfile> profiles, SecretReference? previous, ProtectedSecret? newSecret)
     {
-        ProtectedSecret[] snapshot = secrets.Snapshot().Where(secret => secret.Reference.FileId is null).ToArray();
+        ProtectedSecret[] snapshot = [.. secrets.Snapshot().Where(secret => secret.Reference.FileId is null)];
         if (newSecret is not null && (newSecret.Reference.FileId is not null || snapshot.Any(secret => secret.Reference == newSecret.Reference)))
         {
             throw new ArgumentException("The new global secret is already registered or has an invalid scope.", nameof(newSecret));
@@ -364,7 +364,7 @@ public sealed class WorkspaceSession
         bool used = previous is not null && (global.Defaults.Credentials?.DirectSecret == previous ||
             profiles.Any(profile => profile.Secret == previous) || files.Any(file => file.Document.Profiles.Any(profile => profile.Secret == previous)));
         bool removePrevious = previous is not null && !used;
-        ProtectedSecret[] next = snapshot.Where(secret => !removePrevious || secret.Reference != previous).ToArray();
+        ProtectedSecret[] next = [.. snapshot.Where(secret => !removePrevious || secret.Reference != previous)];
         if (newSecret is not null)
         {
             next = [.. next, newSecret];
@@ -415,9 +415,9 @@ public sealed class WorkspaceSession
             return [];
         }
 
-        HashSet<SecretReference> used = DirectReferences(document).ToHashSet();
+        HashSet<SecretReference> used = [.. DirectReferences(document)];
         used.UnionWith(document.Profiles.Concat(global.Profiles).Select(profile => profile.Secret).OfType<SecretReference>());
-        return FileSecrets(document.Id).Where(secret => affected.Contains(secret.Reference) && !used.Contains(secret.Reference)).ToArray();
+        return [.. FileSecrets(document.Id).Where(secret => affected.Contains(secret.Reference) && !used.Contains(secret.Reference))];
     }
 
     private void RemoveSavedSecrets(Guid fileId, IEnumerable<ProtectedSecret> removed)

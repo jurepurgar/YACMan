@@ -30,7 +30,7 @@ public sealed class JsonFileStorageTests : IDisposable
         GlobalData settings = new(SettingsOverrides.Empty, [], []);
         storage.SaveApplication(path, new(settings, new([first, second], placement, treeWidth: 315)));
         SessionData loaded = storage.LoadApplication(path).Session;
-        Assert.Equal(new[] { first, second }, loaded.Connections);
+        Assert.Equal([first, second], loaded.Connections);
         Assert.Equal(placement, loaded.MainWindow);
         Assert.Equal(315, loaded.TreeWidth);
         WindowPlacement normal = new(50, 80, 900, 600, false);
@@ -111,7 +111,11 @@ public sealed class JsonFileStorageTests : IDisposable
     {
         ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
         ConnectionGroup tree = new(Guid.NewGuid(), "Leaf", [entry]);
-        for (int i = 0; i < 80; i++) tree = Branch(tree);
+        for (int i = 0; i < 80; i++)
+        {
+            tree = Branch(tree);
+        }
+
         ConnectionDocument document = new(Guid.NewGuid(), "File", [tree]);
         string path = PathFor("deep.json");
         storage.SaveConnection(path, new(document, []));

@@ -76,7 +76,11 @@ public class ConnectionWorkspaceTests
     {
         ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
         ConnectionGroup group = new(Guid.NewGuid(), "Leaf", [entry]);
-        for (int i = 0; i < 80; i++) group = Branch(group);
+        for (int i = 0; i < 80; i++)
+        {
+            group = Branch(group);
+        }
+
         ConnectionGroup root = Branch(group, new([new RdpConnectionSettings(3390)]));
         ConnectionDocument document = new(Guid.NewGuid(), "File", [root]);
         ConnectionWorkspace workspace = new([document], new([new RdpConnectionSettings(3391)]));

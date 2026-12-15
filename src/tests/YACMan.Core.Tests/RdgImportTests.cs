@@ -94,7 +94,7 @@ public sealed class RdgImportTests : IDisposable
         CredentialProfile profile = Assert.Single(doc.Profiles);
         Assert.Equal("Operators (Global)", profile.Name);
         Assert.Null(profile.Secret);
-        ConnectionEntry[] entries = Assert.Single(doc.Groups).Entries.ToArray();
+        ConnectionEntry[] entries = [.. Assert.Single(doc.Groups).Entries];
         Assert.All(entries, entry => Assert.Equal(profile.Id, entry.Overrides.Credentials!.Reference!.ProfileId));
         Assert.Equal(3390, doc.Overrides.GetSection<RdpConnectionSettings>()!.Port);
         Assert.Contains(result.Warnings, warning => warning.Contains("needs configuration"));

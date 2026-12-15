@@ -25,12 +25,22 @@ Local-resource settings configure sound, keyboard, clipboard, smart cards, WebAu
 
 The initial remote desktop resolution matches the session area. After logon, the app requests a new resolution when the session area changes. Dynamic resolution depends on remote host support and policy; smart sizing remains enabled to scale the existing desktop if an update is not applied. Errors returned by the client are reported, but acceptance of a request does not guarantee that the server changed its resolution. The app enables per-monitor DPI awareness, but high-DPI and multi-monitor behavior has not yet been verified.
 
-Build on Windows with Visual Studio's MSBuild and the .NET 10 SDK or a compatible later SDK. From a Visual Studio Developer PowerShell:
+## Build and publish
+
+Build on Windows with Visual Studio or Visual Studio Build Tools, MSBuild, the .NET desktop build tools, and the .NET 10 SDK or a compatible later SDK. The registered Windows RDP type library is needed to generate the interop wrappers. `dotnet build` cannot resolve COM references; use Visual Studio or the full .NET Framework version of MSBuild instead. From a Visual Studio Developer PowerShell:
 
 ```powershell
 msbuild .\src\YACMan.App\YACMan.App.csproj -restore
 ```
 
-The registered Windows RDP type library is needed to generate the interop wrappers. `dotnet build` cannot resolve COM references; use Visual Studio or the full .NET Framework version of MSBuild instead. The Windows Server 2019 client baseline and end-to-end remote connections still require verification.
+To publish a portable Windows x64 executable, run this from PowerShell at the repository root:
+
+```powershell
+.\scripts\publish.ps1
+```
+
+The script locates Visual Studio MSBuild, restores dependencies and publishes a Release build to `artifacts\publish\win-x64\YACMan.App.exe`. It replaces the existing executable only after publishing succeeds and produces the expected single-file output. The executable includes .NET; users do not need to install the .NET runtime. It is not Native AOT, trimmed or ReadyToRun. A separate MSI installer is not yet provided.
+
+The single-file executable uses .NET's legacy all-content extraction mode so the hosted PowerShell SDK's module files are available on disk. MSBuild reports `NETSDK1244` for this mode. Contents are extracted under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured; the extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable. LAPS additionally requires the Windows LAPS PowerShell module and a domain-joined machine. End-to-end RDP and LAPS connections and the Windows Server 2019 client baseline still require verification.
 
 The spike selects the highest available supported ActiveX class (11, 10, or 9) and shows its number. Building with a type library that lacks newer classes omits their wrappers; a newer runtime class cannot be used without its generated wrapper, and the app warns if it must use an older one. Build distributable binaries with a type library that includes all supported classes. Selecting a newer class does not yet enable its version-specific features.

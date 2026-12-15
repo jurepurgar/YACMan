@@ -173,7 +173,7 @@ public partial class MainForm : Form
     {
         IReadOnlyList<TreeSelection> selections = sessionManager.ResolveRemembered(DescendantNodes(connectionTree.Nodes)
             .Select(node => node.Tag).OfType<TreeSelection>());
-        List<TreeNode> available = selections.Select(FindEntryNode).OfType<TreeNode>().ToList();
+        List<TreeNode> available = [.. selections.Select(FindEntryNode).OfType<TreeNode>()];
         if (sessionManager.UnavailableConnections.Count > 0)
         {
             string details = string.Join(Environment.NewLine, sessionManager.UnavailableConnections.Select(item => $"File {item.FileId}, server {item.EntryId}"));
@@ -443,9 +443,9 @@ public partial class MainForm : Form
             return;
         }
 
-        HashSet<TreeSelection> expanded = DescendantNodes(connectionTree.Nodes)
+        HashSet<TreeSelection> expanded = [.. DescendantNodes(connectionTree.Nodes)
             .Where(node => node.IsExpanded && node.Tag is TreeSelection)
-            .Select(node => (TreeSelection)node.Tag!).ToHashSet();
+            .Select(node => (TreeSelection)node.Tag!)];
         connectionTree.BeginUpdate();
         try
         {

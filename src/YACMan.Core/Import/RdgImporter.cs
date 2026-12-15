@@ -51,8 +51,8 @@ public sealed class RdgImporter
         fileId = Guid.NewGuid();
         SettingsOverrides settings = ReadSettings(file, properties, "File");
         WarnProperties(properties, "File");
-        List<ConnectionGroup> groups = file.Elements("group").Select(group => ReadGroup(group, 1)).ToList();
-        List<ConnectionEntry> entries = file.Elements("server").Select(ReadServer).ToList();
+        List<ConnectionGroup> groups = [.. file.Elements("group").Select(group => ReadGroup(group, 1))];
+        List<ConnectionEntry> entries = [.. file.Elements("server").Select(ReadServer)];
         if (entries.Count > 0)
         {
             groups.Add(new ConnectionGroup(Guid.NewGuid(), "Imported servers", entries));
@@ -76,8 +76,8 @@ public sealed class RdgImporter
         string location = $"Group '{name}'";
         SettingsOverrides settings = ReadSettings(element, properties, location);
         WarnProperties(properties, location);
-        List<ConnectionGroup> groups = element.Elements("group").Select(child => ReadGroup(child, depth + 1)).ToList();
-        List<ConnectionEntry> entries = element.Elements("server").Select(ReadServer).ToList();
+        List<ConnectionGroup> groups = [.. element.Elements("group").Select(child => ReadGroup(child, depth + 1))];
+        List<ConnectionEntry> entries = [.. element.Elements("server").Select(ReadServer)];
         if (groups.Count > 0 && entries.Count > 0)
         {
             groups.Add(new ConnectionGroup(Guid.NewGuid(), "Imported servers", entries));
@@ -239,7 +239,7 @@ public sealed class RdgImporter
 
     private static XElement? Single(XElement parent, string name, bool required = false)
     {
-        XElement[] elements = parent.Elements(name).Take(2).ToArray();
+        XElement[] elements = [.. parent.Elements(name).Take(2)];
         if (elements.Length > 1 || (required && elements.Length == 0))
         {
             throw new InvalidDataException($"Expected exactly one '{name}' element in '{parent.Name.LocalName}'.");

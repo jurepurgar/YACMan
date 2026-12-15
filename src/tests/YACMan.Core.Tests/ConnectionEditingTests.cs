@@ -279,7 +279,7 @@ public sealed class ConnectionEditingTests : IDisposable
     public void AllGroupColorPresetsRoundTrip()
     {
         GroupColor[] colors = Enum.GetValues<GroupColor>();
-        ConnectionGroup[] groups = colors.Select(color => new ConnectionGroup(Guid.NewGuid(), color.ToString(), [], color: color)).ToArray();
+        ConnectionGroup[] groups = [.. colors.Select(color => new ConnectionGroup(Guid.NewGuid(), color.ToString(), [], color: color))];
         ConnectionDocument document = new(Guid.NewGuid(), "File", groups);
         string path = Path.Combine(directory, "palette.json");
 

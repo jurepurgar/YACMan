@@ -284,7 +284,7 @@ public partial class MainForm
 
     private bool HasActiveSessionInSelection(TreeSelection selection, ConnectionGroup group)
     {
-        HashSet<Guid> groupIds = DescendantGroups(group).Select(item => item.Id).ToHashSet();
+        HashSet<Guid> groupIds = [.. DescendantGroups(group).Select(item => item.Id)];
         return sessionManager.Selections.Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
             (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }

@@ -69,9 +69,9 @@ internal sealed class SessionManager(Panel panel)
     public SessionData Capture(WindowPlacement mainWindow, int treeWidth)
     {
         IEnumerable<RememberedConnection> retained = rememberedResolved ? unavailableConnections : remembered.Connections;
-        RememberedConnection[] connected = sessions.Values.Where(state => state.Connected && state.Selection.EntryId is not null)
+        RememberedConnection[] connected = [.. sessions.Values.Where(state => state.Connected && state.Selection.EntryId is not null)
             .Select(state => new RememberedConnection(state.Selection.FileId, state.Selection.EntryId!.Value))
-            .Concat(retained).Distinct().ToArray();
+            .Concat(retained).Distinct()];
         return new(connected, mainWindow, treeWidth);
     }
 
