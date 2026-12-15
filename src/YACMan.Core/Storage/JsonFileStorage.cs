@@ -14,6 +14,7 @@ public sealed class JsonFileStorage
     private const int MaxJsonDepth = 512;
     private const string ConnectionKind = "connections";
     private const string GlobalKind = "global";
+    private const string SessionKind = "session";
     private readonly JsonSerializerOptions options = CreateOptions();
 
     private static JsonSerializerOptions CreateOptions()
@@ -66,6 +67,33 @@ public sealed class JsonFileStorage
         ValidateModels(node, connection: false);
         GlobalFileDto dto = Deserialize<GlobalFileDto>(node);
         return new(dto.Defaults, dto.Profiles, dto.Secrets.Select(FromDto), dto.OpenFiles);
+    }
+
+    public IReadOnlyList<RememberedConnection> LoadSession(string path)
+    {
+        JsonNode node = Read(path, SessionKind);
+        JsonArray connections = RequireArray(RequireObject(node)["connections"]);
+        foreach (JsonNode? item in connections)
+        {
+            RequireModel(item, typeof(RememberedConnection));
+        }
+        SessionFileDto dto = Deserialize<SessionFileDto>(node);
+        if (dto.Connections.Distinct().Count() != dto.Connections.Length)
+        {
+            throw new JsonException("Remembered connections must be unique.");
+        }
+        return Array.AsReadOnly(dto.Connections);
+    }
+
+    public void SaveSession(string path, IEnumerable<RememberedConnection> connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        RememberedConnection[] items = connections.ToArray();
+        if (items.Any(item => item is null) || items.Distinct().Count() != items.Length)
+        {
+            throw new ArgumentException("Remembered connections cannot be null or duplicated.", nameof(connections));
+        }
+        Save(path, new SessionFileDto(CurrentVersion, SessionKind, items), SessionKind);
     }
 
     public void SaveConnection(string path, ConnectionFileData data) => SaveConnection(path, data, createNew: false);
@@ -247,9 +275,13 @@ public sealed class JsonFileStorage
             {
                 _ = LoadConnection(fullPath);
             }
-            else
+            else if (kind == GlobalKind)
             {
                 _ = LoadGlobal(fullPath);
+            }
+            else
+            {
+                _ = LoadSession(fullPath);
             }
         }
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data, options);

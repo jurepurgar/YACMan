@@ -21,6 +21,8 @@ public partial class MainForm : Form
     private SecretStore? secrets;
     private WorkspaceSession? workspace;
     private readonly Dictionary<TreeSelection, SessionState> sessions = [];
+    private readonly List<RememberedConnection> unavailableConnections = [];
+    private string? sessionStatePath;
     private bool connectionBusy;
     private TreeIcons? treeIcons;
 
@@ -67,7 +69,7 @@ public partial class MainForm : Form
         }
     }
 
-    private void MainForm_Shown(object? sender, EventArgs e)
+    private async void MainForm_Shown(object? sender, EventArgs e)
     {
         try
         {
@@ -89,6 +91,83 @@ public partial class MainForm : Form
             MessageBox.Show(this, $"Global settings could not be loaded. No settings were overwritten.\n\n{ex.Message}",
                 "YACMan startup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
+            return;
+        }
+
+        await OfferReconnectAsync();
+    }
+
+    private async Task OfferReconnectAsync()
+    {
+        IReadOnlyList<RememberedConnection> remembered;
+        try
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(local))
+            {
+                throw new InvalidOperationException("The local application data folder is unavailable.");
+            }
+            string path = Path.Combine(local, "YACMan", "session.json");
+            try
+            {
+                remembered = storage.LoadSession(path);
+            }
+            catch (FileNotFoundException)
+            {
+                remembered = [];
+            }
+            catch (DirectoryNotFoundException)
+            {
+                remembered = [];
+            }
+            sessionStatePath = path;
+        }
+        catch (Exception ex) when (IsFileOperationError(ex))
+        {
+            MessageBox.Show(this, $"Previously connected servers could not be loaded. The session file will not be overwritten.\n\n{ex.Message}",
+                "Session restore failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        List<TreeNode> available = [];
+        foreach (RememberedConnection item in remembered)
+        {
+            TreeNode? node = DescendantNodes(connectionTree.Nodes).FirstOrDefault(candidate =>
+                candidate.Tag is TreeSelection selection && selection.FileId == item.FileId && selection.EntryId == item.EntryId);
+            if (node is null)
+            {
+                unavailableConnections.Add(item);
+            }
+            else
+            {
+                available.Add(node);
+            }
+        }
+        if (unavailableConnections.Count > 0)
+        {
+            string details = string.Join(Environment.NewLine, unavailableConnections.Select(item => $"File {item.FileId}, server {item.EntryId}"));
+            MessageBox.Show(this, $"Some previously connected servers are unavailable. Their references will be retained.\n\n{details}",
+                "Previously connected servers unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        if (available.Count == 0)
+        {
+            return;
+        }
+
+        using ReconnectServersDialog dialog = new(available);
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+        foreach (TreeNode node in dialog.SelectedServers)
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+            connectionTree.SelectedNode = node;
+            node.EnsureVisible();
+            await ConnectSelectedAsync();
         }
     }
 
@@ -97,6 +176,8 @@ public partial class MainForm : Form
         if (connectionBusy || sessions.Values.Any(item => item.CleanupPending))
         {
             e.Cancel = true;
+            MessageBox.Show(this, "A connection or disconnection is in progress. Please wait before closing YACMan.",
+                "Connection in progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (sessions.Count > 0 && MessageBox.Show(this, "Close YACMan and disconnect all active sessions?",
@@ -130,8 +211,34 @@ public partial class MainForm : Form
             if (result != DialogResult.Yes)
             {
                 e.Cancel = true;
+                return;
             }
         }
+
+        if (sessionStatePath is not null)
+        {
+            try
+            {
+                SaveSessionState(sessionStatePath);
+            }
+            catch (Exception ex) when (IsFileOperationError(ex))
+            {
+                if (MessageBox.Show(this, $"Connected servers could not be remembered: {ex.Message}\n\nExit anyway?",
+                    "YACMan shutdown failed", MessageBoxButtons.YesNo, MessageBoxIcon.Error) != DialogResult.Yes)
+                {
+                    e.Cancel = true;
+                }
+            }
+        }
+    }
+
+    private void SaveSessionState(string path)
+    {
+        RememberedConnection[] connected = sessions.Values.Where(state => state.Connected && state.Selection.EntryId is not null)
+            .Select(state => new RememberedConnection(state.Selection.FileId, state.Selection.EntryId!.Value))
+            .Concat(unavailableConnections).Distinct().ToArray();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        storage.SaveSession(path, connected);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)

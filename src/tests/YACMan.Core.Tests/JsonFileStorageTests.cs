@@ -21,6 +21,44 @@ public sealed class JsonFileStorageTests : IDisposable
     private static ConnectionGroup Branch(ConnectionGroup child) => new(Guid.NewGuid(), "Branch", [], groups: [child]);
 
     [Fact]
+    public void SessionStateRoundTripsAndDoesNotOverwriteInvalidOrFutureFiles()
+    {
+        string path = PathFor("session.json");
+        RememberedConnection first = new(Guid.NewGuid(), Guid.NewGuid());
+        RememberedConnection second = new(Guid.NewGuid(), Guid.NewGuid());
+        storage.SaveSession(path, [first, second]);
+        Assert.Equal(new[] { first, second }, storage.LoadSession(path));
+        storage.SaveSession(path, []);
+        Assert.Empty(storage.LoadSession(path));
+        Assert.Throws<ArgumentException>(() => storage.SaveSession(path, [first, first]));
+        Assert.Empty(storage.LoadSession(path));
+
+        string invalid = "{\"version\":1,\"kind\":\"session\",\"connections\":[{}]}";
+        File.WriteAllText(path, invalid);
+        Assert.Throws<JsonException>(() => storage.LoadSession(path));
+        Assert.Throws<JsonException>(() => storage.SaveSession(path, [first]));
+        Assert.Equal(invalid, File.ReadAllText(path));
+        string future = "{\"version\":2,\"kind\":\"session\",\"connections\":[]}";
+        File.WriteAllText(path, future);
+        Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadSession(path));
+        Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveSession(path, []));
+        Assert.Equal(future, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void SessionStateRejectsDuplicateAndInvalidIds()
+    {
+        string path = PathFor("session.json");
+        Guid fileId = Guid.NewGuid();
+        Guid entryId = Guid.NewGuid();
+        string item = $"{{\"fileId\":\"{fileId}\",\"entryId\":\"{entryId}\"}}";
+        File.WriteAllText(path, $"{{\"version\":1,\"kind\":\"session\",\"connections\":[{item},{item}]}}");
+        Assert.Throws<JsonException>(() => storage.LoadSession(path));
+        Assert.Throws<ArgumentException>(() => new RememberedConnection(Guid.Empty, entryId));
+        Assert.Throws<ArgumentException>(() => new RememberedConnection(fileId, Guid.Empty));
+    }
+
+    [Fact]
     public void DeepJsonRoundTripsBeyondDefaultParserDepth()
     {
         ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
