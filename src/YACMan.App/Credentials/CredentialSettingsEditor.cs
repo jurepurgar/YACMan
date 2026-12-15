@@ -105,7 +105,11 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             credentialBox.Items.Add(new Choice("No credentials", CredentialMode.None));
         }
         credentialBox.Items.Add(new Choice("Username and password", CredentialMode.Direct));
-        credentialBox.Items.Add(new Choice("LAPS", CredentialMode.Laps));
+        bool lapsAvailable = ExternalCredentialSources.IsAvailable(ExternalCredentialSources.Laps);
+        if (lapsAvailable || original?.Laps is not null)
+        {
+            credentialBox.Items.Add(new Choice(lapsAvailable ? "LAPS" : "LAPS (provider unavailable)", CredentialMode.Laps));
+        }
         if (!profileEditor)
         {
             foreach (CredentialProfile profile in context.Workspace.GlobalProfiles)
@@ -177,7 +181,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         lapsIdentityLabel.Visible = lapsIdentity.Visible = laps;
         lapsDomain.Enabled = lapsIdentity.Enabled = laps && edit;
         featureNotice.Visible = laps;
-        featureNotice.Text = "LAPS lookup is not yet implemented.";
+        featureNotice.Text = ExternalCredentialSources.IsAvailable(ExternalCredentialSources.Laps)
+            ? "LAPS lookup is not yet implemented." : "The LAPS provider is unavailable; connections using it will fail.";
         bool showAccount = mode == CredentialMode.Direct || (laps && lapsIdentity.SelectedIndex == 1);
         usernameLabel.Visible = username.Visible = showAccount;
         domainLabel.Visible = domain.Visible = showAccount;

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using YACMan.App.Credentials;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -97,7 +98,7 @@ internal sealed class SessionManager(Panel panel)
         try
         {
             RdpConnectionPlan plan = RdpConnectionPlan.Create(workspace, selection.FileId, entryId);
-            ConnectionCredentialsResolver resolver = new(secrets);
+            ConnectionCredentialsResolver resolver = new(secrets, ExternalCredentialSources.Bindings);
             using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, selection.FileId, entryId, prompt);
             if (credentials is null)
             {

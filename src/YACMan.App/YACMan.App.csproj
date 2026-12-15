@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\YACMan.Core\YACMan.Core.csproj" />
+    <ProjectReference Include="..\YACMan.Laps\YACMan.Laps.csproj" />
     <ProjectReference Include="..\YACMan.Rdp\YACMan.Rdp.csproj" />
     <ProjectReference Include="..\YACMan.Secrets.Dpapi\YACMan.Secrets.Dpapi.csproj" />
     <COMReference Include="MSTSCLib">

@@ -1,15 +1,20 @@
+﻿using YACMan.Abstractions.Credentials;
 using YACMan.Core.Secrets;
 
 namespace YACMan.Core.ConnectionTree;
 
 public sealed class ConnectionCredentialsResolver
 {
-    private readonly SecretStore secrets;
+    public const string LapsSourceId = "laps";
 
-    public ConnectionCredentialsResolver(SecretStore secrets)
+    private readonly SecretStore secrets;
+    private readonly IReadOnlyList<IExternalCredentialBinding> bindings;
+
+    public ConnectionCredentialsResolver(SecretStore secrets, IEnumerable<IExternalCredentialBinding>? bindings = null)
     {
         ArgumentNullException.ThrowIfNull(secrets);
         this.secrets = secrets;
+        this.bindings = bindings?.ToArray() ?? [];
     }
 
     public async ValueTask<ResolvedCredentials?> ResolveAsync(ConnectionWorkspace workspace, Guid fileId, Guid entryId,
@@ -31,9 +36,10 @@ public sealed class ConnectionCredentialsResolver
             return new(null, null, null);
         }
 
-        if (selection.Laps is not null)
+        string host = file.FindEntry(entryId).Host;
+        if (GetExternalSource(selection.Laps, selection.DirectSecret) is { } external)
         {
-            throw new NotSupportedException("LAPS lookup is not yet implemented.");
+            return await ResolveExternalAsync(external, host, prompt, cancellationToken).ConfigureAwait(false);
         }
 
         SecretReference? reference = selection.DirectSecret;
@@ -41,9 +47,9 @@ public sealed class ConnectionCredentialsResolver
         {
             CredentialProfile profile = workspace.ResolveProfile(fileId, entryId)
                 ?? throw new InvalidOperationException("The selected credential profile is unavailable.");
-            if (profile.Laps is not null)
+            if (GetExternalSource(profile.Laps, profile.Secret) is { } profileExternal)
             {
-                throw new NotSupportedException("LAPS lookup is not yet implemented.");
+                return await ResolveExternalAsync(profileExternal, host, prompt, cancellationToken).ConfigureAwait(false);
             }
 
             reference = profile.Secret ?? throw new InvalidOperationException("The credential profile has no secret configured.");
@@ -81,12 +87,58 @@ public sealed class ConnectionCredentialsResolver
             throw;
         }
     }
+
+    // The only place that maps stored settings to a source ID; new external sources are added here.
+    private static ExternalSourceSelection? GetExternalSource(LapsSettings? laps, SecretReference? lookupSecret) =>
+        laps is null ? null : new("laps", laps, lookupSecret, !laps.UseCurrentAccount);
+
+    private async ValueTask<ResolvedCredentials?> ResolveExternalAsync(ExternalSourceSelection selection, string host,
+        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, CancellationToken cancellationToken)
+    {
+        IExternalCredentialBinding binding = bindings.FirstOrDefault(item => item.SourceId == selection.SourceId)
+            ?? throw new NotSupportedException($"The '{selection.SourceId}' credential source is not available.");
+        SecretValue? lookupPassword = null;
+        try
+        {
+            ExternalLookupIdentity? identity = null;
+            if (selection.UsesLookupSecret)
+            {
+                SecretReference reference = selection.LookupSecret
+                    ?? throw new InvalidOperationException("The lookup credential is not configured.");
+                ProtectedSecret secret = secrets.Snapshot().FirstOrDefault(item => item.Reference == reference)
+                    ?? throw new InvalidOperationException("The selected credential secret is missing.");
+                if (secret.Kind != SecretKind.UsernamePassword || string.IsNullOrWhiteSpace(secret.Username))
+                {
+                    throw new InvalidOperationException("The selected secret is not a valid username and password credential.");
+                }
+
+                lookupPassword = await secrets.ResolveAsync(reference, prompt, cancellationToken).ConfigureAwait(false);
+                if (lookupPassword is null)
+                {
+                    return null;
+                }
+
+                identity = new(secret.Username, secret.Domain, lookupPassword.Bytes);
+            }
+
+            using ExternalCredential external = await binding.GetCredentialAsync(host, selection.Settings, identity, cancellationToken)
+                .ConfigureAwait(false);
+            return new(external.Username, external.Domain, new SecretValue(external.Password.Span), external.Metadata);
+        }
+        finally
+        {
+            lookupPassword?.Dispose();
+        }
+    }
 }
 
-public sealed class ResolvedCredentials(string? username, string? domain, SecretValue? password) : IDisposable
+public sealed class ResolvedCredentials(string? username, string? domain, SecretValue? password,
+    ExternalCredentialMetadata? metadata = null) : IDisposable
 {
     public string? Username { get; } = username;
     public string? Domain { get; } = domain;
     public SecretValue? Password { get; } = password;
+    // Set only for credentials retrieved from an external source.
+    public ExternalCredentialMetadata? Metadata { get; } = metadata;
     public void Dispose() => Password?.Dispose();
 }

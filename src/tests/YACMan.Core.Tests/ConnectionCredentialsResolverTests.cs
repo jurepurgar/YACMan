@@ -1,3 +1,4 @@
+using YACMan.Abstractions.Credentials;
 using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -65,6 +66,42 @@ public sealed class ConnectionCredentialsResolverTests
             Workspace(new(null, laps: new("example.org", true))), fileId, entryId, Cancel));
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(
             Workspace(new(null, new(Guid.NewGuid(), fileId))), fileId, entryId, Cancel));
+    }
+
+    private sealed class FakeSource : IExternalCredentialSource
+    {
+        public string Id => "laps";
+        public string DisplayName => "Fake";
+        public object? Lookup { get; private set; }
+        public string? Target { get; private set; }
+
+        public ValueTask<ExternalCredential> GetCredentialAsync<TLookup>(ExternalCredentialRequest<TLookup> request, CancellationToken cancellationToken = default)
+        {
+            Lookup = request.Lookup;
+            Target = request.Target;
+            return ValueTask.FromResult(new ExternalCredential("admin", null, [9, 8], new(Id, "admin-name", "Admin")));
+        }
+    }
+
+    [Fact]
+    public async Task LapsSelectionRetrievesCredentialFromExternalSource()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        ConnectionWorkspace workspace = new([new ConnectionDocument(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group",
+            [new(entryId, "Server", ConnectionType.Rdp, "server1", new(credentials: new(null, laps: new("example.org", true))))])])]);
+        FakeSource source = new();
+        ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<LapsLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
+        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId,
+            (_, _) => ValueTask.FromResult<SecretValue?>(null));
+        Assert.Equal("admin", credentials!.Username);
+        Assert.Equal(new byte[] { 9, 8 }, credentials.Password!.Bytes.ToArray());
+        Assert.Equal("Admin", credentials.Metadata!.DisplayName);
+        Assert.Equal("server1", source.Target);
+        LapsLookup lookup = Assert.IsType<LapsLookup>(source.Lookup);
+        Assert.Equal("example.org", lookup.Domain);
+        Assert.Null(lookup.Identity);
     }
 
     [Fact]
