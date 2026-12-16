@@ -48,7 +48,7 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Throws<JsonException>(() => storage.LoadApplication(path));
         Assert.Throws<JsonException>(() => storage.SaveApplication(path, new(settings, new([first]))));
         Assert.Equal(invalid, File.ReadAllText(path));
-        string future = "{\"version\":2,\"kind\":\"application\"}";
+        string future = "{\"version\":3,\"kind\":\"application\"}";
         File.WriteAllText(path, future);
         Assert.Throws<UnsupportedFileVersionException>(() => storage.LoadApplication(path));
         Assert.Throws<UnsupportedFileVersionException>(() => storage.SaveApplication(path, new(settings, new([]))));
@@ -130,7 +130,7 @@ public sealed class JsonFileStorageTests : IDisposable
         ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [entry]);
         ConnectionDocument document = new(Guid.NewGuid(), "File", [Branch(Branch(leaf))]);
         storage.SaveConnection(path, new(document, []));
-        Assert.Equal(1, JsonNode.Parse(File.ReadAllText(path))!["version"]!.GetValue<int>());
+        Assert.Equal(JsonFileStorage.CurrentVersion, JsonNode.Parse(File.ReadAllText(path))!["version"]!.GetValue<int>());
         Assert.Equal(entry.Host, storage.LoadConnection(path).Document.FindEntry(entry.Id).Host);
         JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
         JsonNode child = node["groups"]![0]!["groups"]![0]!["groups"]![0]!;

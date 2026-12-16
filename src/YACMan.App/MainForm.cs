@@ -21,6 +21,8 @@ public partial class MainForm : Form
     private readonly SessionManager sessionManager;
     private TreeIcons? treeIcons;
     private bool lastWindowStateMaximized;
+    private bool shutdownComplete;
+    private bool shutdownInProgress;
     private int? rememberedTreeWidth;
 
     public MainForm()
@@ -204,8 +206,17 @@ public partial class MainForm : Form
         }
     }
 
-    private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
+    private async void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
+        if (shutdownComplete)
+        {
+            return;
+        }
+        if (shutdownInProgress)
+        {
+            e.Cancel = true;
+            return;
+        }
         if (sessionManager.IsBusy || sessionManager.HasPendingCleanup)
         {
             e.Cancel = true;
@@ -242,6 +253,38 @@ public partial class MainForm : Form
                 "YACMan shutdown failed", MessageBoxButtons.YesNo, MessageBoxIcon.Error) != DialogResult.Yes)
             {
                 e.Cancel = true;
+            }
+        }
+        if (!e.Cancel)
+        {
+            e.Cancel = true;
+            shutdownInProgress = true;
+            Enabled = false;
+            try
+            {
+                await Task.Yield();
+                if (await sessionManager.ShutdownSshAsync())
+                {
+                    shutdownComplete = true;
+                    Close();
+                }
+                else
+                {
+                    MessageBox.Show(this, "An SSH session could not be cleaned up. See the connection error for details.",
+                        "YACMan shutdown failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"SSH shutdown failed: {ex.Message}", "YACMan shutdown failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                shutdownInProgress = false;
+                if (!IsDisposed)
+                {
+                    Enabled = true;
+                }
             }
         }
     }
@@ -571,12 +614,12 @@ public partial class MainForm : Form
 
         if (connectionTree.SelectedNode is not { Tag: TreeSelection { EntryId: not null } selection } node)
         {
-            MessageBox.Show(this, "Select an RDP server in the connection tree.", "RDP connection", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Select a server in the connection tree.", "Connection", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         string name = $"{node.Text} ({node.Parent?.FullPath})";
-        await sessionManager.ConnectAsync(selection, name, workspace.Workspace, secrets, PromptForSecretAsync);
+        await sessionManager.ConnectAsync(selection, name, workspace, secrets, PromptForSecretAsync);
     }
 
     private async ValueTask<SecretValue?> PromptForSecretAsync(SecretPrompt prompt, CancellationToken token)

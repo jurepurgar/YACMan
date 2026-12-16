@@ -87,7 +87,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
         Guid id = Guid.NewGuid();
         SecretReference first = new(Guid.NewGuid());
         session.SaveProfile(null, new(id, "Original", first), new(first, SecretKind.UsernamePassword, "Original"));
-        const string future = "{\"version\":2,\"kind\":\"global\"}";
+        const string future = "{\"version\":3,\"kind\":\"global\"}";
         File.WriteAllText(path, future);
         SecretReference second = new(Guid.NewGuid());
         Assert.Throws<UnsupportedFileVersionException>(() => session.SaveProfile(null, new(id, "Changed", second),

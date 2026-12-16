@@ -27,5 +27,7 @@
     <ProjectReference Include="..\YACMan.Laps\YACMan.Laps.csproj" />
     <ProjectReference Include="..\YACMan.Rdp\YACMan.Rdp.csproj" />
     <ProjectReference Include="..\YACMan.Secrets.Dpapi\YACMan.Secrets.Dpapi.csproj" />
+    <ProjectReference Include="..\YACMan.Ssh\YACMan.Ssh.csproj" />
+    <ProjectReference Include="..\TerminalView\TerminalView.csproj" />
   </ItemGroup>
 </Project>

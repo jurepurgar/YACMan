@@ -1,3 +1,4 @@
+using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 
@@ -5,21 +6,23 @@ namespace YACMan.Core.Storage;
 
 public sealed class ConnectionFileData
 {
-    public ConnectionFileData(ConnectionDocument document, IEnumerable<ProtectedSecret> secrets)
+    public ConnectionFileData(ConnectionDocument document, IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         Document = document;
         Secrets = StorageValidation.CopySecrets(secrets, document.Id);
+        HostKeys = StorageValidation.CopyHostKeys(hostKeys);
     }
 
     public ConnectionDocument Document { get; }
     public IReadOnlyList<ProtectedSecret> Secrets { get; }
+    public IReadOnlyList<SshHostKey> HostKeys { get; }
 }
 
 public sealed class GlobalData
 {
     public GlobalData(SettingsOverrides defaults, IEnumerable<CredentialProfile> profiles,
-        IEnumerable<ProtectedSecret> secrets)
+        IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -28,17 +31,34 @@ public sealed class GlobalData
         Defaults = workspace.GlobalDefaults;
         Profiles = workspace.GlobalProfiles;
         Secrets = StorageValidation.CopySecrets(secrets, null);
+        HostKeys = StorageValidation.CopyHostKeys(hostKeys);
     }
 
     public SettingsOverrides Defaults { get; }
     public IReadOnlyList<CredentialProfile> Profiles { get; }
     public IReadOnlyList<ProtectedSecret> Secrets { get; }
+    public IReadOnlyList<SshHostKey> HostKeys { get; }
 }
 
 public sealed record ApplicationData(GlobalData Settings, SessionData Session);
 
 internal static class StorageValidation
 {
+    public static IReadOnlyList<SshHostKey> CopyHostKeys(IEnumerable<SshHostKey>? hostKeys)
+    {
+        SshHostKey[] copy = hostKeys?.ToArray() ?? [];
+        List<SshHostKey> validated = [];
+        foreach (SshHostKey key in copy)
+        {
+            if (key is null || validated.Any(existing => existing.IsSameEndpoint(key)))
+            {
+                throw new ArgumentException("Host keys must have unique host and port pairs.", nameof(hostKeys));
+            }
+            validated.Add(key);
+        }
+        return Array.AsReadOnly(copy);
+    }
+
     public static IReadOnlyList<ProtectedSecret> CopySecrets(IEnumerable<ProtectedSecret> secrets, Guid? fileId)
     {
         ArgumentNullException.ThrowIfNull(secrets);

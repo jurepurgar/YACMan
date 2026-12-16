@@ -9,6 +9,7 @@ internal sealed class DefaultConnectionSettingsDialog : Form
 {
     private readonly CredentialSettingsEditor credentials;
     private readonly RdpSettingsEditor rdp;
+    private readonly SshSettingsEditor ssh;
     private readonly SettingsOverrides original;
 
     public DefaultConnectionSettingsDialog(ConnectionWorkspace workspace, SecretStore secrets)
@@ -18,10 +19,11 @@ internal sealed class DefaultConnectionSettingsDialog : Form
         SettingsEditingContext context = new(workspace, Guid.Empty, SettingsEditingLevel.Global, null);
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original);
+        ssh = new(context, original);
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
-        tabs.TabPages.Add(new TabPage("SSH settings"));
+        tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
     }
 
@@ -32,7 +34,7 @@ internal sealed class DefaultConnectionSettingsDialog : Form
     {
         try
         {
-            SettingsOverrides sections = rdp.Apply(original, original.Credentials);
+            SettingsOverrides sections = ssh.Apply(rdp.Apply(original, original.Credentials));
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("Global credentials");
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecret = secret;

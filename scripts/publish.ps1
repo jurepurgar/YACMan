@@ -40,6 +40,10 @@ try {
 		throw "Publish failed with MSBuild exit code $LASTEXITCODE."
 	}
 
+	$skiaSymbols = Join-Path $stagingDirectory 'libSkiaSharp.pdb'
+	if (Test-Path -LiteralPath $skiaSymbols -PathType Leaf) {
+		Remove-Item -LiteralPath $skiaSymbols -Force
+	}
 	$files = @(Get-ChildItem -LiteralPath $stagingDirectory -File -Recurse)
 	if ($files.Count -ne 1 -or $files[0].Name -ne 'YACMan.exe' -or $files[0].DirectoryName -ne $stagingDirectory) {
 		throw 'Publish did not produce exactly one YACMan.exe; the existing distribution has not been replaced.'

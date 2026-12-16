@@ -146,7 +146,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionDocument document = Assert.Single(session.Files).Document;
         session.UpdateDocument(ConnectionDocumentEditor.AddGroup(document, new(Guid.NewGuid(), "Group", [])));
         Assert.Throws<InvalidOperationException>(() => session.Close(document.Id));
-        const string future = "{\"version\":2,\"kind\":\"connections\"}";
+        const string future = "{\"version\":3,\"kind\":\"connections\"}";
         File.WriteAllText(path, future);
         Assert.Throws<UnsupportedFileVersionException>(() => session.Save(document.Id));
         Assert.True(session.IsDirty(document.Id));
@@ -286,7 +286,6 @@ public sealed class ConnectionEditingTests : IDisposable
         storage.SaveConnection(path, new(document, []));
 
         Assert.Equal(colors, storage.LoadConnection(path).Document.Groups.Select(group => group.Color!.Value));
-        Assert.Equal(1, JsonFileStorage.CurrentVersion);
     }
 
     [Fact]
@@ -312,7 +311,7 @@ public sealed class ConnectionEditingTests : IDisposable
         session.UpdateDocument(document, replacement);
         Assert.Equal(2, secrets.Snapshot().Count);
         string saved = File.ReadAllText(path);
-        File.WriteAllText(path, "{\"version\":2,\"kind\":\"connections\"}");
+        File.WriteAllText(path, "{\"version\":3,\"kind\":\"connections\"}");
         Assert.Throws<UnsupportedFileVersionException>(() => session.Save(fileId));
         Assert.True(session.IsDirty(fileId));
         Assert.Equal(2, secrets.Snapshot().Count);
@@ -323,7 +322,6 @@ public sealed class ConnectionEditingTests : IDisposable
         Assert.Equal(second, Assert.Single(Assert.Single(loaded.Document.Groups).Entries).Overrides.Credentials!.DirectSecret);
         Assert.True(Assert.Single(loaded.Secrets).IsMemoryOnly);
         Assert.Equal("new user", Assert.Single(loaded.Secrets).Username);
-        Assert.Equal(1, JsonFileStorage.CurrentVersion);
     }
 
     [Fact]

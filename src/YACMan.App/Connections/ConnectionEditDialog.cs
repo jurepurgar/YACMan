@@ -11,9 +11,10 @@ internal sealed class ConnectionEditDialog : Form
     private readonly TextBox hostBox = new() { Dock = DockStyle.Fill };
     private readonly ComboBox typeBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TabControl tabs = new();
-    private readonly TabPage rdpPage, sshPage = new("SSH settings");
+    private readonly TabPage rdpPage, sshPage;
     private readonly CredentialSettingsEditor credentials;
     private readonly RdpSettingsEditor rdp;
+    private readonly SshSettingsEditor ssh;
     private readonly SettingsOverrides original;
 
     public ConnectionEditDialog(ConnectionWorkspace workspace, Guid fileId, Guid groupId, SecretStore secrets, ConnectionEntry? entry = null)
@@ -23,7 +24,9 @@ internal sealed class ConnectionEditDialog : Form
         SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Connection, groupId);
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original);
+        ssh = new(context, original);
         rdpPage = DialogLayout.Page("RDP settings", rdp);
+        sshPage = DialogLayout.Page("SSH settings", ssh);
         nameBox.Text = entry?.Name;
         hostBox.Text = entry?.Host;
         typeBox.Items.AddRange([ConnectionType.Rdp, ConnectionType.Ssh]);
@@ -79,6 +82,10 @@ internal sealed class ConnectionEditDialog : Form
         try
         {
             SettingsOverrides sections = rdp.Apply(original, original.Credentials);
+            if (ConnectionType == ConnectionType.Ssh)
+            {
+                sections = ssh.Apply(sections);
+            }
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecret = secret;

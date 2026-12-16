@@ -1,11 +1,15 @@
 using System.Text.Json;
+using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 
 namespace YACMan.Core.Storage;
 
 public sealed record FileRestoreFailure(string Path, Exception Error);
-public sealed record RestoredConnectionFile(string Path, ConnectionDocument Document);
+public sealed record RestoredConnectionFile(string Path, ConnectionDocument Document, IReadOnlyList<SshHostKey> HostKeys)
+{
+    public RestoredConnectionFile(string path, ConnectionDocument document) : this(path, document, []) { }
+}
 
 public sealed class WorkspaceRestoreResult
 {
@@ -56,7 +60,7 @@ public sealed class WorkspaceRestore(JsonFileStorage storage)
                     continue;
                 }
                 documents.Add(file.Document);
-                files.Add(new(path, file.Document));
+                files.Add(new(path, file.Document, file.HostKeys));
                 secrets.AddRange(file.Secrets);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException)

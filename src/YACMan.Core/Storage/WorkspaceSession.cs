@@ -1,3 +1,4 @@
+using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 
@@ -69,7 +70,7 @@ public sealed class WorkspaceSession
             secrets.Add(newSecret);
         }
 
-        files[files.IndexOf(current)] = new(current.Path, document);
+        files[files.IndexOf(current)] = new(current.Path, document, current.HostKeys);
         directSecrets[document.Id] = affected;
         dirtyFiles.Add(document.Id);
     }
@@ -116,7 +117,7 @@ public sealed class WorkspaceSession
         }
 
         RegisterSecrets(secrets, data.Secrets);
-        files.Add(new(fullPath, data.Document));
+        files.Add(new(fullPath, data.Document, data.HostKeys));
         if (!rememberedPaths.Any(saved => SamePath(saved, fullPath)))
         {
             rememberedPaths.Add(fullPath);
@@ -166,7 +167,7 @@ public sealed class WorkspaceSession
 
         storage.CreateConnection(fullPath, data);
         RegisterSecrets(secrets, data.Secrets);
-        files.Add(new(fullPath, data.Document));
+        files.Add(new(fullPath, data.Document, data.HostKeys));
         rememberedPaths.Add(fullPath);
     }
 
@@ -174,7 +175,7 @@ public sealed class WorkspaceSession
     {
         RestoredConnectionFile file = Find(fileId);
         ProtectedSecret[] removed = UnusedDirectSecrets(file.Document);
-        storage.SaveConnection(file.Path, new(file.Document, FileSecrets(fileId).Except(removed)));
+        storage.SaveConnection(file.Path, new(file.Document, FileSecrets(fileId).Except(removed), file.HostKeys));
         RemoveSavedSecrets(fileId, removed);
         dirtyFiles.Remove(fileId);
     }
@@ -200,10 +201,10 @@ public sealed class WorkspaceSession
         }
 
         ProtectedSecret[] removed = UnusedDirectSecrets(file.Document);
-        storage.SaveConnection(fullPath, new(file.Document, FileSecrets(fileId).Except(removed)));
+        storage.SaveConnection(fullPath, new(file.Document, FileSecrets(fileId).Except(removed), file.HostKeys));
         RemoveSavedSecrets(fileId, removed);
         int index = files.IndexOf(file);
-        files[index] = new(fullPath, file.Document);
+        files[index] = new(fullPath, file.Document, file.HostKeys);
         int rememberedIndex = rememberedPaths.FindIndex(saved => SamePath(saved, file.Path));
         rememberedPaths.RemoveAll(saved => SamePath(saved, file.Path));
         rememberedPaths.Insert(rememberedIndex, fullPath);
@@ -270,7 +271,7 @@ public sealed class WorkspaceSession
             next = [.. next, newSecret];
         }
 
-        GlobalData updated = new(defaults, global.Profiles, next);
+        GlobalData updated = new(defaults, global.Profiles, next, global.HostKeys);
         SaveApplication(updated);
         if (newSecret is not null)
         {
@@ -370,7 +371,7 @@ public sealed class WorkspaceSession
             next = [.. next, newSecret];
         }
 
-        GlobalData updated = new(global.Defaults, profiles, next);
+        GlobalData updated = new(global.Defaults, profiles, next, global.HostKeys);
         SaveApplication(updated);
         if (newSecret is not null)
         {
@@ -386,7 +387,65 @@ public sealed class WorkspaceSession
     }
 
     public void SaveApplication() => SaveApplication(new GlobalData(global.Defaults, global.Profiles,
-        secrets.Snapshot().Where(secret => secret.Reference.FileId is null)));
+        secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys));
+
+    public SshHostKeyDecision EvaluateHostKey(Guid fileId, SshHostKey presented) =>
+        SshHostKeyPolicy.Evaluate(presented, Find(fileId).HostKeys, global.HostKeys);
+
+    public void SaveHostKey(Guid fileId, SshHostKey key, SshHostKeyScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (!Enum.IsDefined(scope))
+        {
+            throw new ArgumentOutOfRangeException(nameof(scope));
+        }
+        RestoredConnectionFile file = Find(fileId);
+        if (scope == SshHostKeyScope.ConnectionFile)
+        {
+            ConnectionFileData onDisk = storage.LoadConnection(file.Path);
+            if (onDisk.Document.Id != fileId)
+            {
+                throw new InvalidOperationException("The connection file identity changed on disk.");
+            }
+            SshHostKeyDecision current = SshHostKeyPolicy.Evaluate(key, file.HostKeys, []);
+            SshHostKeyDecision disk = SshHostKeyPolicy.Evaluate(key, onDisk.HostKeys, []);
+            if (current.Status != disk.Status || (current.TrustedKey is not null &&
+                (disk.TrustedKey is null || !current.TrustedKey.HasSameKey(disk.TrustedKey))))
+            {
+                throw new InvalidOperationException("The saved host key changed on disk. Reopen the connection file.");
+            }
+            SshHostKey[] keys = [.. onDisk.HostKeys.Where(item => !item.IsSameEndpoint(key)), key];
+            storage.SaveConnection(file.Path, new(onDisk.Document, onDisk.Secrets, keys));
+            files[files.IndexOf(file)] = new(file.Path, file.Document, Array.AsReadOnly(keys));
+            return;
+        }
+        if (SshHostKeyPolicy.Evaluate(key, file.HostKeys, []).Status != SshHostKeyStatus.Unknown)
+        {
+            throw new InvalidOperationException("This host is already trusted in the connection file. Replace that key instead.");
+        }
+        IReadOnlyList<SshHostKey> existingGlobalKeys = global.HostKeys;
+        if (File.Exists(globalPath))
+        {
+            GlobalData onDisk = storage.LoadApplication(globalPath).Settings;
+            existingGlobalKeys = onDisk.HostKeys;
+            SshHostKeyDecision current = SshHostKeyPolicy.Evaluate(key, [], global.HostKeys);
+            SshHostKeyDecision disk = SshHostKeyPolicy.Evaluate(key, [], existingGlobalKeys);
+            if (current.Status != disk.Status || (current.TrustedKey is not null &&
+                (disk.TrustedKey is null || !current.TrustedKey.HasSameKey(disk.TrustedKey))))
+            {
+                throw new InvalidOperationException("The saved host key changed on disk. Restart YACMan before updating it.");
+            }
+        }
+        else if (global.HostKeys.Count != 0)
+        {
+            throw new InvalidOperationException("The application storage is missing. Restart YACMan before updating host keys.");
+        }
+        SshHostKey[] globalKeys = [.. existingGlobalKeys.Where(item => !item.IsSameEndpoint(key)), key];
+        GlobalData updated = new(global.Defaults, global.Profiles,
+            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), globalKeys);
+        SaveApplication(updated);
+        global = updated;
+    }
 
     private void SaveApplication(GlobalData settings)
     {

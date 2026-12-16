@@ -39,7 +39,7 @@ To publish a portable Windows x64 executable, run this from PowerShell at the re
 .\scripts\publish.ps1
 ```
 
-The script locates Visual Studio MSBuild, restores dependencies and publishes a Release build to `artifacts\publish\win-x64\YACMan.exe`. It replaces the existing executable only after publishing succeeds and produces the expected single-file output. The executable includes .NET; users do not need to install the .NET runtime. It is not Native AOT, trimmed or ReadyToRun.
+The script locates Visual Studio MSBuild, restores dependencies and publishes a Release build to `artifacts\publish\win-x64\YACMan.exe`. It discards the optional SkiaSharp native debugging symbols and replaces the existing executable only after publishing succeeds and produces the expected single-file output. The executable includes .NET; users do not need to install the .NET runtime. It is not Native AOT, trimmed or ReadyToRun.
 
 The single-file executable uses .NET's legacy all-content extraction mode so the hosted PowerShell SDK's module files are available on disk. MSBuild reports `NETSDK1244` for this mode. Contents are extracted under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured; the extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable. LAPS additionally requires the Windows LAPS PowerShell module and a domain-joined machine. End-to-end RDP and LAPS connections and the Windows Server 2019 client baseline still require verification.
 

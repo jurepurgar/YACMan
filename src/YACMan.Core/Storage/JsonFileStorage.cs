@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using YACMan.Core.ConnectionSettings.Rdp;
+using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 
@@ -36,6 +37,11 @@ public sealed class JsonFileStorage
 
     private static void ConfigureModelContract(JsonTypeInfo info)
     {
+        if (info.Type == typeof(ConnectionFileDto) || info.Type == typeof(GlobalSettingsDto))
+        {
+            JsonPropertyInfo hostKeys = info.Properties.First(property => property.Name == "hostKeys");
+            hostKeys.ShouldSerialize = static (_, value) => value is HostKeyDto[] { Length: > 0 };
+        }
         if (info.Type == typeof(ConnectionGroup))
         {
             JsonPropertyInfo groups = info.Properties.First(property => property.Name == "groups");
@@ -62,7 +68,7 @@ public sealed class JsonFileStorage
         ValidateModels(node, connection: true);
         ConnectionFileDto dto = Deserialize<ConnectionFileDto>(node);
         ConnectionDocument document = new(dto.Id, dto.Name, dto.Groups, dto.Overrides, dto.Profiles);
-        return new(document, dto.Secrets.Select(FromDto));
+        return new(document, dto.Secrets.Select(FromDto), dto.HostKeys?.Select(FromDto));
     }
 
     public ApplicationData LoadApplication(string path)
@@ -86,7 +92,7 @@ public sealed class JsonFileStorage
         {
             throw new JsonException("Remembered connections must be unique.");
         }
-        return new(new(dto.Settings.Defaults, dto.Settings.Profiles, dto.Settings.Secrets.Select(FromDto)),
+        return new(new(dto.Settings.Defaults, dto.Settings.Profiles, dto.Settings.Secrets.Select(FromDto), dto.Settings.HostKeys?.Select(FromDto)),
             new(dto.Session.Connections, dto.Session.MainWindow, dto.Session.TreeWidth, dto.Session.OpenFiles));
     }
 
@@ -98,7 +104,7 @@ public sealed class JsonFileStorage
         GlobalData settings = data.Settings;
         SessionData session = data.Session;
         Save(path, new ApplicationFileDto(CurrentVersion, ApplicationKind,
-            new(settings.Defaults, [.. settings.Profiles], [.. settings.Secrets.Select(ToDto)]),
+            new(settings.Defaults, [.. settings.Profiles], [.. settings.Secrets.Select(ToDto)], [.. settings.HostKeys.Select(ToDto)]),
             new([.. session.OpenFiles], [.. session.Connections], session.MainWindow, session.TreeWidth)), ApplicationKind);
     }
 
@@ -111,7 +117,7 @@ public sealed class JsonFileStorage
         ArgumentNullException.ThrowIfNull(data);
         ConnectionDocument document = data.Document;
         ConnectionFileDto dto = new(CurrentVersion, ConnectionKind, document.Id, document.Name, document.Overrides,
-            [.. document.Profiles], [.. data.Secrets.Select(ToDto)], [.. document.Groups]);
+            [.. document.Profiles], [.. data.Secrets.Select(ToDto)], [.. document.Groups], [.. data.HostKeys.Select(ToDto)]);
         Save(path, dto, ConnectionKind, createNew);
     }
 
@@ -181,6 +187,13 @@ public sealed class JsonFileStorage
         {
             RequireModel(profile, typeof(CredentialProfile));
         }
+        if (root.ContainsKey("hostKeys"))
+        {
+            foreach (JsonNode? hostKey in RequireArray(root["hostKeys"]))
+            {
+                RequireModel(hostKey, typeof(HostKeyDto));
+            }
+        }
 
         if (!connection)
         {
@@ -232,6 +245,7 @@ public sealed class JsonFileStorage
         "rdp-gateway" => typeof(RdpGatewaySettings),
         "rdp-local-resources" => typeof(RdpLocalResourcesSettings),
         "rdp-security" => typeof(RdpSecuritySettings),
+        "ssh-connection" => typeof(SshConnectionSettings),
         _ => throw new JsonException($"Unsupported settings section '{kind}'.")
     };
 
@@ -304,6 +318,8 @@ public sealed class JsonFileStorage
         value.GetCiphertext(), value.Username, value.Domain);
     private static ProtectedSecret FromDto(SecretDto value) => new(value.Reference, value.Kind, value.Name, value.ProviderId,
         value.Ciphertext, value.Username, value.Domain);
+    private static HostKeyDto ToDto(SshHostKey value) => new(value.Host, value.Port, value.Algorithm, value.GetKey());
+    private static SshHostKey FromDto(HostKeyDto value) => new(value.Host, value.Port, value.Algorithm, value.Key);
 
     private sealed class SettingsSectionConverter : JsonConverter<SettingsSection>
     {
@@ -323,6 +339,7 @@ public sealed class JsonFileStorage
                 RdpGatewaySettings => "rdp-gateway",
                 RdpLocalResourcesSettings => "rdp-local-resources",
                 RdpSecuritySettings => "rdp-security",
+                SshConnectionSettings => "ssh-connection",
                 _ => throw new NotSupportedException($"Settings section '{value.GetType().FullName}' cannot be saved.")
             };
             SectionDto section = new(kind, JsonSerializer.SerializeToElement(value, value.GetType(), options));

@@ -71,7 +71,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         document = ConnectionDocumentEditor.DeleteGroup(document, leaf.Id);
         session.UpdateDocument(document);
         string original = File.ReadAllText(path);
-        File.WriteAllText(path, "{\"version\":2,\"kind\":\"connections\"}");
+        File.WriteAllText(path, "{\"version\":3,\"kind\":\"connections\"}");
         Assert.Throws<UnsupportedFileVersionException>(() => session.Save(document.Id));
         Assert.Equal(reference, Assert.Single(secrets.Snapshot()).Reference);
         File.WriteAllText(path, original);
@@ -81,7 +81,7 @@ public sealed class WorkspaceSessionTests : IDisposable
     }
 
     [Fact]
-    public void MissingGlobalFileStartsEmptyAndSavesVersionOne()
+    public void MissingGlobalFileStartsEmptyAndSavesCurrentVersion()
     {
         string globalPath = Path.Combine(directory, "roaming", "global.json");
         using SecretStore secrets = NewStore();
@@ -92,7 +92,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         WindowPlacement placement = new(20, 30, 800, 600, true);
         session.CaptureSession = () => new([connection], placement, 320);
         session.SaveApplication();
-        Assert.Equal(1, System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(globalPath))!["version"]!.GetValue<int>());
+        Assert.Equal(JsonFileStorage.CurrentVersion, System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(globalPath))!["version"]!.GetValue<int>());
         SessionData saved = storage.LoadApplication(globalPath).Session;
         Assert.Equal(PathFor("new.json"), Assert.Single(saved.OpenFiles));
         Assert.Equal(connection, Assert.Single(saved.Connections));
@@ -113,7 +113,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Null(Assert.Single(storage.LoadApplication(path).Settings.Secrets).GetCiphertext());
         Assert.Equal(250, storage.LoadApplication(path).Session.TreeWidth);
         session.CaptureSession = () => new([], treeWidth: 400);
-        const string future = "{\"version\":2,\"kind\":\"application\"}";
+        const string future = "{\"version\":3,\"kind\":\"application\"}";
         File.WriteAllText(path, future);
         SecretReference second = new(Guid.NewGuid());
         Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateGlobalSettings(
@@ -135,7 +135,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         ProtectedSecret local = new(new(Guid.NewGuid(), document.Id), SecretKind.GatewayToken, "Local", "provider", [1, 2]);
         ProtectedSecret shared = new(new(Guid.NewGuid()), SecretKind.UsernamePassword, "Global", "provider", [3, 4]);
         storage.SaveConnection(path, new(document, [local]));
-        File.WriteAllText(future, "{\"version\":2,\"kind\":\"connections\"}");
+        File.WriteAllText(future, "{\"version\":3,\"kind\":\"connections\"}");
         storage.SaveApplication(globalPath, new(new(SettingsOverrides.Empty, [], [shared]), new([], openFiles: [path, missing, future])));
         using SecretStore secrets = NewStore();
         WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
@@ -191,7 +191,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         string first = PathFor("first.json");
         string future = PathFor("future.json");
         string globalPath = PathFor("global.json");
-        const string futureContents = "{\"version\":2,\"kind\":\"connections\"}";
+        const string futureContents = "{\"version\":3,\"kind\":\"connections\"}";
         ConnectionDocument document = new(Guid.NewGuid(), "File", []);
         storage.SaveConnection(first, new(document, []));
         File.WriteAllText(future, futureContents);
@@ -268,7 +268,7 @@ public sealed class WorkspaceSessionTests : IDisposable
     public void InvalidGlobalFileIsNotTreatedAsFirstRunOrOverwritten()
     {
         string path = PathFor("global.json");
-        const string future = "{\"version\":2,\"kind\":\"global\"}";
+        const string future = "{\"version\":3,\"kind\":\"global\"}";
         File.WriteAllText(path, future);
         using SecretStore secrets = NewStore();
         Assert.Throws<UnsupportedFileVersionException>(() => WorkspaceSession.Load(path, storage, secrets));

@@ -11,6 +11,7 @@ internal sealed class GroupEditDialog : Form
     private readonly ComboBox colorBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed };
     private readonly CredentialSettingsEditor credentials;
     private readonly RdpSettingsEditor rdp;
+    private readonly SshSettingsEditor ssh;
     private readonly SettingsOverrides original;
 
     public GroupEditDialog(ConnectionWorkspace workspace, Guid fileId, SecretStore secrets, ConnectionGroup? group = null, Guid? parentGroupId = null)
@@ -20,6 +21,7 @@ internal sealed class GroupEditDialog : Form
         SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Group, parentGroupId);
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original);
+        ssh = new(context, original);
         nameBox.Text = group?.Name;
         colorBox.Items.Add("Default");
         foreach (GroupColor color in Enum.GetValues<GroupColor>())
@@ -34,7 +36,7 @@ internal sealed class GroupEditDialog : Form
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
-        tabs.TabPages.Add(new TabPage("SSH settings"));
+        tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
         DialogLayout.Initialize(this, tabs, identity, Confirm_Click);
     }
 
@@ -68,7 +70,7 @@ internal sealed class GroupEditDialog : Form
         }
         try
         {
-            SettingsOverrides sections = rdp.Apply(original, original.Credentials);
+            SettingsOverrides sections = ssh.Apply(rdp.Apply(original, original.Credentials));
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecret = secret;
