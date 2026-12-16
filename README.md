@@ -62,3 +62,16 @@ msiexec.exe /i .\artifacts\installers\msi\win-x64\YACMan-0.1.0-win-x64.msi /qn /
 The MSI creates a Start menu shortcut and leaves user settings and connection files untouched on uninstall. Keep upgrades in the same scope; uninstall the old installation first when switching scopes. Rebuilt packages with the same three-part version replace each other, so don't reuse a release version for a different build. WiX validation reports `ICE61` because same-version replacement is enabled. An elevated all-users installation, upgrade and uninstall still need end-to-end verification before distribution.
 
 The spike selects the highest available supported ActiveX class (11, 10, or 9) and shows its number. Building with a type library that lacks newer classes omits their wrappers; a newer runtime class cannot be used without its generated wrapper, and the app warns if it must use an older one. Build distributable binaries with a type library that includes all supported classes. Selecting a newer class does not yet enable its version-specific features.
+
+## CI and releases
+
+Pull requests and pushes to `main` run the Windows CI workflow: it builds the solution with Visual Studio MSBuild, runs the core tests and version-check tests, and builds the portable executable and MSI. Both packages are available as workflow artifacts. To block merging when CI fails, configure a GitHub branch protection rule or ruleset for `main` and require the **Build, test and package** status check. Restrict who can push release tags and change workflows; workflow checks cannot prevent someone with sufficient repository permissions from bypassing the release process.
+
+To make a release:
+
+1. In a pull request, change `Version` in `src\YACMan.App\YACMan.App.csproj` to a new `major.minor.patch` version. Use three numeric components with no leading zeros, within the MSI limit of `255.255.65535`. A version bump is needed for a release, not for every PR.
+2. Merge the PR after CI passes. Tag a commit on the default branch with the exact version, for example `v0.1.1`, and push the tag to GitHub. No tag is created automatically.
+3. The release workflow checks that the tag matches the project version and is greater than every existing GitHub release version, including drafts and prereleases. The first release is allowed when there are no existing releases. Existing release tags must also use the `vMAJOR.MINOR.PATCH` format; prerelease suffixes are not supported. An API error or an existing draft for the same version blocks the run.
+4. After the same build, tests and packaging checks pass, the workflow creates a draft GitHub release containing the tested executable and MSI with generated release notes. Review the notes and artifacts, perform any required manual verification, and publish the draft yourself. The checks do not replace end-to-end installer, RDP or LAPS testing.
+
+If creating a draft or uploading an asset fails, inspect the release page before retrying: GitHub may have created an incomplete draft, which must be removed before the same tag can be retried. Never replace a published release with a different build under the same MSI version. The version guard compares GitHub releases, not deleted releases or tags without releases; protect release tags and do not delete published release history.
