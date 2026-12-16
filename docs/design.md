@@ -31,7 +31,7 @@ This document records decisions and open questions. Each decision states its rea
 | D6 | Minimum supported OS is **Windows Server 2019 / Windows 10 1809**. The minimum RDP ActiveX class is **9**; support classes 9, 10 and 11, preferring the highest available. | Preserve compatibility while allowing newer client capabilities where available. |
 | D7 | Target `net10.0-windows`, `win-x64` only. | Windows only, one architecture to test. |
 | D8 | The connection model is **protocol-agnostic**. RDP and SSH are two connection types behind one abstraction. | New types must be addable without changing the tree, storage or UI shell. See section 5. |
-| D9 | SSH implementation is **deferred**. Plan to use SSH.NET for the SSH connection, a custom SkiaSharp-based renderer, and either [libghostty-vt-dotnet](https://github.com/deblasis/libghostty-vt-dotnet) or [XTerm.NET](https://github.com/tomlm/XTerm.NET) as the terminal engine. | The terminal control is the hardest part of SSH and is not needed to settle the model. Both candidates separate terminal emulation from rendering; the choice remains open. |
+| D9 | Use a standalone SkiaSharp terminal control with [XTerm.NET](https://github.com/tomlm/XTerm.NET) behind a replaceable engine interface. SSH is planned to use SSH.NET. | The control is reusable independently of YACMan and its transport; a different engine can be adapted later. |
 | D10 | No code is copied from RDCMan, mRemoteNG or other managers. Behaviour is implemented from public documentation and observation. | Avoids licence and copyright issues. |
 | D11 | The `.rdg` format is read and written for interoperability only, from observed files and public docs. | Interoperability is allowed. The README may say "imports RDCMan `.rdg` files" as a factual reference. |
 | D12 | The README carries the disclaimer "Not affiliated with or endorsed by Microsoft". | Avoids implying an affiliation. |
@@ -52,7 +52,10 @@ YACMan.slnx
     YACMan.Rdp           RDP connection type: AxHost wrapper over MsRdpClient.
     YACMan.Ssh           SSH connection type (later).
     YACMan.App           WinForms shell: tree, session view, dialogs.
+    TerminalView         Independent WinForms terminal component and XTerm.NET adapter.
     tests/
+      TerminalView.Tests Automated terminal tests.
+      TerminalView.Demo  Standalone rendering and input demo.
       YACMan.Core.Tests
 ```
 
@@ -152,6 +155,7 @@ The shell:
 ### 5.7 Server operations
 
 - Provide operations such as listing sessions and logging off a session through PowerShell remoting to the selected server, using credentials resolved from that server's profile. These operations are independent of an interactive RDP session.
+- Also plan an interactive PowerShell remoting connection for administering Windows servers, using the reusable terminal component with a PowerShell-specific host adapter. It is not equivalent to an SSH PTY and its hosting and interaction semantics remain to be designed.
 - Remoting requires a reachable, appropriately configured endpoint and sufficient permissions; report connection, authentication and authorization failures to the user. Confirm destructive actions such as logging off a session.
 - In a later version, allow users to define custom scripts and run them from a server's context menu using the same server and profile. Script storage, parameterization, execution safeguards and error reporting are to be designed before implementation.
 
@@ -164,9 +168,12 @@ The shell:
 - Wrapper availability depends on the type library on the build machine. To support classes through 11 in a distributed build, generate wrappers from a machine whose registered type library includes class 11, and verify the resulting application on the Server 2019 baseline. A build generated from an older library can run with class 9, but cannot select wrappers absent from that build. Newer interfaces and features require explicit capability checks and implementation; selecting class 11 alone does not enable them.
 - The minimum supported ActiveX class is 9; server and client features may have additional requirements.
 - The first version covers connect and disconnect, credentials, resolution and smart sizing, resize on window or view change, clipboard and drive redirection, and reporting the disconnect reason.
+- For unexpected disconnects, retrieve the client's error description and extended reason during the disconnect event. Show these with the numeric reason in the server's error panel; retain the reason if the description is unavailable.
 - An early spike verifies the RDP control and connection; session lifetime, DPI and reconnect need further verification.
 
 ## 7. UI
+
+The standalone terminal is an initial rendering prototype, not yet connected to SSH or PowerShell. `TerminalControl` owns its injected `ITerminalEngine`, accepts UTF-8 output on the UI thread, emits input and terminal replies, and reports grid changes. Hosts must marshal background output to the UI thread and forward replies and dimensions to their transport. The renderer currently handles basic text, colors, cursor, scrollback and keyboard input; font styles, selection, clipboard, images, full Unicode shaping and terminal compatibility require further work. The demo hosts a local `cmd.exe` session through Windows ConPTY, independently of the terminal component. Run it with `dotnet run --project src\tests\TerminalView.Demo\TerminalView.Demo.csproj`; run terminal component tests with `dotnet test src\tests\TerminalView.Tests\TerminalView.Tests.csproj`. ConPTY behavior on the supported Windows baseline remains to be verified.
 
 - Left: tree with each open connection file as a top-level node, containing groups and connections. Right: the selected session, with a potential tile view for several live sessions later. There are no session tabs.
 - Provide a properties dialog with multiple settings tabs for global defaults, files, groups and connections, as applicable. These are settings tabs, not session tabs. Include common, credential and relevant protocol-specific sections; exact tab grouping can evolve. Reuse section controls with an explicit editing context and typed section models, distinguishing group and connection editing as well as protocol types.
@@ -179,7 +186,7 @@ The shell:
 
 1. **File encryption.** Whether the entire JSON file can also be password-protected.
 2. **Secret portability.** How to help users re-enter credentials when DPAPI data cannot be decrypted on another account or machine.
-3. **SSH terminal.** Choose between libghostty-vt-dotnet and XTerm.NET, including evaluation of native dependencies and Windows compatibility (D9).
+3. **Terminal compatibility.** Define the supported terminal features and verify SkiaSharp native dependencies, rendering and ConPTY on the supported Windows baseline.
 4. **SSH jump hosts.** Design SSH jump host settings separately from the RDP gateway section.
 5. **Plugin loading.** Whether connection types are compiled in, or can be loaded from separate assemblies.
 6. **`.rdg` coverage.** Whether to expand import beyond the currently supported settings and add export.

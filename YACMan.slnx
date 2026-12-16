@@ -2,6 +2,7 @@
   <Folder Name="/.github/">
     <File Path=".github/copilot-instructions.md" />
   </Folder>
+  <Folder Name="/.github/skills/" />
   <Folder Name="/.github/skills/dotnet-pinvoke/">
     <File Path=".github/skills/dotnet-pinvoke/SKILL.md" />
   </Folder>
@@ -28,7 +29,12 @@
     <File Path="scripts/generate-icons.ps1" />
     <File Path="scripts/publish.ps1" />
   </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/TerminalView/TerminalView.csproj" />
+  </Folder>
   <Folder Name="/tests/">
+    <Project Path="src/tests/TerminalView.Demo/TerminalView.Demo.csproj" />
+    <Project Path="src/tests/TerminalView.Tests/TerminalView.Tests.csproj" />
     <Project Path="src/tests/YACMan.Core.Tests/YACMan.Core.Tests.csproj" />
   </Folder>
   <Project Path="src/YACMan.Abstractions/YACMan.Abstractions.csproj" />
