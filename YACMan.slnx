@@ -1,4 +1,27 @@
 <Solution>
+  <Folder Name="/.github/">
+    <File Path=".github/copilot-instructions.md" />
+  </Folder>
+  <Folder Name="/.github/skills/dotnet-pinvoke/">
+    <File Path=".github/skills/dotnet-pinvoke/SKILL.md" />
+  </Folder>
+  <Folder Name="/.github/skills/winforms-expert/">
+    <File Path=".github/skills/winforms-expert/SKILL.md" />
+  </Folder>
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/ci.yml" />
+    <File Path=".github/workflows/release.yml" />
+  </Folder>
+  <Folder Name="/installers/">
+    <Project Path="installers/msi/YACMan.wixproj" Type="b7dd6f7e-def8-4e67-b5b7-07ef123db6f0">
+      <Build Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/scripts/">
+    <File Path="scripts/build-msi.ps1" />
+    <File Path="scripts/check-release-version.ps1" />
+    <File Path="scripts/publish.ps1" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="src/tests/YACMan.Core.Tests/YACMan.Core.Tests.csproj" />
   </Folder>

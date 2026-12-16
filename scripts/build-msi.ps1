@@ -7,10 +7,10 @@ if ($env:OS -ne 'Windows_NT') {
 	throw 'Building the MSI requires Windows.'
 }
 
-$repositoryRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$repositoryRoot = Split-Path -Parent $PSScriptRoot
 $publishedExe = Join-Path $repositoryRoot 'artifacts\publish\win-x64\YACMan.exe'
 $licenseFile = Join-Path $repositoryRoot 'LICENSE'
-$project = Join-Path $PSScriptRoot 'YACMan.wixproj'
+$project = Join-Path $repositoryRoot 'installers\msi\YACMan.wixproj'
 $outputDirectory = Join-Path $repositoryRoot 'artifacts\installers\msi\win-x64'
 
 if (-not (Test-Path -LiteralPath $publishedExe -PathType Leaf)) {
