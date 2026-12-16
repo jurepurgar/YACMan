@@ -490,6 +490,7 @@ public partial class MainForm : Form
             saveFileMenuItem.Enabled = hasFile;
             saveAsMenuItem.Enabled = hasFile;
             closeFileMenuItem.Enabled = hasFile;
+            sessionManager.RetainErrors(DescendantNodes(connectionTree.Nodes).Select(node => node.Tag).OfType<TreeSelection>());
             ShowSelectedSession();
         }
         finally
@@ -513,9 +514,11 @@ public partial class MainForm : Form
         {
             TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
             bool connected = sessionManager.IsConnected(entrySelection);
+            bool hasError = sessionManager.HasError(entrySelection);
             sessionManager.UpdateDisplayName(entrySelection, $"{entry.Name} ({groupPath})");
-            string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected);
-            node.Nodes.Add(new TreeNode(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon });
+            string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected, hasError);
+            node.Nodes.Add(new TreeNode(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon,
+                ToolTipText = hasError ? "Connection error. Select this server for details." : "" });
         }
         return node;
     }

@@ -18,7 +18,8 @@ public sealed class ConnectionCredentialsResolver
     }
 
     public async ValueTask<ResolvedCredentials?> ResolveAsync(ConnectionWorkspace workspace, Guid fileId, Guid entryId,
-        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, CancellationToken cancellationToken = default)
+        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, CancellationToken cancellationToken = default,
+        Action<string>? externalSourceStarting = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(prompt);
@@ -39,6 +40,7 @@ public sealed class ConnectionCredentialsResolver
         string host = file.FindEntry(entryId).Host;
         if (GetExternalSource(selection.Laps, selection.DirectSecret) is { } external)
         {
+            externalSourceStarting?.Invoke(external.SourceId);
             return await ResolveExternalAsync(external, host, prompt, cancellationToken).ConfigureAwait(false);
         }
 
@@ -49,6 +51,7 @@ public sealed class ConnectionCredentialsResolver
                 ?? throw new InvalidOperationException("The selected credential profile is unavailable.");
             if (GetExternalSource(profile.Laps, profile.Secret) is { } profileExternal)
             {
+                externalSourceStarting?.Invoke(profileExternal.SourceId);
                 return await ResolveExternalAsync(profileExternal, host, prompt, cancellationToken).ConfigureAwait(false);
             }
 

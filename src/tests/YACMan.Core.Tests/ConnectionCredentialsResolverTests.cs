@@ -95,8 +95,14 @@ public sealed class ConnectionCredentialsResolverTests
             [new(entryId, "Server", ConnectionType.Rdp, "server1", new(credentials: new(null, laps: new("example.org", true))))])])]);
         FakeSource source = new();
         ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<TestLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
+        List<string> stages = [];
         using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId,
-            (_, _) => ValueTask.FromResult<SecretValue?>(null));
+            (_, _) => ValueTask.FromResult<SecretValue?>(null), externalSourceStarting: id =>
+            {
+                Assert.Null(source.Target);
+                stages.Add(id);
+            });
+        Assert.Equal([ConnectionCredentialsResolver.LapsSourceId], stages);
         Assert.Equal("admin", credentials!.Username);
         Assert.Equal(new byte[] { 9, 8 }, credentials.Password!.Bytes.ToArray());
         Assert.Equal("Admin", credentials.Metadata!.DisplayName);
@@ -104,6 +110,32 @@ public sealed class ConnectionCredentialsResolverTests
         TestLookup lookup = Assert.IsType<TestLookup>(source.Lookup);
         Assert.Equal("example.org", lookup.Domain);
         Assert.Null(lookup.Identity);
+    }
+
+    [Fact]
+    public async Task InheritedLapsProfileReportsExternalSourceBeforeLookup()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid(), profileId = Guid.NewGuid();
+        ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server");
+        ConnectionDocument file = new(fileId, "File", [new(Guid.NewGuid(), "Group", [entry])]);
+        ConnectionWorkspace workspace = new([file], new(credentials: new(new(profileId))),
+            [new(profileId, "LAPS", laps: new("example.org", true))]);
+        FakeSource source = new();
+        ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<TestLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
+        List<string> stages = [];
+
+        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId,
+            (_, _) => ValueTask.FromResult<SecretValue?>(null), externalSourceStarting: id =>
+            {
+                Assert.Null(source.Target);
+                stages.Add(id);
+            });
+
+        Assert.Equal([ConnectionCredentialsResolver.LapsSourceId], stages);
+        Assert.Equal("server", source.Target);
+        Assert.Equal("admin", credentials!.Username);
     }
 
     [Fact]
@@ -116,7 +148,9 @@ public sealed class ConnectionCredentialsResolverTests
         ConnectionDocument file = new(fileId, "File", [new(groupId, "Group", [entry])]);
         ConnectionCredentialsResolver resolver = new(store);
         static ValueTask<SecretValue?> FailPrompt(SecretPrompt prompt, CancellationToken token) => throw new Exception("Unexpected prompt");
-        using ResolvedCredentials? disabled = await resolver.ResolveAsync(new([file], new(credentials: new(new(Guid.NewGuid())))), fileId, entryId, FailPrompt);
+        static void FailExternalSource(string sourceId) => throw new Exception("Unexpected external source");
+        using ResolvedCredentials? disabled = await resolver.ResolveAsync(new([file], new(credentials: new(new(Guid.NewGuid())))), fileId, entryId, FailPrompt,
+            externalSourceStarting: FailExternalSource);
         Assert.NotNull(disabled);
         Assert.Null(disabled.Username);
         Assert.Null(disabled.Password);

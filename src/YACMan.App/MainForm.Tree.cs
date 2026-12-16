@@ -91,8 +91,10 @@ public partial class MainForm
         ConnectionEntry? entry = document is not null && selection.EntryId is { } id ? document.FindEntry(id) : null;
         if (entry is not null && FindEntryNode(selection) is { } node)
         {
-            string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsConnected(selection));
+            bool hasError = sessionManager.HasError(selection);
+            string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsConnected(selection), hasError);
             node.ImageKey = node.SelectedImageKey = key;
+            node.ToolTipText = hasError ? "Connection error. Select this server for details." : "";
         }
     }
 

@@ -8,12 +8,39 @@ using YACMan.Rdp;
 
 namespace YACMan.App.Connections;
 
-internal sealed class SessionManager(Panel panel)
+internal sealed class SessionManager
 {
+    private readonly Panel panel;
     private readonly Dictionary<TreeSelection, SessionState> sessions = [];
+    private readonly Dictionary<TreeSelection, string> errors = [];
     private readonly List<RememberedConnection> unavailableConnections = [];
+    private readonly Label progressLabel = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Visible = false, BackColor = SystemColors.Control };
+    private readonly Panel errorPanel = new() { Dock = DockStyle.Fill, Visible = false, BackColor = SystemColors.Control, Padding = new Padding(20) };
+    private readonly TextBox errorText = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, BackColor = SystemColors.Control, ForeColor = SystemColors.ControlText, AccessibleName = "Connection error" };
     private SessionData remembered = new([]);
     private bool rememberedResolved;
+    private TreeSelection? selectedSelection;
+    private TreeSelection? pendingSelection;
+    private string? pendingProgress;
+
+    public SessionManager(Panel panel)
+    {
+        this.panel = panel;
+        Button dismissButton = new() { Text = "Dismiss", AutoSize = true };
+        dismissButton.Click += (_, _) =>
+        {
+            if (selectedSelection is not null)
+            {
+                ClearError(selectedSelection);
+                ShowSelection(selectedSelection);
+            }
+        };
+        FlowLayoutPanel buttons = new() { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+        buttons.Controls.Add(dismissButton);
+        errorPanel.Controls.Add(errorText);
+        errorPanel.Controls.Add(buttons);
+        panel.Controls.Add(errorPanel);
+    }
 
     public event Action<TreeSelection>? ConnectionChanged;
     public event Action<bool>? BusyChanged;
@@ -26,6 +53,7 @@ internal sealed class SessionManager(Panel panel)
     public IReadOnlyList<RememberedConnection> UnavailableConnections => unavailableConnections;
 
     public bool HasSession(TreeSelection selection) => sessions.ContainsKey(selection);
+    public bool HasError(TreeSelection selection) => errors.ContainsKey(selection);
     public bool IsConnected(TreeSelection selection) => sessions.TryGetValue(selection, out SessionState? state) && state.Connected;
     public bool CanDisconnect(TreeSelection selection) => !IsBusy && sessions.TryGetValue(selection, out SessionState? state)
         && !state.CleanupPending && !state.CleanupFailed;
@@ -42,6 +70,15 @@ internal sealed class SessionManager(Panel panel)
     {
         remembered = session;
         rememberedResolved = false;
+    }
+
+    public void RetainErrors(IEnumerable<TreeSelection> availableSelections)
+    {
+        HashSet<TreeSelection> available = [.. availableSelections];
+        foreach (TreeSelection selection in errors.Keys.Where(selection => !available.Contains(selection)).ToArray())
+        {
+            errors.Remove(selection);
+        }
     }
 
     public IReadOnlyList<TreeSelection> ResolveRemembered(IEnumerable<TreeSelection> availableSelections)
@@ -85,26 +122,43 @@ internal sealed class SessionManager(Panel panel)
         if (sessions.TryGetValue(selection, out SessionState? existing))
         {
             ShowSelection(selection);
-            if (existing.CleanupFailed)
+            if (existing.CleanupFailed && !HasError(selection))
             {
-                Message?.Invoke("Restart YACMan before reconnecting this server.", "RDP cleanup failed", MessageBoxIcon.Error);
+                ShowError(selection, "RDP cleanup failed", "Restart YACMan before reconnecting this server.");
             }
             return;
         }
 
+        ClearError(selection);
         SessionState? state = null;
         IsBusy = true;
         BusyChanged?.Invoke(true);
         try
         {
+            pendingSelection = selection;
+            pendingProgress = "Getting credentials...";
+            ShowSelection(selection);
+            progressLabel.Refresh();
             RdpConnectionPlan plan = RdpConnectionPlan.Create(workspace, selection.FileId, entryId);
             ConnectionCredentialsResolver resolver = new(secrets, ExternalCredentialSources.Bindings);
-            using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, selection.FileId, entryId, prompt);
+            using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, selection.FileId, entryId, prompt,
+                externalSourceStarting: sourceId =>
+                {
+                    if (sourceId == ConnectionCredentialsResolver.LapsSourceId)
+                    {
+                        pendingProgress = "Getting LAPS credentials...";
+                        ShowSelection(selectedSelection);
+                        progressLabel.Refresh();
+                    }
+                });
             if (credentials is null)
             {
                 return;
             }
 
+            pendingProgress = "Connecting to server over RDP...";
+            ShowSelection(selectedSelection);
+            progressLabel.Refresh();
             RdpSessionView view = new() { Dock = DockStyle.Fill, Visible = false };
             state = new(selection, view, name);
             sessions.Add(selection, state);
@@ -113,8 +167,11 @@ internal sealed class SessionManager(Panel panel)
             view.DisplayResizeStatusChanged += Session_DisplayResizeStatusChanged;
             view.SettingUnavailable += Session_SettingUnavailable;
             panel.Controls.Add(view);
+            pendingSelection = null;
+            pendingProgress = null;
             ShowSelection(selection);
             panel.PerformLayout();
+            progressLabel.Refresh();
             if (view.ClientWarning is not null)
             {
                 Message?.Invoke($"{name}: {view.ClientWarning}", "RDP client selection", MessageBoxIcon.Warning);
@@ -136,10 +193,13 @@ internal sealed class SessionManager(Panel panel)
                     message += $"\n\nRDP cleanup failed. Restart YACMan before reconnecting: {cleanupError.Message}";
                 }
             }
-            Message?.Invoke(message, "RDP connection failed", MessageBoxIcon.Error);
+            ShowError(selection, "RDP connection failed", message);
         }
         finally
         {
+            pendingSelection = null;
+            pendingProgress = null;
+            ShowSelection(selectedSelection);
             IsBusy = false;
             BusyChanged?.Invoke(false);
         }
@@ -147,6 +207,11 @@ internal sealed class SessionManager(Panel panel)
 
     public void ShowSelection(TreeSelection? selected)
     {
+        selectedSelection = selected;
+        if (progressLabel.Parent is null)
+        {
+            panel.Controls.Add(progressLabel);
+        }
         foreach (SessionState state in sessions.Values)
         {
             if (state.Selection != selected && !state.View.IsDisposed)
@@ -154,10 +219,46 @@ internal sealed class SessionManager(Panel panel)
                 state.View.Visible = false;
             }
         }
+        string? progress = selected is not null && selected == pendingSelection ? pendingProgress : null;
         if (selected is not null && sessions.TryGetValue(selected, out SessionState? active) && !active.View.IsDisposed)
         {
             active.View.Visible = true;
             active.View.BringToFront();
+            if (!active.Connected && !active.CleanupPending && !active.CleanupFailed)
+            {
+                progress = "Connecting to server over RDP...";
+            }
+        }
+        progressLabel.Visible = progress is not null;
+        if (progress is not null)
+        {
+            progressLabel.Text = progress;
+            progressLabel.BringToFront();
+        }
+        if (selected is not null && errors.TryGetValue(selected, out string? error))
+        {
+            errorText.Text = error;
+            errorPanel.Visible = true;
+            errorPanel.BringToFront();
+        }
+        else
+        {
+            errorPanel.Visible = false;
+        }
+    }
+
+    private void ShowError(TreeSelection selection, string title, string message)
+    {
+        errors[selection] = $"{title}{Environment.NewLine}{Environment.NewLine}{message}";
+        ConnectionChanged?.Invoke(selection);
+        ShowSelection(selectedSelection);
+    }
+
+    private void ClearError(TreeSelection selection)
+    {
+        if (errors.Remove(selection))
+        {
+            ConnectionChanged?.Invoke(selection);
         }
     }
 
@@ -171,12 +272,12 @@ internal sealed class SessionManager(Panel panel)
         {
             if (!state.View.Disconnect())
             {
-                Session_Disconnected(state.View, 0);
+                Session_Disconnected(state.View, new RdpDisconnectInfo(0));
             }
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException)
         {
-            Message?.Invoke($"{state.DisplayName}: {ex.Message}", "RDP disconnect failed", MessageBoxIcon.Error);
+            ShowError(state.Selection, "RDP disconnect failed", $"{state.DisplayName}: {ex.Message}");
         }
     }
 
@@ -197,11 +298,12 @@ internal sealed class SessionManager(Panel panel)
         if (FindSession(sender) is { CleanupPending: false, CleanupFailed: false } state)
         {
             state.Connected = true;
+            ShowSelection(selectedSelection);
             ConnectionChanged?.Invoke(state.Selection);
         }
     }
 
-    private async void Session_Disconnected(object? sender, int reason)
+    private async void Session_Disconnected(object? sender, RdpDisconnectInfo disconnect)
     {
         if (FindSession(sender) is not { CleanupPending: false, CleanupFailed: false } state)
         {
@@ -210,6 +312,7 @@ internal sealed class SessionManager(Panel panel)
         state.Connected = false;
         ConnectionChanged?.Invoke(state.Selection);
         state.CleanupPending = true;
+        ShowSelection(selectedSelection);
         await Task.Yield();
         if (panel.IsDisposed)
         {
@@ -217,22 +320,41 @@ internal sealed class SessionManager(Panel panel)
         }
 
         string name = state.DisplayName;
+        string? disconnectError = null;
+        if (disconnect.Reason is not (0 or 1 or 2))
+        {
+            string description = string.IsNullOrWhiteSpace(disconnect.Description)
+                ? "No additional description is available."
+                : disconnect.Description.Trim();
+            string extended = disconnect.ExtendedReason is { } code ? $"; extended reason {code}" : "";
+            disconnectError = $"{name}: {description}\n\nDisconnect reason: {disconnect.Reason}{extended}.";
+            if (disconnect.DescriptionError is not null)
+            {
+                disconnectError += $"\n\nCould not retrieve the RDP error description: {disconnect.DescriptionError}";
+            }
+        }
         try
         {
             DisposeSession(state);
-            if (reason is not (0 or 1 or 2))
+            if (disconnectError is not null)
             {
-                Message?.Invoke($"{name}: the RDP session ended (reason {reason}).", "RDP disconnected", MessageBoxIcon.Warning);
+                ShowError(state.Selection, "RDP disconnected", disconnectError);
             }
         }
         catch (Exception ex)
         {
             state.CleanupFailed = true;
-            Message?.Invoke($"{name}: restart YACMan before reconnecting.\n\n{ex.Message}", "RDP cleanup failed", MessageBoxIcon.Error);
+            string message = $"{name}: restart YACMan before reconnecting.\n\n{ex.Message}";
+            if (disconnectError is not null)
+            {
+                message = $"{disconnectError}\n\n{message}";
+            }
+            ShowError(state.Selection, "RDP cleanup failed", message);
         }
         finally
         {
             state.CleanupPending = false;
+            ShowSelection(selectedSelection);
         }
     }
 
@@ -248,7 +370,7 @@ internal sealed class SessionManager(Panel panel)
     {
         if (error is not null && FindSession(sender) is { } state)
         {
-            Message?.Invoke($"{state.DisplayName}: display resize failed: {error}", "RDP display resize", MessageBoxIcon.Warning);
+            ShowError(state.Selection, "RDP display resize failed", $"{state.DisplayName}: {error}");
         }
     }
 

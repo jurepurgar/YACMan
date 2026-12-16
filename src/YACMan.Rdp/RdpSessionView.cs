@@ -20,7 +20,7 @@ public sealed class RdpSessionView : UserControl
     public int ClientVersion { get; }
     public string? ClientWarning { get; }
     public event EventHandler? Connected;
-    public event EventHandler<int>? Disconnected;
+    public event EventHandler<RdpDisconnectInfo>? Disconnected;
     public event EventHandler<string?>? DisplayResizeStatusChanged;
     public event EventHandler<string>? SettingUnavailable;
 
@@ -167,7 +167,23 @@ public sealed class RdpSessionView : UserControl
         connected = false;
         displayReady = false;
         resizeTimer.Stop();
-        Disconnected?.Invoke(this, e.discReason);
+        int? extendedReason = null;
+        string? description = null;
+        string? descriptionError = null;
+        if (e.discReason is not (0 or 1 or 2))
+        {
+            try
+            {
+                IMsRdpClient9 client = Client;
+                extendedReason = (int)client.ExtendedDisconnectReason;
+                description = client.GetErrorDescription(unchecked((uint)e.discReason), unchecked((uint)extendedReason.Value));
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException)
+            {
+                descriptionError = ex.Message;
+            }
+        }
+        Disconnected?.Invoke(this, new RdpDisconnectInfo(e.discReason, extendedReason, description, descriptionError));
     }
 
     private void Host_ClientSizeChanged(object? sender, EventArgs e)

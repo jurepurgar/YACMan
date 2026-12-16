@@ -23,11 +23,14 @@ internal sealed class TreeIcons : IDisposable
         {
             Add(EntryKey(type, false), size, g => DrawEntry(g, type, false));
             Add(EntryKey(type, true), size, g => DrawEntry(g, type, true));
+            Add(EntryKey(type, false, true), size, g => { DrawEntry(g, type, false); DrawBadge(g, false); });
+            Add(EntryKey(type, true, true), size, g => { DrawEntry(g, type, true); DrawBadge(g, false); });
         }
     }
 
     public static string GroupKey(GroupColor? color) => $"group-{color?.ToString() ?? "default"}";
-    public static string EntryKey(ConnectionType type, bool connected) => $"{type}-{(connected ? "connected" : "disconnected")}";
+    public static string EntryKey(ConnectionType type, bool connected, bool error = false) =>
+        $"{type}-{(connected ? "connected" : "disconnected")}{(error ? "-error" : "")}";
 
     public static Color GroupColorValue(GroupColor color) => color switch
     {
