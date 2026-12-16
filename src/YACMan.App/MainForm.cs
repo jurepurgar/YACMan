@@ -14,6 +14,7 @@ namespace YACMan.App;
 public partial class MainForm : Form
 {
     private const string ConnectionFileFilter = "YACMan connection files (*.json)|*.json|All files (*.*)|*.*";
+    private static readonly Icon ApplicationIcon = new(typeof(MainForm), "YACMan.ico");
     private readonly JsonFileStorage storage = new();
     private SecretStore? secrets;
     private WorkspaceSession? workspace;
@@ -25,6 +26,7 @@ public partial class MainForm : Form
     public MainForm()
     {
         InitializeComponent();
+        Icon = ApplicationIcon;
         sessionManager = new(sessionPanel);
         sessionManager.ConnectionChanged += UpdateEntryIcon;
         sessionManager.BusyChanged += SessionManager_BusyChanged;

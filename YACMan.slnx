@@ -13,13 +13,19 @@
     <File Path=".github/workflows/release.yml" />
   </Folder>
   <Folder Name="/installers/">
+    <Project Path="installers/msix/YACMan.Msix.wapproj" Type="c7167f0d-bc9f-4e6e-afe1-012c56b48db5">
+      <Platform Project="x64" />
+      <Build Project="false" />
+    </Project>
     <Project Path="installers/msi/YACMan.wixproj" Type="b7dd6f7e-def8-4e67-b5b7-07ef123db6f0">
       <Build Project="false" />
     </Project>
   </Folder>
   <Folder Name="/scripts/">
     <File Path="scripts/build-msi.ps1" />
+    <File Path="scripts/build-msix.ps1" />
     <File Path="scripts/check-release-version.ps1" />
+    <File Path="scripts/generate-icons.ps1" />
     <File Path="scripts/publish.ps1" />
   </Folder>
   <Folder Name="/tests/">

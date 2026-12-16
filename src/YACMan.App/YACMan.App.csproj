@@ -4,6 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>YACMan.ico</ApplicationIcon>
     <AssemblyName>YACMan</AssemblyName>
     <RootNamespace>YACMan.App</RootNamespace>
     <Product>YACMan</Product>
@@ -19,6 +20,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Update="MainForm.Tree.resx" ManifestResourceName="YACMan.App.MainForm.Tree" />
+    <EmbeddedResource Include="YACMan.ico" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\YACMan.Core\YACMan.Core.csproj" />
