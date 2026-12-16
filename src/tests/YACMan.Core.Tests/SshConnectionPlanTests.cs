@@ -6,6 +6,27 @@ namespace YACMan.Core.Tests;
 
 public sealed class SshConnectionPlanTests
 {
+    [Theory]
+    [InlineData("user", "example.com", "user@example.com")]
+    [InlineData("user", null, "user")]
+    [InlineData("user", "", "user")]
+    [InlineData("user", "  ", "user")]
+    [InlineData("user@example.com", null, "user@example.com")]
+    [InlineData("user@example.com", "other", "user@example.com@other")]
+    public void FormatsUsernameWithOptionalDomain(string username, string? domain, string expected)
+    {
+        Assert.Equal(expected, SshConnectionPlan.FormatUsername(username, domain));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void RejectsMissingUsername(string? username)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => SshConnectionPlan.FormatUsername(username!, "example.com"));
+    }
+
     [Fact]
     public void UsesDefaultPortAndResolvesTheNearestOverride()
     {

@@ -13,6 +13,12 @@ public sealed class SshConnectionPlan
     public string Host { get; }
     public SshConnectionSettings Connection { get; }
 
+    public static string FormatUsername(string username, string? domain)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(username);
+        return string.IsNullOrWhiteSpace(domain) ? username : $"{username}@{domain}";
+    }
+
     public static SshConnectionPlan Create(ConnectionWorkspace workspace, Guid fileId, Guid entryId)
     {
         ArgumentNullException.ThrowIfNull(workspace);

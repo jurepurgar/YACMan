@@ -60,6 +60,9 @@ internal sealed class SessionManager
     public bool IsConnected(TreeSelection selection) => sessions.TryGetValue(selection, out SessionState? state) && state.Connected;
     public bool CanDisconnect(TreeSelection selection) => !IsBusy && sessions.TryGetValue(selection, out SessionState? state)
         && !state.CleanupPending && !state.CleanupFailed;
+    public bool HasRdpSession(TreeSelection selection) => sessions.TryGetValue(selection, out SessionState? state) && state.View is RdpSessionView;
+    public bool CanReconnect(TreeSelection selection) => !IsBusy && sessions.TryGetValue(selection, out SessionState? state)
+        && state.View is RdpSessionView && state.Connected && !state.CleanupPending && !state.CleanupFailed;
 
     public void UpdateDisplayName(TreeSelection selection, string name)
     {
@@ -169,10 +172,7 @@ internal sealed class SessionManager
                 {
                     throw new InvalidOperationException("Configure a username and password for this SSH connection.");
                 }
-                if (!string.IsNullOrWhiteSpace(credentials.Domain))
-                {
-                    throw new NotSupportedException("SSH credentials do not use the domain field. Enter the complete SSH username in the username field.");
-                }
+                string sshUsername = SshConnectionPlan.FormatUsername(credentials.Username, credentials.Domain);
                 pendingProgress = "Connecting to server over SSH...";
                 TerminalControl terminal = new() { Dock = DockStyle.Fill, Visible = false };
                 state = new(selection, terminal, name);
@@ -182,7 +182,7 @@ internal sealed class SessionManager
                 panel.PerformLayout();
                 int columns = terminal.Columns, rows = terminal.Rows;
                 SshSession ssh = await Task.Run(() => SshSession.ConnectAsync(sshPlan.Host, sshPlan.Connection.Port,
-                    credentials.Username, credentials.Password.Bytes, columns, rows,
+                    sshUsername, credentials.Password.Bytes, columns, rows,
                     key => (SshHostKeyDecision)panel.Invoke(() => workspaceSession.EvaluateHostKey(selection.FileId, key))));
                 state.Ssh = ssh;
                 SessionState sshState = state;
@@ -357,6 +357,52 @@ internal sealed class SessionManager
         }
     }
 
+    public async Task ReconnectAsync(TreeSelection selection, WorkspaceSession workspaceSession, SecretStore secrets,
+        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt)
+    {
+        if (!CanReconnect(selection) || !sessions.TryGetValue(selection, out SessionState? state) || state.View is not RdpSessionView view)
+        {
+            return;
+        }
+
+        string name = state.DisplayName;
+        TaskCompletionSource<bool> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        state.DisconnectCompletion = completion;
+        bool disconnected = false;
+        IsBusy = true;
+        BusyChanged?.Invoke(true);
+        try
+        {
+            ClearError(selection);
+            pendingSelection = selection;
+            pendingProgress = "Reconnecting to server over RDP...";
+            ShowSelection(selectedSelection);
+            if (!view.Disconnect())
+            {
+                Session_Disconnected(view, new RdpDisconnectInfo(0));
+            }
+            disconnected = await completion.Task;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            ShowError(selection, "RDP disconnect failed", $"{name}: {ex.Message}");
+        }
+        finally
+        {
+            state.DisconnectCompletion = null;
+            pendingSelection = null;
+            pendingProgress = null;
+            ShowSelection(selectedSelection);
+            IsBusy = false;
+            BusyChanged?.Invoke(false);
+        }
+
+        if (disconnected && !panel.IsDisposed)
+        {
+            await ConnectAsync(selection, name, workspaceSession, secrets, prompt);
+        }
+    }
+
     public void Disconnect(TreeSelection selection)
     {
         if (!CanDisconnect(selection) || !sessions.TryGetValue(selection, out SessionState? state))
@@ -470,6 +516,7 @@ internal sealed class SessionManager
         await Task.Yield();
         if (panel.IsDisposed)
         {
+            state.DisconnectCompletion?.TrySetResult(false);
             return;
         }
 
@@ -509,6 +556,7 @@ internal sealed class SessionManager
         {
             state.CleanupPending = false;
             ShowSelection(selectedSelection);
+            state.DisconnectCompletion?.TrySetResult(!state.CleanupFailed && disconnectError is null);
         }
     }
 
@@ -534,6 +582,7 @@ internal sealed class SessionManager
         public Control View { get; } = view;
         public SshSession? Ssh { get; set; }
         public Task? SshCleanupTask { get; set; }
+        public TaskCompletionSource<bool>? DisconnectCompletion { get; set; }
         public string DisplayName { get; set; } = displayName;
         public bool Connected { get; set; }
         public bool CleanupPending { get; set; }

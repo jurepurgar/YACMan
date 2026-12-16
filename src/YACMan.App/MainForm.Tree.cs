@@ -10,6 +10,7 @@ public partial class MainForm
 {
     private readonly ContextMenuStrip treeMenu = new();
     private readonly ToolStripMenuItem connectItem = new("&Connect");
+    private readonly ToolStripMenuItem reconnectItem = new("&Reconnect");
     private readonly ToolStripMenuItem disconnectItem = new("&Disconnect");
     private readonly ToolStripMenuItem addGroupItem = new("Add &group...");
     private readonly ToolStripMenuItem addServerItem = new("Add &server...");
@@ -19,9 +20,10 @@ public partial class MainForm
 
     private void InitializeTreeCommands()
     {
-        treeMenu.Items.AddRange([connectItem, disconnectItem, addGroupItem, addServerItem, editItem, profilesItem, deleteItem]);
+        treeMenu.Items.AddRange([connectItem, reconnectItem, disconnectItem, addGroupItem, addServerItem, editItem, profilesItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
+        reconnectItem.Click += ReconnectItem_Click;
         disconnectItem.Click += DisconnectItem_Click;
         addGroupItem.Click += AddGroup_Click;
         addServerItem.Click += AddServer_Click;
@@ -123,7 +125,9 @@ public partial class MainForm
         bool isEntry = selection.EntryId is not null;
         bool hasSession = sessionManager.HasSession(selection);
         connectItem.Visible = disconnectItem.Visible = isEntry;
+        reconnectItem.Visible = isEntry && sessionManager.HasRdpSession(selection);
         connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !sessionManager.IsBusy && !hasSession;
+        reconnectItem.Enabled = workspace is not null && secrets is not null && sessionManager.CanReconnect(selection);
         disconnectItem.Enabled = sessionManager.CanDisconnect(selection);
         bool isGroup = selection.GroupId is not null && !isEntry;
         ConnectionGroup? group = isGroup ? SelectedFile()?.Document.FindGroup(selection.GroupId!.Value) : null;
@@ -138,6 +142,14 @@ public partial class MainForm
     }
 
     private async void ConnectItem_Click(object? sender, EventArgs e) => await ConnectSelectedAsync();
+
+    private async void ReconnectItem_Click(object? sender, EventArgs e)
+    {
+        if (workspace is not null && secrets is not null && connectionTree.SelectedNode?.Tag is TreeSelection selection)
+        {
+            await sessionManager.ReconnectAsync(selection, workspace, secrets, PromptForSecretAsync);
+        }
+    }
 
     private void DisconnectItem_Click(object? sender, EventArgs e)
     {
