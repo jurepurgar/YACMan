@@ -11,15 +11,24 @@ public sealed partial class TerminalControl : Control
     private readonly SKTypeface typeface;
     private readonly SKFont terminalFont;
     private readonly int uiThreadId = Environment.CurrentManagedThreadId;
+    private readonly Action<string> writeClipboard;
+    private readonly Func<string> readClipboard;
+    private Point? selectionAnchor;
+    private Point selectionAnchorLocation;
+    private bool draggingSelection;
     private float cellWidth;
     private float cellHeight;
     private float baseline;
 
     public TerminalControl() : this(new XTermEngine()) { }
 
-    public TerminalControl(ITerminalEngine engine)
+    public TerminalControl(ITerminalEngine engine) : this(engine, Clipboard.SetText, Clipboard.GetText) { }
+
+    internal TerminalControl(ITerminalEngine engine, Action<string> writeClipboard, Func<string> readClipboard)
     {
         this.engine = engine ?? throw new ArgumentNullException(nameof(engine));
+        this.writeClipboard = writeClipboard ?? throw new ArgumentNullException(nameof(writeClipboard));
+        this.readClipboard = readClipboard ?? throw new ArgumentNullException(nameof(readClipboard));
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         TabStop = true;
         BackColor = Color.Black;
@@ -58,6 +67,8 @@ public sealed partial class TerminalControl : Control
         int rows = Math.Max(1, (int)(ClientSize.Height / cellHeight));
         if (columns != engine.Columns || rows != engine.Rows)
         {
+            selectionAnchor = null;
+            draggingSelection = false;
             engine.Resize(columns, rows);
             TerminalSizeChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -90,7 +101,7 @@ public sealed partial class TerminalControl : Control
                 TerminalCell cell = screen.Cells[row, col];
                 float x = col * cellWidth;
                 float y = row * cellHeight;
-                paint.Color = ToSkColor(cell.Background);
+                paint.Color = cell.Selected ? new SKColor(65, 95, 140) : ToSkColor(cell.Background);
                 canvas.DrawRect(x, y, cellWidth, cellHeight, paint);
             }
         }
@@ -105,7 +116,7 @@ public sealed partial class TerminalControl : Control
                 {
                     continue;
                 }
-                paint.Color = ToSkColor(cell.Foreground);
+                paint.Color = cell.Selected ? SKColors.White : ToSkColor(cell.Foreground);
                 canvas.Save();
                 canvas.ClipRect(new SKRect(x, y, x + Math.Max(1, cell.Width) * cellWidth, y + cellHeight));
                 canvas.DrawText(cell.Text, x, y + baseline, SKTextAlign.Left, terminalFont, paint);
@@ -135,6 +146,21 @@ public sealed partial class TerminalControl : Control
         Keys.Up or Keys.Down or Keys.Left or Keys.Right or Keys.Tab or Keys.Home or Keys.End or Keys.PageUp or Keys.PageDown => true,
         _ => base.IsInputKey(keyData)
     };
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.Shift | Keys.C))
+        {
+            CopySelection();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.Shift | Keys.V))
+        {
+            PasteClipboard();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -174,12 +200,92 @@ public sealed partial class TerminalControl : Control
     {
         base.OnMouseDown(e);
         Focus();
+        if (e.Button == MouseButtons.Left)
+        {
+            engine.ClearSelection();
+            selectionAnchor = CellAt(e.Location);
+            selectionAnchorLocation = e.Location;
+            draggingSelection = false;
+            Capture = true;
+            Invalidate();
+        }
+        else if (e.Button == MouseButtons.Right)
+        {
+            if (engine.HasSelection)
+            {
+                if (CopySelection())
+                {
+                    engine.ClearSelection();
+                    Invalidate();
+                }
+            }
+            else
+            {
+                PasteClipboard();
+            }
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (selectionAnchor is Point anchor && (e.Button & MouseButtons.Left) != 0)
+        {
+            Point current = CellAt(e.Location);
+            if (!draggingSelection && (current != anchor || e.Location != selectionAnchorLocation))
+            {
+                engine.StartSelection(anchor.X, anchor.Y);
+                draggingSelection = true;
+            }
+            if (draggingSelection)
+            {
+                engine.UpdateSelection(current.X, current.Y);
+                Invalidate();
+            }
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button == MouseButtons.Left && selectionAnchor is not null)
+        {
+            if (draggingSelection)
+            {
+                Point current = CellAt(e.Location);
+                engine.UpdateSelection(current.X, current.Y);
+                engine.EndSelection();
+                Invalidate();
+            }
+            selectionAnchor = null;
+            draggingSelection = false;
+            Capture = false;
+        }
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!Capture && selectionAnchor is not null)
+        {
+            if (draggingSelection)
+            {
+                engine.EndSelection();
+            }
+            selectionAnchor = null;
+            draggingSelection = false;
+        }
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
         engine.Scroll(-Math.Sign(e.Delta) * 3);
+        if (draggingSelection)
+        {
+            Point current = CellAt(e.Location);
+            engine.UpdateSelection(current.X, current.Y);
+        }
         Invalidate();
     }
 
@@ -196,6 +302,49 @@ public sealed partial class TerminalControl : Control
             typeface.Dispose();
         }
         base.Dispose(disposing);
+    }
+
+    private Point CellAt(Point location) => new(
+        Math.Clamp((int)(location.X / cellWidth), 0, engine.Columns - 1),
+        Math.Clamp((int)(location.Y / cellHeight), 0, engine.Rows - 1));
+
+    private bool CopySelection()
+    {
+        if (!engine.HasSelection)
+        {
+            return false;
+        }
+        string text = engine.GetSelectionText();
+        if (text.Length == 0)
+        {
+            return false;
+        }
+        try
+        {
+            writeClipboard(text.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+            return true;
+        }
+        catch (ExternalException ex)
+        {
+            MessageBox.Show(this, $"Could not copy to the clipboard: {ex.Message}", "Clipboard error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+    }
+
+    private void PasteClipboard()
+    {
+        try
+        {
+            string text = readClipboard();
+            if (text.Length > 0)
+            {
+                engine.Paste(text);
+            }
+        }
+        catch (ExternalException ex)
+        {
+            MessageBox.Show(this, $"Could not read the clipboard: {ex.Message}", "Clipboard error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void EngineDataToSend(object? sender, string data) => Send(data);

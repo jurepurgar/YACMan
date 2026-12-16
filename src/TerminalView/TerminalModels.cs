@@ -13,7 +13,7 @@ public readonly record struct TerminalColor(byte Red, byte Green, byte Blue);
 
 public readonly record struct TerminalCell(
     string Text, int Width, TerminalColor Foreground, TerminalColor Background,
-    bool Bold, bool Italic, bool Underline, bool StrikeThrough, bool Invisible);
+    bool Bold, bool Italic, bool Underline, bool StrikeThrough, bool Invisible, bool Selected = false);
 
 public sealed record TerminalScreen(
     int Columns, int Rows, TerminalCell[,] Cells, int CursorColumn, int CursorRow, bool CursorVisible);

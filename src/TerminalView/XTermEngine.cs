@@ -24,6 +24,7 @@ public sealed class XTermEngine : ITerminalEngine
         ArgumentOutOfRangeException.ThrowIfNegative(scrollback);
         terminal = new Terminal(new TerminalOptions { Cols = columns, Rows = rows, Scrollback = scrollback });
         terminal.DataReceived += (_, e) => DataToSend?.Invoke(this, e.Data);
+        terminal.BufferChanged += (_, _) => terminal.Selection.ClearSelection();
     }
 
     public event EventHandler<string>? DataToSend;
@@ -35,9 +36,17 @@ public sealed class XTermEngine : ITerminalEngine
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
+        terminal.Selection.ClearSelection();
         terminal.Resize(columns, rows);
     }
 
+    public bool HasSelection => terminal.Selection.HasSelection;
+    public void StartSelection(int column, int row) => terminal.Selection.StartSelection(column, row);
+    public void UpdateSelection(int column, int row) => terminal.Selection.UpdateSelection(column, row);
+    public void EndSelection() => terminal.Selection.EndSelection();
+    public void ClearSelection() => terminal.Selection.ClearSelection();
+    public string GetSelectionText() => terminal.Selection.GetSelectionText();
+    public void Paste(string text) => terminal.Paste(text);
     public void Scroll(int lines) => terminal.ScrollLines(lines);
     public string GetCharacterInput(char character, TerminalModifiers modifiers) => terminal.GenerateCharInput(character, ConvertModifiers(modifiers));
     public string GetKeyInput(TerminalKey key, TerminalModifiers modifiers) => terminal.GenerateKeyInput(ConvertKey(key), ConvertModifiers(modifiers));
@@ -64,7 +73,8 @@ public sealed class XTermEngine : ITerminalEngine
                     (foreground, background) = (background, foreground);
                 }
                 cells[row, column] = new(cell.Content ?? string.Empty, cell.Width, foreground, background,
-                    attributes.IsBold(), attributes.IsItalic(), attributes.IsUnderline(), attributes.IsStrikethrough(), attributes.IsInvisible());
+                    attributes.IsBold(), attributes.IsItalic(), attributes.IsUnderline(), attributes.IsStrikethrough(), attributes.IsInvisible(),
+                    terminal.Selection.IsCellSelected(column, row));
             }
         }
         int cursorRow = buffer.YBase + buffer.Y - buffer.YDisp;
