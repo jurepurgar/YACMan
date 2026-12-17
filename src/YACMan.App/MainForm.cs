@@ -233,7 +233,8 @@ public partial class MainForm : Form
             e.Cancel = true;
             return;
         }
-        if (sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup || pendingPowerShellOperations.Count > 0)
+        if (sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup || pendingPowerShellOperations.Count > 0 ||
+            HasPendingPowerShellCleanup())
         {
             e.Cancel = true;
             MessageBox.Show(this, "A connection or disconnection is in progress. Please wait before closing YACMan.",
@@ -279,6 +280,7 @@ public partial class MainForm : Form
             try
             {
                 await Task.Yield();
+                await ShutdownPowerShellAsync();
                 if (await sessionManager.ShutdownSshAsync())
                 {
                     shutdownComplete = true;
@@ -292,7 +294,7 @@ public partial class MainForm : Form
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"SSH shutdown failed: {ex.Message}", "YACMan shutdown failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, $"Session shutdown failed: {ex.Message}", "YACMan shutdown failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {

@@ -11,8 +11,9 @@ public partial class MainForm
     private readonly ToolStripMenuItem connectItem = new("&Connect");
     private readonly ToolStripMenuItem reconnectItem = new("&Reconnect");
     private readonly ToolStripMenuItem disconnectItem = new("&Disconnect");
-    private readonly ToolStripMenuItem powerShellItem = new("New PowerShell session (simulated)");
+    private readonly ToolStripMenuItem powerShellItem = new("New PowerShell session...");
     private readonly ToolStripMenuItem listSessionsItem = new("List &sessions...");
+    private readonly ToolStripMenuItem logoffSessionItem = new("Log &off RDP session...");
     private readonly ToolStripMenuItem addGroupItem = new("Add &group...");
     private readonly ToolStripMenuItem addServerItem = new("Add &server...");
     private readonly ToolStripMenuItem editItem = new("&Edit...");
@@ -21,12 +22,13 @@ public partial class MainForm
 
     private void InitializeTreeCommands()
     {
-        treeMenu.Items.AddRange([connectItem, powerShellItem, listSessionsItem, reconnectItem, disconnectItem,
+        treeMenu.Items.AddRange([connectItem, powerShellItem, listSessionsItem, logoffSessionItem, reconnectItem, disconnectItem,
             addGroupItem, addServerItem, editItem, profilesItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
         powerShellItem.Click += PowerShellItem_Click;
         listSessionsItem.Click += ListSessionsItem_Click;
+        logoffSessionItem.Click += LogoffSessionItem_Click;
         reconnectItem.Click += ReconnectItem_Click;
         disconnectItem.Click += DisconnectItem_Click;
         addGroupItem.Click += AddGroup_Click;
@@ -167,7 +169,7 @@ public partial class MainForm
         }
         bool isEntry = selection.EntryId is not null;
         bool isServerNode = isEntry && child is null;
-        bool simulated = child is not null;
+        bool powerShellSession = child is not null;
         bool hasSession = sessionManager.HasSession(selection);
         bool isRdp = isEntry && SelectedFile()?.Document.FindEntry(selection.EntryId!.Value).ConnectionType == ConnectionType.Rdp;
         connectItem.Visible = isServerNode;
@@ -177,12 +179,17 @@ public partial class MainForm
         powerShellItem.Enabled = remotingAvailable;
         listSessionsItem.Visible = remotingAvailable;
         listSessionsItem.Enabled = remotingAvailable && !HasPendingPowerShellOperation(selection);
+        logoffSessionItem.Visible = remotingAvailable;
+        logoffSessionItem.Enabled = listSessionsItem.Enabled;
         disconnectItem.Visible = isEntry;
         disconnectItem.Text = isServerNode && isRdp ? "&Disconnect RDP" : "&Disconnect";
-        reconnectItem.Visible = isEntry && !simulated && sessionManager.HasRdpSession(selection);
+        reconnectItem.Visible = isEntry && !powerShellSession && sessionManager.HasRdpSession(selection);
         connectItem.Enabled = isServerNode && workspace is not null && secrets is not null && !sessionManager.IsOperationInProgress(selection) && !hasSession;
         reconnectItem.Enabled = workspace is not null && secrets is not null && sessionManager.CanReconnect(selection);
-        disconnectItem.Enabled = simulated || sessionManager.CanDisconnect(selection);
+        PowerShellSessionState? selectedPowerShell = child is null ? null : FindPowerShellState(child);
+        bool canDisconnectPowerShell = selectedPowerShell is { CleanupPending: false } &&
+            (selectedPowerShell.Connected || selectedPowerShell.Error is not null);
+        disconnectItem.Enabled = canDisconnectPowerShell || sessionManager.CanDisconnect(selection);
         bool isGroup = selection.GroupId is not null && !isEntry;
         ConnectionGroup? group = isGroup ? SelectedFile()?.Document.FindGroup(selection.GroupId!.Value) : null;
         addGroupItem.Visible = child is null && (selection.GroupId is null || isGroup);
@@ -197,11 +204,11 @@ public partial class MainForm
 
     private async void ConnectItem_Click(object? sender, EventArgs e) => await ConnectSelectedAsync();
 
-    private void PowerShellItem_Click(object? sender, EventArgs e)
+    private async void PowerShellItem_Click(object? sender, EventArgs e)
     {
         if (connectionTree.SelectedNode?.Tag is TreeSelection { EntryId: not null } selection)
         {
-            StartSimulatedPowerShell(selection);
+            await StartPowerShellAsync(selection);
         }
     }
 
@@ -210,6 +217,14 @@ public partial class MainForm
         if (connectionTree.SelectedNode?.Tag is TreeSelection { EntryId: not null } selection)
         {
             await ListPowerShellSessionsAsync(selection);
+        }
+    }
+
+    private async void LogoffSessionItem_Click(object? sender, EventArgs e)
+    {
+        if (connectionTree.SelectedNode?.Tag is TreeSelection { EntryId: not null } selection)
+        {
+            await LogOffPowerShellSessionAsync(selection);
         }
     }
 
@@ -222,11 +237,18 @@ public partial class MainForm
         }
     }
 
-    private void DisconnectItem_Click(object? sender, EventArgs e)
+    private async void DisconnectItem_Click(object? sender, EventArgs e)
     {
-        if (connectionTree.SelectedNode?.Tag is SessionNodeSelection child)
+        if (connectionTree.SelectedNode?.Tag is SessionNodeSelection child && FindPowerShellState(child) is { } state)
         {
-            DisconnectSimulatedPowerShell(child);
+            try
+            {
+                await DisconnectPowerShellAsync(state);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "PowerShell cleanup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
         else if (connectionTree.SelectedNode?.Tag is TreeSelection selection)
         {

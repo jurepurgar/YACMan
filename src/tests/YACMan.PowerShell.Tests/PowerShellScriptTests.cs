@@ -38,6 +38,17 @@ public sealed class PowerShellScriptTests
     }
 
     [Fact]
+    public async Task OutputlessDefinitionStillReturnsStructuredExecutionResult()
+    {
+        await using PowerShellConnection connection = CreateConnection();
+        PowerShellScriptDefinition definition = new("Silent", "param([int] $SessionId) $global:LoggedOff = $SessionId", showsOutput: false);
+        PowerShellScriptResult result = await PowerShellScriptExecutor.ExecuteAsync(connection, definition,
+            new Dictionary<string, object?> { ["SessionId"] = 42 });
+        Assert.False(result.Definition.ShowsOutput);
+        Assert.Empty(result.Output);
+    }
+
+    [Fact]
     public async Task ScriptPreservesOutputAndDiagnosticsForTheCallerToDisplay()
     {
         await using PowerShellConnection connection = CreateConnection();
