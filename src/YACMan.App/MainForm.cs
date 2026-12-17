@@ -233,7 +233,7 @@ public partial class MainForm : Form
             e.Cancel = true;
             return;
         }
-        if (sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup)
+        if (sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup || pendingPowerShellOperations.Count > 0)
         {
             e.Cancel = true;
             MessageBox.Show(this, "A connection or disconnection is in progress. Please wait before closing YACMan.",
@@ -421,7 +421,7 @@ public partial class MainForm : Form
         if (SelectedFile() is { } file)
         {
             if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id) || sessionManager.HasOperationsInFile(file.Document.Id)
-                || powerShellSessions.Keys.Any(item => item.FileId == file.Document.Id))
+                || powerShellSessions.Keys.Any(item => item.FileId == file.Document.Id) || HasPowerShellOperationsInFile(file.Document.Id))
             {
                 MessageBox.Show(this, "Disconnect active servers and wait for pending connections in this file before closing it.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;

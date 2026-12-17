@@ -1,10 +1,15 @@
+using YACMan.App.Connections;
+using YACMan.App.Credentials;
+using YACMan.Core.ConnectionSettings.PowerShell;
 using YACMan.Core.ConnectionTree;
+using YACMan.PowerShell;
 
 namespace YACMan.App;
 
 public partial class MainForm
 {
     private readonly Dictionary<TreeSelection, List<SimulatedPowerShellSession>> powerShellSessions = [];
+    private readonly HashSet<TreeSelection> pendingPowerShellOperations = [];
     private readonly Label simulatedSessionView = new()
     {
         Dock = DockStyle.Fill,
@@ -81,6 +86,70 @@ public partial class MainForm
         {
             connectionTree.SelectedNode = node.Nodes.Cast<TreeNode>().FirstOrDefault(item => Equals(item.Tag, previous)) ?? node;
         }
+    }
+
+    private bool HasPendingPowerShellOperation(TreeSelection selection) => pendingPowerShellOperations.Contains(selection);
+
+    private bool HasPowerShellOperationsInFile(Guid fileId) => pendingPowerShellOperations.Any(item => item.FileId == fileId);
+
+    private Task ListPowerShellSessionsAsync(TreeSelection selection) =>
+        RunPowerShellScriptAsync(selection, PowerShellServerOperations.ListSessions);
+
+    private async Task RunPowerShellOperationAsync(TreeSelection selection, string operation, Func<PowerShellConnection, Task> action)
+    {
+        if (workspace is null || secrets is null || selection.EntryId is not { } entryId ||
+            !pendingPowerShellOperations.Add(selection))
+        {
+            return;
+        }
+        try
+        {
+            PowerShellRemotingPlan plan = PowerShellRemotingPlan.Create(workspace.Workspace, selection.FileId, entryId);
+            ConnectionCredentialsResolver resolver = new(secrets, ExternalCredentialSources.Bindings);
+            using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace.Workspace, selection.FileId, entryId,
+                PromptForSecretAsync);
+            if (credentials is null)
+            {
+                return;
+            }
+            await using PowerShellConnection connection = await PowerShellConnection.ConnectAsync(plan, credentials);
+            await action(connection);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"{GetServerName(selection)}: {ex.Message}", $"PowerShell: {operation} failed",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            pendingPowerShellOperations.Remove(selection);
+        }
+    }
+
+    private string GetServerName(TreeSelection selection)
+    {
+        if (selection.EntryId is { } entryId && workspace is not null)
+        {
+            ConnectionDocument file = workspace.Workspace.Files.FirstOrDefault(item => item.Id == selection.FileId)
+                ?? throw new KeyNotFoundException("The selected connection file is not open.");
+            return file.FindEntry(entryId).Name;
+        }
+        return "server";
+    }
+
+    private async Task RunPowerShellScriptAsync(TreeSelection selection, PowerShellScriptDefinition script,
+        IReadOnlyDictionary<string, object?>? parameters = null)
+    {
+        await RunPowerShellOperationAsync(selection, script.Name, async connection =>
+        {
+            PowerShellScriptResult result = await PowerShellScriptExecutor.ExecuteAsync(connection, script, parameters);
+            if (script.ShowsOutput)
+            {
+                string output = PowerShellServerOperations.FormatOutput(result);
+                using PowerShellOutputDialog dialog = new(script.Name, string.IsNullOrWhiteSpace(output) ? "The command produced no output." : output);
+                dialog.ShowDialog(this);
+            }
+        });
     }
 
     private void DisplaySelectedSession()

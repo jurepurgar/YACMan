@@ -12,6 +12,7 @@ public partial class MainForm
     private readonly ToolStripMenuItem reconnectItem = new("&Reconnect");
     private readonly ToolStripMenuItem disconnectItem = new("&Disconnect");
     private readonly ToolStripMenuItem powerShellItem = new("New PowerShell session (simulated)");
+    private readonly ToolStripMenuItem listSessionsItem = new("List &sessions...");
     private readonly ToolStripMenuItem addGroupItem = new("Add &group...");
     private readonly ToolStripMenuItem addServerItem = new("Add &server...");
     private readonly ToolStripMenuItem editItem = new("&Edit...");
@@ -20,10 +21,12 @@ public partial class MainForm
 
     private void InitializeTreeCommands()
     {
-        treeMenu.Items.AddRange([connectItem, powerShellItem, reconnectItem, disconnectItem, addGroupItem, addServerItem, editItem, profilesItem, deleteItem]);
+        treeMenu.Items.AddRange([connectItem, powerShellItem, listSessionsItem, reconnectItem, disconnectItem,
+            addGroupItem, addServerItem, editItem, profilesItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
         powerShellItem.Click += PowerShellItem_Click;
+        listSessionsItem.Click += ListSessionsItem_Click;
         reconnectItem.Click += ReconnectItem_Click;
         disconnectItem.Click += DisconnectItem_Click;
         addGroupItem.Click += AddGroup_Click;
@@ -169,8 +172,11 @@ public partial class MainForm
         bool isRdp = isEntry && SelectedFile()?.Document.FindEntry(selection.EntryId!.Value).ConnectionType == ConnectionType.Rdp;
         connectItem.Visible = isServerNode;
         connectItem.Text = isRdp ? "&Connect to RDP" : "&Connect";
-        powerShellItem.Visible = isServerNode && isRdp;
-        powerShellItem.Enabled = workspace is not null;
+        bool remotingAvailable = isServerNode && isRdp && workspace is not null && secrets is not null;
+        powerShellItem.Visible = remotingAvailable;
+        powerShellItem.Enabled = remotingAvailable;
+        listSessionsItem.Visible = remotingAvailable;
+        listSessionsItem.Enabled = remotingAvailable && !HasPendingPowerShellOperation(selection);
         disconnectItem.Visible = isEntry;
         disconnectItem.Text = isServerNode && isRdp ? "&Disconnect RDP" : "&Disconnect";
         reconnectItem.Visible = isEntry && !simulated && sessionManager.HasRdpSession(selection);
@@ -196,6 +202,14 @@ public partial class MainForm
         if (connectionTree.SelectedNode?.Tag is TreeSelection { EntryId: not null } selection)
         {
             StartSimulatedPowerShell(selection);
+        }
+    }
+
+    private async void ListSessionsItem_Click(object? sender, EventArgs e)
+    {
+        if (connectionTree.SelectedNode?.Tag is TreeSelection { EntryId: not null } selection)
+        {
+            await ListPowerShellSessionsAsync(selection);
         }
     }
 
@@ -361,6 +375,7 @@ public partial class MainForm
     {
         HashSet<Guid> groupIds = [.. DescendantGroups(group).Select(item => item.Id)];
         return sessionManager.Selections.Concat(sessionManager.PendingOperations).Concat(powerShellSessions.Keys)
+            .Concat(pendingPowerShellOperations)
             .Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
                 (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }
