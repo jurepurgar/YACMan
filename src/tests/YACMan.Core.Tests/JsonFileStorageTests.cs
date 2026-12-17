@@ -21,6 +21,28 @@ public sealed class JsonFileStorageTests : IDisposable
     private static ConnectionGroup Branch(ConnectionGroup child) => new(Guid.NewGuid(), "Branch", [], groups: [child]);
 
     [Fact]
+    public void ServerSortOrderRoundTripsDefaultsForOlderFilesAndRejectsInvalidValues()
+    {
+        string path = PathFor("application.json");
+        ApplicationData state = new(new(SettingsOverrides.Empty, [], [], serverSortOrder: ServerSortOrder.Status), new([]));
+        storage.SaveApplication(path, state);
+        Assert.Equal(ServerSortOrder.Status, storage.LoadApplication(path).Settings.ServerSortOrder);
+
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["settings"]!.AsObject().Remove("serverSortOrder");
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Equal(ServerSortOrder.Name, storage.LoadApplication(path).Settings.ServerSortOrder);
+
+        node["settings"]!["serverSortOrder"] = "Invalid";
+        string invalid = node.ToJsonString();
+        File.WriteAllText(path, invalid);
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
+        Assert.Throws<JsonException>(() => storage.SaveApplication(path, state));
+        Assert.Equal(invalid, File.ReadAllText(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], serverSortOrder: (ServerSortOrder)42));
+    }
+
+    [Fact]
     public void SessionStateRoundTripsAndDoesNotOverwriteInvalidOrFutureFiles()
     {
         string path = PathFor("application.json");

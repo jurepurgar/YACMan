@@ -121,6 +121,7 @@ The shell:
 ### 5.5 Storage
 
 - Each connection document is stored as its own file; the app can have multiple documents open concurrently. Global defaults, profiles and protected global secrets are stored in the settings section of `%LOCALAPPDATA%\YACMan\application.json`.
+- Settings > Options controls server ordering within each group: name (the default) or connected status followed by name. Group order and the underlying connection files are unchanged; status ordering updates as sessions connect and disconnect. The preference is saved with the global application settings.
 - The session section contains open-file paths, connected server IDs and the main window's normal bounds, maximized state and connection tree width. Application state is saved when global settings change and on confirmed shutdown. A canceled shutdown does not write a shutdown snapshot.
 - The app automatically reopens the connection files that were open in the previous session. Files that cannot be reopened are reported and retained in the remembered list unless explicitly removed. At startup the user can choose which available servers to reconnect; unresolved references are reported and retained. If the saved window position is inaccessible, it is repositioned on the primary screen. A window closed while minimized restores its previous normal or maximized state.
 - Connection files and global data use JSON, including explicit override state, profiles, protected secret records and absolute paths of open files.

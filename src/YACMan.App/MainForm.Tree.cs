@@ -87,16 +87,58 @@ public partial class MainForm
     private TreeNode? FindEntryNode(TreeSelection selection) => DescendantNodes(connectionTree.Nodes)
         .FirstOrDefault(node => Equals(node.Tag, selection));
 
-    private void UpdateEntryIcon(TreeSelection selection)
+    private void SessionManager_ConnectionChanged(TreeSelection selection)
     {
         ConnectionDocument? document = workspace?.Files.FirstOrDefault(file => file.Document.Id == selection.FileId)?.Document;
-        ConnectionEntry? entry = document is not null && selection.EntryId is { } id ? document.FindEntry(id) : null;
-        if (entry is not null && FindEntryNode(selection) is { } node)
+        if (document is null || selection.EntryId is not { } entryId || FindEntryNode(selection) is not { } node)
         {
-            bool hasError = sessionManager.HasError(selection);
-            string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsConnected(selection), hasError);
-            node.ImageKey = node.SelectedImageKey = key;
-            node.ToolTipText = hasError ? "Connection error. Select this server for details." : "";
+            return;
+        }
+
+        ConnectionEntry entry = document.FindEntry(entryId);
+        UpdateEntryIcon(selection, entry, node);
+        if (workspace?.ServerSortOrder == ServerSortOrder.Status && selection.GroupId is { } groupId)
+        {
+            UpdateEntryPosition(selection, document.FindGroup(groupId), node);
+        }
+    }
+
+    private void UpdateEntryIcon(TreeSelection selection, ConnectionEntry entry, TreeNode node)
+    {
+        bool hasError = sessionManager.HasError(selection);
+        string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsConnected(selection), hasError);
+        node.ImageKey = node.SelectedImageKey = key;
+        node.ToolTipText = hasError ? "Connection error. Select this server for details." : "";
+    }
+
+    private void UpdateEntryPosition(TreeSelection selection, ConnectionGroup group, TreeNode node)
+    {
+        if (node.Parent is not { } parent)
+        {
+            return;
+        }
+
+        int index = ServerOrdering.Order(group.Entries, ServerSortOrder.Status,
+            item => sessionManager.IsConnected(new(selection.FileId, group.Id, item.Id)))
+            .Select((item, position) => (item.Id, position)).First(item => item.Id == selection.EntryId).position;
+        if (node.Index == index)
+        {
+            return;
+        }
+
+        TreeNode? selected = connectionTree.SelectedNode;
+        connectionTree.BeginUpdate();
+        reorderingTree = true;
+        try
+        {
+            node.Remove();
+            parent.Nodes.Insert(index, node);
+            connectionTree.SelectedNode = selected;
+        }
+        finally
+        {
+            reorderingTree = false;
+            connectionTree.EndUpdate();
         }
     }
 

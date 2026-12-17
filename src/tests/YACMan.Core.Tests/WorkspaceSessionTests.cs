@@ -101,6 +101,28 @@ public sealed class WorkspaceSessionTests : IDisposable
     }
 
     [Fact]
+    public void ServerSortOrderIsSavedAndSurvivesOtherGlobalUpdatesAndFailedSave()
+    {
+        string path = PathFor("options.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        Assert.Equal(ServerSortOrder.Name, session.ServerSortOrder);
+        session.UpdateServerSortOrder(ServerSortOrder.Status);
+        session.UpdateGlobalSettings(SettingsOverrides.Empty);
+        session.SaveProfile(null, new CredentialProfile(Guid.NewGuid(), "Profile", null));
+        session.SaveApplication();
+        Assert.Equal(ServerSortOrder.Status, storage.LoadApplication(path).Settings.ServerSortOrder);
+        using SecretStore restoredSecrets = NewStore();
+        Assert.Equal(ServerSortOrder.Status, WorkspaceSession.Load(path, storage, restoredSecrets).ServerSortOrder);
+
+        const string future = "{\"version\":3,\"kind\":\"application\"}";
+        File.WriteAllText(path, future);
+        Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateServerSortOrder(ServerSortOrder.Name));
+        Assert.Equal(ServerSortOrder.Status, session.ServerSortOrder);
+        Assert.Equal(future, File.ReadAllText(path));
+    }
+
+    [Fact]
     public void GlobalCredentialUpdateIsPersistentAndFailedSaveLeavesStateUnchanged()
     {
         string path = PathFor("global-credentials.json");

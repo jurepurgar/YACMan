@@ -42,6 +42,11 @@ public sealed class JsonFileStorage
             JsonPropertyInfo hostKeys = info.Properties.First(property => property.Name == "hostKeys");
             hostKeys.ShouldSerialize = static (_, value) => value is HostKeyDto[] { Length: > 0 };
         }
+        if (info.Type == typeof(GlobalSettingsDto))
+        {
+            JsonPropertyInfo sortOrder = info.Properties.First(property => property.Name == "serverSortOrder");
+            sortOrder.ShouldSerialize = static (_, value) => (ServerSortOrder)value! != ServerSortOrder.Name;
+        }
         if (info.Type == typeof(ConnectionGroup))
         {
             JsonPropertyInfo groups = info.Properties.First(property => property.Name == "groups");
@@ -92,7 +97,7 @@ public sealed class JsonFileStorage
         {
             throw new JsonException("Remembered connections must be unique.");
         }
-        return new(new(dto.Settings.Defaults, dto.Settings.Profiles, dto.Settings.Secrets.Select(FromDto), dto.Settings.HostKeys?.Select(FromDto)),
+        return new(new(dto.Settings.Defaults, dto.Settings.Profiles, dto.Settings.Secrets.Select(FromDto), dto.Settings.HostKeys?.Select(FromDto), dto.Settings.ServerSortOrder),
             new(dto.Session.Connections, dto.Session.MainWindow, dto.Session.TreeWidth, dto.Session.OpenFiles));
     }
 
@@ -104,7 +109,7 @@ public sealed class JsonFileStorage
         GlobalData settings = data.Settings;
         SessionData session = data.Session;
         Save(path, new ApplicationFileDto(CurrentVersion, ApplicationKind,
-            new(settings.Defaults, [.. settings.Profiles], [.. settings.Secrets.Select(ToDto)], [.. settings.HostKeys.Select(ToDto)]),
+            new(settings.Defaults, [.. settings.Profiles], [.. settings.Secrets.Select(ToDto)], [.. settings.HostKeys.Select(ToDto)], settings.ServerSortOrder),
             new([.. session.OpenFiles], [.. session.Connections], session.MainWindow, session.TreeWidth)), ApplicationKind);
     }
 

@@ -31,6 +31,7 @@ public sealed class WorkspaceSession
     public IReadOnlyList<FileRestoreFailure> Failures => failures.AsReadOnly();
     public ConnectionWorkspace Workspace => new(files.Select(file => file.Document), global.Defaults, global.Profiles);
     public SessionData Session => sessionData;
+    public ServerSortOrder ServerSortOrder => global.ServerSortOrder;
     public Func<SessionData>? CaptureSession { get; set; }
 
     public bool IsDirty(Guid fileId)
@@ -271,7 +272,7 @@ public sealed class WorkspaceSession
             next = [.. next, newSecret];
         }
 
-        GlobalData updated = new(defaults, global.Profiles, next, global.HostKeys);
+        GlobalData updated = new(defaults, global.Profiles, next, global.HostKeys, global.ServerSortOrder);
         SaveApplication(updated);
         if (newSecret is not null)
         {
@@ -283,6 +284,14 @@ public sealed class WorkspaceSession
             secrets.Remove(previous!);
         }
 
+        global = updated;
+    }
+
+    public void UpdateServerSortOrder(ServerSortOrder sortOrder)
+    {
+        GlobalData updated = new(global.Defaults, global.Profiles,
+            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, sortOrder);
+        SaveApplication(updated);
         global = updated;
     }
 
@@ -371,7 +380,7 @@ public sealed class WorkspaceSession
             next = [.. next, newSecret];
         }
 
-        GlobalData updated = new(global.Defaults, profiles, next, global.HostKeys);
+        GlobalData updated = new(global.Defaults, profiles, next, global.HostKeys, global.ServerSortOrder);
         SaveApplication(updated);
         if (newSecret is not null)
         {
@@ -387,7 +396,7 @@ public sealed class WorkspaceSession
     }
 
     public void SaveApplication() => SaveApplication(new GlobalData(global.Defaults, global.Profiles,
-        secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys));
+        secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, global.ServerSortOrder));
 
     public SshHostKeyDecision EvaluateHostKey(Guid fileId, SshHostKey presented) =>
         SshHostKeyPolicy.Evaluate(presented, Find(fileId).HostKeys, global.HostKeys);
@@ -442,7 +451,7 @@ public sealed class WorkspaceSession
         }
         SshHostKey[] globalKeys = [.. existingGlobalKeys.Where(item => !item.IsSameEndpoint(key)), key];
         GlobalData updated = new(global.Defaults, global.Profiles,
-            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), globalKeys);
+            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), globalKeys, global.ServerSortOrder);
         SaveApplication(updated);
         global = updated;
     }

@@ -23,6 +23,7 @@ public partial class MainForm : Form
     private bool lastWindowStateMaximized;
     private bool shutdownComplete;
     private bool shutdownInProgress;
+    private bool reorderingTree;
     private int? rememberedTreeWidth;
 
     public MainForm()
@@ -30,7 +31,7 @@ public partial class MainForm : Form
         InitializeComponent();
         Icon = ApplicationIcon;
         sessionManager = new(sessionPanel);
-        sessionManager.ConnectionChanged += UpdateEntryIcon;
+        sessionManager.ConnectionChanged += SessionManager_ConnectionChanged;
         sessionManager.BusyChanged += SessionManager_BusyChanged;
         sessionManager.Message += SessionManager_Message;
         InitializeTreeIcons();
@@ -39,13 +40,29 @@ public partial class MainForm : Form
         importItem.Click += ImportRdg_Click;
         fileMenu.DropDownItems.Insert(fileMenu.DropDownItems.IndexOf(openFileMenuItem) + 1, importItem);
         ToolStripMenuItem settingsMenu = new("&Settings");
+        ToolStripMenuItem optionsItem = new("&Options...");
+        optionsItem.Click += Options_Click;
         ToolStripMenuItem defaultsItem = new("&Default connection settings...");
         defaultsItem.Click += DefaultConnectionSettings_Click;
         ToolStripMenuItem profilesItem = new("Global credential &profiles...");
         profilesItem.Click += GlobalProfiles_Click;
-        settingsMenu.DropDownItems.AddRange([defaultsItem, profilesItem]);
+        settingsMenu.DropDownItems.AddRange([optionsItem, defaultsItem, profilesItem]);
         menuStrip.Items.Add(settingsMenu);
         Shown += MainForm_Shown;
+    }
+
+    private void Options_Click(object? sender, EventArgs e)
+    {
+        if (workspace is null)
+        {
+            return;
+        }
+
+        using OptionsDialog dialog = new(workspace.ServerSortOrder);
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ServerSortOrder != workspace.ServerSortOrder)
+        {
+            RunFileAction(() => workspace.UpdateServerSortOrder(dialog.ServerSortOrder));
+        }
     }
 
     private void GlobalProfiles_Click(object? sender, EventArgs e)
@@ -426,6 +443,10 @@ public partial class MainForm : Form
 
     private void ConnectionTree_AfterSelect(object? sender, TreeViewEventArgs e)
     {
+        if (reorderingTree)
+        {
+            return;
+        }
         bool hasFile = SelectedFile() is not null;
         saveFileMenuItem.Enabled = hasFile;
         saveAsMenuItem.Enabled = hasFile;
@@ -553,7 +574,8 @@ public partial class MainForm : Form
         {
             node.Nodes.Add(CreateGroupNode(file, child, groupPath));
         }
-        foreach (ConnectionEntry entry in group.Entries)
+        foreach (ConnectionEntry entry in ServerOrdering.Order(group.Entries, workspace!.ServerSortOrder,
+            entry => sessionManager.IsConnected(new(fileId, group.Id, entry.Id))))
         {
             TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
             bool connected = sessionManager.IsConnected(entrySelection);
