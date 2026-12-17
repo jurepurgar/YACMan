@@ -11,16 +11,18 @@ namespace YACMan.PowerShell;
 public sealed class PowerShellConnection : IAsyncDisposable
 {
     private readonly Runspace runspace;
+    private readonly YacManPowerShellHost? host;
     private readonly SecureString? password;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Lock disposeLock = new();
     private Task? disposeTask;
     private bool disposing;
 
-    internal PowerShellConnection(Runspace runspace, SecureString? password = null)
+    internal PowerShellConnection(Runspace runspace, SecureString? password = null, YacManPowerShellHost? host = null)
     {
         this.runspace = runspace;
         this.password = password;
+        this.host = host;
     }
 
     public static async Task<PowerShellConnection> ConnectAsync(PowerShellRemotingPlan plan, ResolvedCredentials credentials)
@@ -48,9 +50,10 @@ public sealed class PowerShellConnection : IAsyncDisposable
             }
 
             WSManConnectionInfo info = CreateConnectionInfo(plan, credential);
-            runspace = RunspaceFactory.CreateRunspace(info);
+            YacManPowerShellHost host = new();
+            runspace = RunspaceFactory.CreateRunspace(host, info);
             await Task.Run(runspace.Open).ConfigureAwait(false);
-            PowerShellConnection connection = new(runspace, password);
+            PowerShellConnection connection = new(runspace, password, host);
             runspace = null;
             password = null;
             return connection;
@@ -66,6 +69,17 @@ public sealed class PowerShellConnection : IAsyncDisposable
                 password?.Dispose();
             }
         }
+    }
+
+    internal void SetHostOutput(Action<string>? write) => host?.SetOutput(write);
+    internal void SetHostSize(int columns, int rows) => host?.Resize(columns, rows);
+
+    public async Task<PowerShellCommandResult> InvokeInteractiveAsync(string script, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(script);
+        PSCommand command = new();
+        command.AddScript(script).AddCommand("Out-Default");
+        return await InvokeAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PowerShellCommandResult> InvokeAsync(PSCommand command, CancellationToken cancellationToken = default)

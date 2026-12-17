@@ -12,6 +12,7 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
         SingleWriter = true
     });
     private readonly StringBuilder line = new();
+    private readonly List<string> history = [];
     private readonly Lock stateLock = new();
     private readonly CancellationTokenSource stopping = new();
     private Task? processor;
@@ -26,6 +27,11 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
     private bool escapeSequence;
     private bool controlSequence;
     private bool lastWasCarriageReturn;
+    private int cursor;
+    private int historyIndex = -1;
+    private string historyDraft = string.Empty;
+    private string promptText = "PS> ";
+    private readonly StringBuilder controlSequenceText = new();
 
     public PowerShellInteractiveSession(PowerShellConnection connection)
     {
@@ -46,6 +52,8 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
         output = onOutput;
         exited = onExit;
         this.columns = columns;
+        connection.SetHostOutput(value => _ = WriteOutputAsync(value));
+        connection.SetHostSize(columns, 30);
         processor = Task.Run(ProcessCommandsAsync);
         await WritePromptAsync().ConfigureAwait(false);
     }
@@ -69,11 +77,18 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
                 if (character == '[' && !controlSequence)
                 {
                     controlSequence = true;
+                    controlSequenceText.Clear();
                 }
                 else if (character is >= '@' and <= '~')
                 {
+                    HandleControlSequence(character, controlSequenceText.ToString());
                     escapeSequence = false;
                     controlSequence = false;
+                    controlSequenceText.Clear();
+                }
+                else if (controlSequence)
+                {
+                    controlSequenceText.Append(character);
                 }
                 continue;
             }
@@ -85,6 +100,9 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
                     running = commandCancellation is not null;
                     commandCancellation?.Cancel();
                     line.Clear();
+                    cursor = 0;
+                    historyIndex = -1;
+                    historyDraft = string.Empty;
                 }
                 Task outputTask = WriteOutputAsync("^C\r\n");
                 if (!running)
@@ -106,6 +124,13 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
                 {
                     command = line.ToString();
                     line.Clear();
+                    cursor = 0;
+                    if (command.Length > 0 && (history.Count == 0 || history[^1] != command))
+                    {
+                        history.Add(command);
+                    }
+                    historyIndex = -1;
+                    historyDraft = string.Empty;
                 }
                 _ = WriteOutputAsync("\r\n");
                 if (command.Length > 0)
@@ -126,15 +151,15 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
                 bool removed = false;
                 lock (stateLock)
                 {
-                    if (line.Length > 0)
+                    if (cursor > 0)
                     {
-                        line.Length--;
+                        line.Remove(--cursor, 1);
                         removed = true;
                     }
                 }
                 if (removed)
                 {
-                    _ = WriteOutputAsync("\b \b");
+                    _ = WriteOutputAsync(RedrawLine());
                 }
                 continue;
             }
@@ -144,9 +169,10 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
             }
             lock (stateLock)
             {
-                line.Append(character);
+                line.Insert(cursor++, character);
+                historyIndex = -1;
             }
-            _ = WriteOutputAsync(character.ToString());
+            _ = WriteOutputAsync(cursor == line.Length ? character.ToString() : RedrawLine());
         }
     }
 
@@ -154,6 +180,7 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
         Volatile.Write(ref this.columns, columns);
+        connection.SetHostSize(columns, 30);
     }
 
     public ValueTask DisposeAsync() => new(DisposeCoreAsync());
@@ -164,7 +191,8 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
         {
             await foreach (string command in commands.Reader.ReadAllAsync(stopping.Token).ConfigureAwait(false))
             {
-                if (string.Equals(command.Trim(), "exit", StringComparison.OrdinalIgnoreCase))
+                string commandText = command.Trim();
+                if (string.Equals(commandText, "exit", StringComparison.OrdinalIgnoreCase))
                 {
                     NotifyExit(null);
                     break;
@@ -176,13 +204,7 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
                 }
                 try
                 {
-                    System.Management.Automation.PSCommand invocation = new();
-                    invocation.AddScript(command).AddCommand("Out-String").AddParameter("Width", Math.Max(40, Volatile.Read(ref columns)));
-                    PowerShellCommandResult result = await connection.InvokeAsync(invocation, linked.Token).ConfigureAwait(false);
-                    foreach (var item in result.Output)
-                    {
-                        await WriteOutputAsync(item.BaseObject?.ToString() ?? item.ToString()).ConfigureAwait(false);
-                    }
+                    PowerShellCommandResult result = await connection.InvokeInteractiveAsync(command, linked.Token).ConfigureAwait(false);
                     foreach (var error in result.Errors)
                     {
                         await WriteOutputAsync($"\u001b[31m{error}\u001b[0m\r\n").ConfigureAwait(false);
@@ -215,7 +237,127 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
         }
     }
 
-    private async Task WritePromptAsync() => await WriteOutputAsync("\u001b[36mPS> \u001b[0m").ConfigureAwait(false);
+    private async Task WritePromptAsync()
+    {
+        string prompt = "PS> ";
+        try
+        {
+            System.Management.Automation.PSCommand command = new();
+            command.AddScript("& prompt");
+            PowerShellCommandResult result = await connection.InvokeAsync(command, stopping.Token).ConfigureAwait(false);
+            string candidate = string.Concat(result.Output.Select(item => item.BaseObject?.ToString() ?? item.ToString())).TrimEnd('\r', '\n');
+            if (!string.IsNullOrWhiteSpace(candidate))
+            {
+                prompt = candidate;
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Keep the shell usable if a user-defined prompt fails.
+        }
+        promptText = prompt;
+        await WriteOutputAsync($"\u001b[36m{prompt}\u001b[0m").ConfigureAwait(false);
+    }
+
+    private void HandleControlSequence(char final, string parameters)
+    {
+        string update = string.Empty;
+        lock (stateLock)
+        {
+            switch (final)
+            {
+                case 'D':
+                    if (cursor > 0)
+                    {
+                        cursor--;
+                        update = "\u001b[D";
+                    }
+                    break;
+                case 'C':
+                    if (cursor < line.Length)
+                    {
+                        cursor++;
+                        update = "\u001b[C";
+                    }
+                    break;
+                case 'H':
+                    if (cursor > 0)
+                    {
+                        update = $"\u001b[{cursor}D";
+                        cursor = 0;
+                    }
+                    break;
+                case 'F':
+                    if (cursor < line.Length)
+                    {
+                        update = $"\u001b[{line.Length - cursor}C";
+                        cursor = line.Length;
+                    }
+                    break;
+                case 'A':
+                    if (history.Count > 0)
+                    {
+                        if (historyIndex < 0)
+                        {
+                            historyDraft = line.ToString();
+                            historyIndex = history.Count - 1;
+                        }
+                        else if (historyIndex > 0)
+                        {
+                            historyIndex--;
+                        }
+                        line.Clear().Append(history[historyIndex]);
+                        cursor = line.Length;
+                        update = RedrawLine();
+                    }
+                    break;
+                case 'B':
+                    if (historyIndex >= 0)
+                    {
+                        if (historyIndex < history.Count - 1)
+                        {
+                            line.Clear().Append(history[++historyIndex]);
+                        }
+                        else
+                        {
+                            line.Clear().Append(historyDraft);
+                            historyIndex = -1;
+                            historyDraft = string.Empty;
+                        }
+                        cursor = line.Length;
+                        update = RedrawLine();
+                    }
+                    break;
+                case '~' when parameters == "3":
+                    if (cursor < line.Length)
+                    {
+                        line.Remove(cursor, 1);
+                        update = RedrawLine();
+                    }
+                    break;
+            }
+        }
+        if (update.Length > 0)
+        {
+            _ = WriteOutputAsync(update);
+        }
+    }
+
+    private string RedrawLine()
+    {
+        StringBuilder redraw = new();
+        redraw.Append("\r\u001b[2K").Append("\u001b[36m").Append(promptText).Append("\u001b[0m").Append(line);
+        int distance = line.Length - cursor;
+        if (distance > 0)
+        {
+            redraw.Append("\u001b[").Append(distance).Append('D');
+        }
+        return redraw.ToString();
+    }
 
     private Task WriteOutputAsync(string text)
     {
@@ -275,6 +417,7 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
             }
         }
         await outputQueue.ConfigureAwait(false);
+        connection.SetHostOutput(null);
         await connection.DisposeAsync().ConfigureAwait(false);
         stopping.Dispose();
     }
