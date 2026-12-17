@@ -51,6 +51,7 @@ YACMan.slnx
     YACMan.Secrets.Dpapi Windows DPAPI secret protection provider.
     YACMan.Rdp           RDP connection type: AxHost wrapper over MsRdpClient.
     YACMan.Ssh           SSH.NET transport and shell session.
+    YACMan.PowerShell    Shared WSMan remoting connection and command execution.
     YACMan.App           WinForms shell: tree, session view, dialogs.
     TerminalView         Independent WinForms terminal component and XTerm.NET adapter.
     tests/
@@ -164,6 +165,8 @@ The shell:
 
 - Provide operations such as listing sessions and logging off a session through PowerShell remoting to the selected server, using credentials resolved from that server's profile. These operations are independent of an interactive RDP session.
 - Also plan an interactive PowerShell remoting connection for administering Windows servers, using the reusable terminal component with a PowerShell-specific host adapter. It is not equivalent to an SSH PTY and its hosting and interaction semantics remain to be designed.
+- The tree can show multiple independently selectable simulated PowerShell sessions under an RDP server. Selecting the server itself always displays its RDP session, not a PowerShell session. Simulations do not establish or restore a connection. RDP entries can save a PowerShell remoting settings section with transport, port and configuration name; future interactive sessions and server operations should resolve the same settings and credentials. The interactive host and operations are not yet implemented.
+- `YACMan.PowerShell` provides a shared WSMan runspace connection and serialized command execution, preserving output and PowerShell diagnostic streams. It uses the configured endpoint and either the resolved credentials or the current Windows identity; certificate checks remain enabled. The SDK requires a `SecureString` credential for explicit authentication, held by the connection until disposal. This backend is not yet wired to the simulated UI or verified against a remote endpoint.
 - Remoting requires a reachable, appropriately configured endpoint and sufficient permissions; report connection, authentication and authorization failures to the user. Confirm destructive actions such as logging off a session.
 - In a later version, allow users to define custom scripts and run them from a server's context menu using the same server and profile. Script storage, parameterization, execution safeguards and error reporting are to be designed before implementation.
 

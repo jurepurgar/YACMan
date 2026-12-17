@@ -240,7 +240,7 @@ public partial class MainForm : Form
                 "Connection in progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (sessionManager.HasSessions && MessageBox.Show(this, "Close YACMan and disconnect all active sessions?",
+        if ((sessionManager.HasSessions || powerShellSessions.Count > 0) && MessageBox.Show(this, "Close YACMan and disconnect all active sessions?",
             "Active connections", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             e.Cancel = true;
@@ -420,7 +420,8 @@ public partial class MainForm : Form
 
         if (SelectedFile() is { } file)
         {
-            if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id) || sessionManager.HasOperationsInFile(file.Document.Id))
+            if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id) || sessionManager.HasOperationsInFile(file.Document.Id)
+                || powerShellSessions.Keys.Any(item => item.FileId == file.Document.Id))
             {
                 MessageBox.Show(this, "Disconnect active servers and wait for pending connections in this file before closing it.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
@@ -453,8 +454,11 @@ public partial class MainForm : Form
         ShowSelectedSession();
     }
 
-    private RestoredConnectionFile? SelectedFile() => connectionTree.SelectedNode?.Tag is TreeSelection selected
-        ? workspace?.Files.FirstOrDefault(file => file.Document.Id == selected.FileId) : null;
+    private RestoredConnectionFile? SelectedFile()
+    {
+        TreeSelection? selected = connectionTree.SelectedNode?.Tag as TreeSelection ?? (connectionTree.SelectedNode?.Tag as SessionNodeSelection)?.Server;
+        return selected is null ? null : workspace?.Files.FirstOrDefault(file => file.Document.Id == selected.FileId);
+    }
 
     private bool ConfirmSaveChanges(RestoredConnectionFile file)
     {
@@ -489,9 +493,14 @@ public partial class MainForm : Form
     {
         try
         {
-            TreeSelection? selected = connectionTree.SelectedNode?.Tag as TreeSelection;
+            SessionNodeSelection? selectedSession = connectionTree.SelectedNode?.Tag as SessionNodeSelection;
+            TreeSelection? selected = connectionTree.SelectedNode?.Tag as TreeSelection ?? selectedSession?.Server;
             action();
             RefreshTree(selected, selectPath);
+            if (selectedSession is not null && selectPath is null && FindEntryNode(selectedSession.Server) is { } serverNode)
+            {
+                connectionTree.SelectedNode = serverNode.Nodes.Cast<TreeNode>().FirstOrDefault(node => Equals(node.Tag, selectedSession)) ?? serverNode;
+            }
             return true;
         }
         catch (Exception ex) when (IsFileOperationError(ex))
@@ -581,8 +590,10 @@ public partial class MainForm : Form
             bool hasError = sessionManager.HasError(entrySelection);
             sessionManager.UpdateDisplayName(entrySelection, $"{entry.Name} ({groupPath})");
             string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected);
-            node.Nodes.Add(new TreeNode(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon,
-                ToolTipText = hasError ? "Connection error. Select this server for details." : "" });
+            TreeNode entryNode = new(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon,
+                ToolTipText = hasError ? "Connection error. Select this server for details." : "" };
+            SyncSessionNodes(entrySelection, entryNode);
+            node.Nodes.Add(entryNode);
         }
         return node;
     }
@@ -640,7 +651,9 @@ public partial class MainForm : Form
         }
 
         string name = $"{node.Text} ({node.Parent?.FullPath})";
-        await sessionManager.ConnectAsync(selection, name, workspace, secrets, PromptForSecretAsync);
+        Task connection = sessionManager.ConnectAsync(selection, name, workspace, secrets, PromptForSecretAsync);
+        ShowSelectedSession();
+        await connection;
     }
 
     private async ValueTask<SecretValue?> PromptForSecretAsync(SecretPrompt prompt, CancellationToken token)
@@ -653,7 +666,7 @@ public partial class MainForm : Form
         }, token);
     }
 
-    private void ShowSelectedSession() => sessionManager.ShowSelection(connectionTree.SelectedNode?.Tag as TreeSelection);
+    private void ShowSelectedSession() => DisplaySelectedSession();
 
     private void SessionManager_Message(string message, string title, MessageBoxIcon icon)
     {

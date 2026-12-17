@@ -11,6 +11,7 @@ public partial class MainForm
     private readonly ToolStripMenuItem connectItem = new("&Connect");
     private readonly ToolStripMenuItem reconnectItem = new("&Reconnect");
     private readonly ToolStripMenuItem disconnectItem = new("&Disconnect");
+    private readonly ToolStripMenuItem powerShellItem = new("New PowerShell session (simulated)");
     private readonly ToolStripMenuItem addGroupItem = new("Add &group...");
     private readonly ToolStripMenuItem addServerItem = new("Add &server...");
     private readonly ToolStripMenuItem editItem = new("&Edit...");
@@ -19,9 +20,10 @@ public partial class MainForm
 
     private void InitializeTreeCommands()
     {
-        treeMenu.Items.AddRange([connectItem, reconnectItem, disconnectItem, addGroupItem, addServerItem, editItem, profilesItem, deleteItem]);
+        treeMenu.Items.AddRange([connectItem, powerShellItem, reconnectItem, disconnectItem, addGroupItem, addServerItem, editItem, profilesItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
+        powerShellItem.Click += PowerShellItem_Click;
         reconnectItem.Click += ReconnectItem_Click;
         disconnectItem.Click += DisconnectItem_Click;
         addGroupItem.Click += AddGroup_Click;
@@ -88,10 +90,12 @@ public partial class MainForm
 
         ConnectionEntry entry = document.FindEntry(entryId);
         UpdateEntryIcon(selection, entry, node);
+        SyncSessionNodes(selection, node);
         if (workspace?.ServerSortOrder == ServerSortOrder.Status && selection.GroupId is { } groupId)
         {
             UpdateEntryPosition(selection, document.FindGroup(groupId), node);
         }
+        ShowSelectedSession();
     }
 
     private void UpdateEntryIcon(TreeSelection selection, ConnectionEntry entry, TreeNode node)
@@ -150,35 +154,55 @@ public partial class MainForm
 
     private void TreeMenu_Opening(object? sender, CancelEventArgs e)
     {
-        if (connectionTree.SelectedNode?.Tag is not TreeSelection selection)
+        object? tag = connectionTree.SelectedNode?.Tag;
+        SessionNodeSelection? child = tag as SessionNodeSelection;
+        TreeSelection? selection = tag as TreeSelection ?? child?.Server;
+        if (selection is null)
         {
             e.Cancel = true;
             return;
         }
         bool isEntry = selection.EntryId is not null;
+        bool isServerNode = isEntry && child is null;
+        bool simulated = child is not null;
         bool hasSession = sessionManager.HasSession(selection);
-        connectItem.Visible = disconnectItem.Visible = isEntry;
-        reconnectItem.Visible = isEntry && sessionManager.HasRdpSession(selection);
-        connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !sessionManager.IsOperationInProgress(selection) && !hasSession;
+        bool isRdp = isEntry && SelectedFile()?.Document.FindEntry(selection.EntryId!.Value).ConnectionType == ConnectionType.Rdp;
+        connectItem.Visible = isServerNode;
+        connectItem.Text = isRdp ? "&Connect to RDP" : "&Connect";
+        powerShellItem.Visible = isServerNode && isRdp;
+        powerShellItem.Enabled = workspace is not null;
+        disconnectItem.Visible = isEntry;
+        disconnectItem.Text = isServerNode && isRdp ? "&Disconnect RDP" : "&Disconnect";
+        reconnectItem.Visible = isEntry && !simulated && sessionManager.HasRdpSession(selection);
+        connectItem.Enabled = isServerNode && workspace is not null && secrets is not null && !sessionManager.IsOperationInProgress(selection) && !hasSession;
         reconnectItem.Enabled = workspace is not null && secrets is not null && sessionManager.CanReconnect(selection);
-        disconnectItem.Enabled = sessionManager.CanDisconnect(selection);
+        disconnectItem.Enabled = simulated || sessionManager.CanDisconnect(selection);
         bool isGroup = selection.GroupId is not null && !isEntry;
         ConnectionGroup? group = isGroup ? SelectedFile()?.Document.FindGroup(selection.GroupId!.Value) : null;
-        addGroupItem.Visible = selection.GroupId is null || isGroup;
+        addGroupItem.Visible = child is null && (selection.GroupId is null || isGroup);
         addGroupItem.Enabled = group is null || group.Entries.Count == 0;
-        addServerItem.Visible = isGroup;
+        addServerItem.Visible = child is null && isGroup;
         addServerItem.Enabled = group is not null && group.Groups.Count == 0;
-        editItem.Visible = true;
+        editItem.Visible = child is null;
         editItem.Text = "&Edit...";
-        profilesItem.Visible = selection.GroupId is null;
-        deleteItem.Visible = selection.GroupId is not null;
+        profilesItem.Visible = child is null && selection.GroupId is null;
+        deleteItem.Visible = child is null && selection.GroupId is not null;
     }
 
     private async void ConnectItem_Click(object? sender, EventArgs e) => await ConnectSelectedAsync();
 
+    private void PowerShellItem_Click(object? sender, EventArgs e)
+    {
+        if (connectionTree.SelectedNode?.Tag is TreeSelection { EntryId: not null } selection)
+        {
+            StartSimulatedPowerShell(selection);
+        }
+    }
+
     private async void ReconnectItem_Click(object? sender, EventArgs e)
     {
-        if (workspace is not null && secrets is not null && connectionTree.SelectedNode?.Tag is TreeSelection selection)
+        TreeSelection? selection = connectionTree.SelectedNode?.Tag as TreeSelection ?? (connectionTree.SelectedNode?.Tag as SessionNodeSelection)?.Server;
+        if (workspace is not null && secrets is not null && selection is not null)
         {
             await sessionManager.ReconnectAsync(selection, workspace, secrets, PromptForSecretAsync);
         }
@@ -186,7 +210,11 @@ public partial class MainForm
 
     private void DisconnectItem_Click(object? sender, EventArgs e)
     {
-        if (connectionTree.SelectedNode?.Tag is TreeSelection selection)
+        if (connectionTree.SelectedNode?.Tag is SessionNodeSelection child)
+        {
+            DisconnectSimulatedPowerShell(child);
+        }
+        else if (connectionTree.SelectedNode?.Tag is TreeSelection selection)
         {
             sessionManager.Disconnect(selection);
         }
@@ -332,8 +360,9 @@ public partial class MainForm
     private bool HasActiveSessionOrOperationInSelection(TreeSelection selection, ConnectionGroup group)
     {
         HashSet<Guid> groupIds = [.. DescendantGroups(group).Select(item => item.Id)];
-        return sessionManager.Selections.Concat(sessionManager.PendingOperations).Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
-            (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
+        return sessionManager.Selections.Concat(sessionManager.PendingOperations).Concat(powerShellSessions.Keys)
+            .Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
+                (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }
 
     private static IEnumerable<ConnectionGroup> DescendantGroups(ConnectionGroup group)

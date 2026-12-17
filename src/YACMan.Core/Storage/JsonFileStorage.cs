@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using YACMan.Core.ConnectionSettings.PowerShell;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
@@ -251,6 +252,7 @@ public sealed class JsonFileStorage
         "rdp-local-resources" => typeof(RdpLocalResourcesSettings),
         "rdp-security" => typeof(RdpSecuritySettings),
         "ssh-connection" => typeof(SshConnectionSettings),
+        "powershell-remoting" => typeof(PowerShellRemotingSettings),
         _ => throw new JsonException($"Unsupported settings section '{kind}'.")
     };
 
@@ -345,6 +347,7 @@ public sealed class JsonFileStorage
                 RdpLocalResourcesSettings => "rdp-local-resources",
                 RdpSecuritySettings => "rdp-security",
                 SshConnectionSettings => "ssh-connection",
+                PowerShellRemotingSettings => "powershell-remoting",
                 _ => throw new NotSupportedException($"Settings section '{value.GetType().FullName}' cannot be saved.")
             };
             SectionDto section = new(kind, JsonSerializer.SerializeToElement(value, value.GetType(), options));

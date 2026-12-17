@@ -537,6 +537,7 @@ internal sealed class SessionManager
         {
             connection.Session = null;
             RemoveEmptyState(state.Selection, connection);
+            ConnectionChanged?.Invoke(state.Selection);
         }
     }
 

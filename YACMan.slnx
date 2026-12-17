@@ -33,12 +33,14 @@
     <Project Path="src/tests/TerminalView.Demo/TerminalView.Demo.csproj" />
     <Project Path="src/tests/TerminalView.Tests/TerminalView.Tests.csproj" />
     <Project Path="src/tests/YACMan.Core.Tests/YACMan.Core.Tests.csproj" />
+    <Project Path="src/tests/YACMan.PowerShell.Tests/YACMan.PowerShell.Tests.csproj" />
   </Folder>
   <Project Path="src/TerminalView/TerminalView.csproj" />
   <Project Path="src/YACMan.Abstractions/YACMan.Abstractions.csproj" />
   <Project Path="src/YACMan.App/YACMan.App.csproj" />
   <Project Path="src/YACMan.Core/YACMan.Core.csproj" />
   <Project Path="src/YACMan.Laps/YACMan.Laps.csproj" />
+  <Project Path="src/YACMan.PowerShell/YACMan.PowerShell.csproj" />
   <Project Path="src/YACMan.Rdp/YACMan.Rdp.csproj" />
   <Project Path="src/YACMan.Secrets.Dpapi/YACMan.Secrets.Dpapi.csproj" />
   <Project Path="src/YACMan.Ssh/YACMan.Ssh.csproj" />

@@ -11,10 +11,11 @@ internal sealed class ConnectionEditDialog : Form
     private readonly TextBox hostBox = new() { Dock = DockStyle.Fill };
     private readonly ComboBox typeBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TabControl tabs = new();
-    private readonly TabPage rdpPage, sshPage;
+    private readonly TabPage rdpPage, sshPage, powerShellPage;
     private readonly CredentialSettingsEditor credentials;
     private readonly RdpSettingsEditor rdp;
     private readonly SshSettingsEditor ssh;
+    private readonly PowerShellSettingsEditor powerShell;
     private readonly SettingsOverrides original;
 
     public ConnectionEditDialog(ConnectionWorkspace workspace, Guid fileId, Guid groupId, SecretStore secrets, ConnectionEntry? entry = null)
@@ -25,8 +26,10 @@ internal sealed class ConnectionEditDialog : Form
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original);
         ssh = new(context, original);
+        powerShell = new(context, original);
         rdpPage = DialogLayout.Page("RDP settings", rdp);
         sshPage = DialogLayout.Page("SSH settings", ssh);
+        powerShellPage = DialogLayout.Page("PowerShell remoting", powerShell);
         nameBox.Text = entry?.Name;
         hostBox.Text = entry?.Host;
         typeBox.Items.AddRange([ConnectionType.Rdp, ConnectionType.Ssh]);
@@ -61,10 +64,15 @@ internal sealed class ConnectionEditDialog : Form
             {
                 tabs.TabPages.Add(rdpPage);
             }
+            if (!tabs.TabPages.Contains(powerShellPage))
+            {
+                tabs.TabPages.Add(powerShellPage);
+            }
         }
         else
         {
             tabs.TabPages.Remove(rdpPage);
+            tabs.TabPages.Remove(powerShellPage);
             if (!tabs.TabPages.Contains(sshPage))
             {
                 tabs.TabPages.Add(sshPage);
@@ -86,6 +94,10 @@ internal sealed class ConnectionEditDialog : Form
             {
                 sections = ssh.Apply(sections);
             }
+            else
+            {
+                sections = powerShell.Apply(sections);
+            }
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecret = secret;
@@ -104,6 +116,7 @@ internal sealed class ConnectionEditDialog : Form
         {
             rdpPage.Dispose();
             sshPage.Dispose();
+            powerShellPage.Dispose();
         }
         base.Dispose(disposing);
     }
