@@ -581,7 +581,7 @@ public partial class MainForm : Form
             bool connected = sessionManager.IsConnected(entrySelection);
             bool hasError = sessionManager.HasError(entrySelection);
             sessionManager.UpdateDisplayName(entrySelection, $"{entry.Name} ({groupPath})");
-            string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected, hasError);
+            string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected);
             node.Nodes.Add(new TreeNode(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon,
                 ToolTipText = hasError ? "Connection error. Select this server for details." : "" });
         }

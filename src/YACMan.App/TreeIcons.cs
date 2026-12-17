@@ -13,7 +13,7 @@ internal sealed class TreeIcons : IDisposable
         int size = Math.Clamp((int)Math.Round(16.0 * dpi / 96), 1, 256);
         Images = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = new Size(size, size) };
         Add("file", size, DrawFile);
-        Add("unavailable", size, g => { DrawFile(g); DrawBadge(g, false); });
+        Add("unavailable", size, g => { DrawFile(g); DrawErrorBadge(g); });
         Add(GroupKey(null), size, g => DrawFolder(g, SystemColors.GrayText));
         foreach (GroupColor color in Enum.GetValues<GroupColor>())
         {
@@ -23,14 +23,12 @@ internal sealed class TreeIcons : IDisposable
         {
             Add(EntryKey(type, false), size, g => DrawEntry(g, type, false));
             Add(EntryKey(type, true), size, g => DrawEntry(g, type, true));
-            Add(EntryKey(type, false, true), size, g => { DrawEntry(g, type, false); DrawBadge(g, false); });
-            Add(EntryKey(type, true, true), size, g => { DrawEntry(g, type, true); DrawBadge(g, false); });
         }
     }
 
     public static string GroupKey(GroupColor? color) => $"group-{color?.ToString() ?? "default"}";
-    public static string EntryKey(ConnectionType type, bool connected, bool error = false) =>
-        $"{type}-{(connected ? "connected" : "disconnected")}{(error ? "-error" : "")}";
+    public static string EntryKey(ConnectionType type, bool connected) =>
+        $"{type}-{(connected ? "connected" : "disconnected")}";
 
     public static Color GroupColorValue(GroupColor color) => color switch
     {
@@ -111,28 +109,17 @@ internal sealed class TreeIcons : IDisposable
             g.DrawLines(prompt, [new PointF(4, 4.4f), new PointF(5.8f, 6.1f), new PointF(4, 7.7f)]);
             g.DrawLine(prompt, 7.2f, 7.7f, 10.5f, 7.7f);
         }
-        if (connected)
-        {
-            DrawBadge(g, true);
-        }
     }
 
-    private static void DrawBadge(Graphics g, bool connected)
+    private static void DrawErrorBadge(Graphics g)
     {
         using SolidBrush background = new(SystemColors.Window);
-        using SolidBrush fill = new(connected ? Color.FromArgb(25, 136, 64) : Color.FromArgb(190, 48, 48));
+        using SolidBrush fill = new(Color.FromArgb(190, 48, 48));
         g.FillEllipse(background, 9, 9, 7, 7);
         g.FillEllipse(fill, 10, 10, 5, 5);
         using Pen mark = new(Color.White, 0.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        if (connected)
-        {
-            g.DrawLines(mark, [new PointF(11, 12.5f), new PointF(12, 13.5f), new PointF(14, 11)]);
-        }
-        else
-        {
-            g.DrawLine(mark, 12.5f, 10.8f, 12.5f, 13.2f);
-            g.DrawLine(mark, 12.5f, 14, 12.5f, 14.1f);
-        }
+        g.DrawLine(mark, 12.5f, 10.8f, 12.5f, 13.2f);
+        g.DrawLine(mark, 12.5f, 14, 12.5f, 14.1f);
     }
 
     public void Dispose()

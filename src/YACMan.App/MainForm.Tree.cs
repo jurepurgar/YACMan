@@ -106,7 +106,7 @@ public partial class MainForm
     private void UpdateEntryIcon(TreeSelection selection, ConnectionEntry entry, TreeNode node)
     {
         bool hasError = sessionManager.HasError(selection);
-        string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsConnected(selection), hasError);
+        string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsConnected(selection));
         node.ImageKey = node.SelectedImageKey = key;
         node.ToolTipText = hasError ? "Connection error. Select this server for details." : "";
     }
