@@ -25,7 +25,7 @@ public sealed class SshSession : IAsyncDisposable
         FullMode = BoundedChannelFullMode.Wait
     });
     private readonly CancellationTokenSource stopping = new();
-    private readonly object disposeLock = new();
+    private readonly Lock disposeLock = new();
     private Task? reader;
     private Task? writer;
     private Task? disposeTask;

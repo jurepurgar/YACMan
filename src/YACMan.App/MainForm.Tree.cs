@@ -2,7 +2,6 @@ using System.ComponentModel;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
 using YACMan.Core.ConnectionTree;
-using YACMan.Core.Storage;
 
 namespace YACMan.App;
 
@@ -33,26 +32,13 @@ public partial class MainForm
         connectionTree.ContextMenuStrip = treeMenu;
         connectionTree.MouseDown += ConnectionTree_MouseDown;
         connectionTree.NodeMouseDoubleClick += ConnectionTree_NodeMouseDoubleClick;
-        connectionTree.GotFocus += ConnectionTree_FocusChanged;
-        connectionTree.LostFocus += ConnectionTree_FocusChanged;
         connectionTree.SystemColorsChanged += ConnectionTree_SystemColorsChanged;
         connectionTree.Disposed += ConnectionTree_Disposed;
-        UpdateTreeColors();
     }
-
-    private void ConnectionTree_FocusChanged(object? sender, EventArgs e) => UpdateTreeColors();
 
     private void ConnectionTree_SystemColorsChanged(object? sender, EventArgs e)
     {
-        UpdateTreeColors();
         RebuildTreeIcons(connectionTree.DeviceDpi);
-    }
-
-    private void UpdateTreeColors()
-    {
-        connectionTree.BackColor = SystemColors.Window;
-        connectionTree.ForeColor = connectionTree.Focused || SystemInformation.HighContrast
-            ? SystemColors.WindowText : SystemColors.GrayText;
     }
 
     private void InitializeTreeIcons()
@@ -173,7 +159,7 @@ public partial class MainForm
         bool hasSession = sessionManager.HasSession(selection);
         connectItem.Visible = disconnectItem.Visible = isEntry;
         reconnectItem.Visible = isEntry && sessionManager.HasRdpSession(selection);
-        connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !sessionManager.IsBusy && !hasSession;
+        connectItem.Enabled = isEntry && workspace is not null && secrets is not null && !sessionManager.IsOperationInProgress(selection) && !hasSession;
         reconnectItem.Enabled = workspace is not null && secrets is not null && sessionManager.CanReconnect(selection);
         disconnectItem.Enabled = sessionManager.CanDisconnect(selection);
         bool isGroup = selection.GroupId is not null && !isEntry;
@@ -319,9 +305,9 @@ public partial class MainForm
         }
 
         ConnectionGroup group = file.Document.FindGroup(groupId);
-        if (HasActiveSessionInSelection(selection, group))
+        if (HasActiveSessionOrOperationInSelection(selection, group))
         {
-            MessageBox.Show(this, "Disconnect all active servers before deleting them or their group.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Disconnect active servers and wait for pending connections before deleting them or their group.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         string name = selection.EntryId is { } entryId ? group.Entries.First(item => item.Id == entryId).Name : group.Name;
@@ -343,10 +329,10 @@ public partial class MainForm
         }
     }
 
-    private bool HasActiveSessionInSelection(TreeSelection selection, ConnectionGroup group)
+    private bool HasActiveSessionOrOperationInSelection(TreeSelection selection, ConnectionGroup group)
     {
         HashSet<Guid> groupIds = [.. DescendantGroups(group).Select(item => item.Id)];
-        return sessionManager.Selections.Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
+        return sessionManager.Selections.Concat(sessionManager.PendingOperations).Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
             (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }
 

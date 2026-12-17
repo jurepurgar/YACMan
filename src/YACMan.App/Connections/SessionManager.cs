@@ -14,9 +14,7 @@ namespace YACMan.App.Connections;
 internal sealed class SessionManager
 {
     private readonly Panel panel;
-    private readonly Dictionary<TreeSelection, SessionState> sessions = [];
-    private readonly Dictionary<TreeSelection, string> errors = [];
-    private readonly HashSet<TreeSelection> reconnecting = [];
+    private readonly Dictionary<TreeSelection, ConnectionState> connections = [];
     private readonly List<RememberedConnection> unavailableConnections = [];
     private readonly Label progressLabel = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Visible = false, BackColor = SystemColors.Control };
     private readonly Panel errorPanel = new() { Dock = DockStyle.Fill, Visible = false, BackColor = SystemColors.Control, Padding = new Padding(20) };
@@ -24,8 +22,6 @@ internal sealed class SessionManager
     private SessionData remembered = new([]);
     private bool rememberedResolved;
     private TreeSelection? selectedSelection;
-    private TreeSelection? pendingSelection;
-    private string? pendingProgress;
 
     public SessionManager(Panel panel)
     {
@@ -47,29 +43,31 @@ internal sealed class SessionManager
     }
 
     public event Action<TreeSelection>? ConnectionChanged;
-    public event Action<bool>? BusyChanged;
     public event Action<string, string, MessageBoxIcon>? Message;
 
-    public bool IsBusy { get; private set; }
-    public bool HasSessions => sessions.Count > 0;
-    public bool HasPendingCleanup => sessions.Values.Any(state => state.CleanupPending);
-    public IEnumerable<TreeSelection> Selections => sessions.Keys;
+    public bool HasSessions => Sessions.Any();
+    public bool HasPendingOperations => connections.Values.Any(state => state.Operation is not null);
+    public bool HasPendingCleanup => Sessions.Any(state => state.CleanupPending);
+    public IEnumerable<TreeSelection> Selections => connections.Where(pair => pair.Value.Session is not null).Select(pair => pair.Key);
+    public IEnumerable<TreeSelection> PendingOperations => connections.Where(pair => pair.Value.Operation is not null).Select(pair => pair.Key);
     public IReadOnlyList<RememberedConnection> UnavailableConnections => unavailableConnections;
 
-    public bool HasSession(TreeSelection selection) => sessions.ContainsKey(selection);
-    public bool HasError(TreeSelection selection) => errors.ContainsKey(selection);
-    public bool IsConnected(TreeSelection selection) => sessions.TryGetValue(selection, out SessionState? state) && state.Connected;
-    public bool IsReconnecting(TreeSelection selection) => reconnecting.Contains(selection);
+    public bool HasSession(TreeSelection selection) => GetSession(selection) is not null;
+    public bool HasError(TreeSelection selection) => GetConnectionState(selection)?.Error is not null;
+    public bool IsOperationInProgress(TreeSelection selection) => GetConnectionState(selection)?.Operation is not null;
+    public bool HasOperationsInFile(Guid fileId) => PendingOperations.Any(selection => selection.FileId == fileId);
+    public bool IsConnected(TreeSelection selection) => GetSession(selection)?.Connected == true;
+    public bool IsReconnecting(TreeSelection selection) => GetConnectionState(selection)?.Operation?.IsReconnect == true;
     public bool IsConnectedForTree(TreeSelection selection) => IsConnected(selection) || IsReconnecting(selection);
-    public bool CanDisconnect(TreeSelection selection) => !IsBusy && sessions.TryGetValue(selection, out SessionState? state)
-        && !state.CleanupPending && !state.CleanupFailed;
-    public bool HasRdpSession(TreeSelection selection) => sessions.TryGetValue(selection, out SessionState? state) && state.View is RdpSessionView;
-    public bool CanReconnect(TreeSelection selection) => !IsBusy && sessions.TryGetValue(selection, out SessionState? state)
-        && state.View is RdpSessionView && state.Connected && !state.CleanupPending && !state.CleanupFailed;
+    public bool CanDisconnect(TreeSelection selection) => GetSession(selection) is { CleanupPending: false, CleanupFailed: false }
+        && !IsOperationInProgress(selection);
+    public bool HasRdpSession(TreeSelection selection) => GetSession(selection)?.View is RdpSessionView;
+    public bool CanReconnect(TreeSelection selection) => GetSession(selection) is { View: RdpSessionView, Connected: true, CleanupPending: false, CleanupFailed: false }
+        && !IsOperationInProgress(selection);
 
     public void UpdateDisplayName(TreeSelection selection, string name)
     {
-        if (sessions.TryGetValue(selection, out SessionState? state))
+        if (GetSession(selection) is { } state)
         {
             state.DisplayName = name;
         }
@@ -84,9 +82,11 @@ internal sealed class SessionManager
     public void RetainErrors(IEnumerable<TreeSelection> availableSelections)
     {
         HashSet<TreeSelection> available = [.. availableSelections];
-        foreach (TreeSelection selection in errors.Keys.Where(selection => !available.Contains(selection)).ToArray())
+        foreach (KeyValuePair<TreeSelection, ConnectionState> pair in connections
+            .Where(pair => pair.Value.Error is not null && !available.Contains(pair.Key)).ToArray())
         {
-            errors.Remove(selection);
+            pair.Value.Error = null;
+            RemoveEmptyState(pair.Key, pair.Value);
         }
     }
 
@@ -115,7 +115,7 @@ internal sealed class SessionManager
     public SessionData Capture(WindowPlacement mainWindow, int treeWidth)
     {
         IEnumerable<RememberedConnection> retained = rememberedResolved ? unavailableConnections : remembered.Connections;
-        RememberedConnection[] connected = [.. sessions.Values.Where(state => state.Connected && state.Selection.EntryId is not null)
+        RememberedConnection[] connected = [.. Sessions.Where(state => state.Connected && state.Selection.EntryId is not null)
             .Select(state => new RememberedConnection(state.Selection.FileId, state.Selection.EntryId!.Value))
             .Concat(retained).Distinct()];
         return new(connected, mainWindow, treeWidth);
@@ -124,12 +124,11 @@ internal sealed class SessionManager
     public async Task ConnectAsync(TreeSelection selection, string name, WorkspaceSession workspaceSession, SecretStore secrets,
         Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt)
     {
-        ConnectionWorkspace workspace = workspaceSession.Workspace;
-        if (IsBusy || selection.EntryId is not { } entryId)
+        if (selection.EntryId is not { } entryId || IsOperationInProgress(selection))
         {
             return;
         }
-        if (sessions.TryGetValue(selection, out SessionState? existing))
+        if (GetSession(selection) is { } existing)
         {
             ShowSelection(selection);
             if (existing.CleanupFailed && !HasError(selection))
@@ -140,16 +139,23 @@ internal sealed class SessionManager
         }
 
         ClearError(selection);
+        ConnectionOperation operation = StartOperation(selection, "Getting credentials...", isReconnect: false);
+        await ConnectCoreAsync(selection, entryId, name, workspaceSession, secrets, prompt, operation);
+    }
+
+    private async Task ConnectCoreAsync(TreeSelection selection, Guid entryId, string name, WorkspaceSession workspaceSession, SecretStore secrets,
+        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, ConnectionOperation operation)
+    {
         SessionState? state = null;
         ConnectionType? type = null;
-        IsBusy = true;
-        BusyChanged?.Invoke(true);
+        bool awaitingRdpConnection = false;
         try
         {
-            pendingSelection = selection;
-            pendingProgress = "Getting credentials...";
-            ShowSelection(selection);
-            progressLabel.Refresh();
+            ConnectionWorkspace workspace = workspaceSession.Workspace;
+            if (operation.IsReconnect)
+            {
+                UpdateOperationProgress(selection, operation, "Getting credentials...");
+            }
             type = workspace.Files.First(file => file.Id == selection.FileId).FindEntry(entryId).ConnectionType;
             SshConnectionPlan? sshPlan = type == ConnectionType.Ssh ? SshConnectionPlan.Create(workspace, selection.FileId, entryId) : null;
             RdpConnectionPlan? rdpPlan = type != ConnectionType.Ssh ? RdpConnectionPlan.Create(workspace, selection.FileId, entryId) : null;
@@ -159,9 +165,7 @@ internal sealed class SessionManager
                 {
                     if (sourceId == ConnectionCredentialsResolver.LapsSourceId)
                     {
-                        pendingProgress = "Getting LAPS credentials...";
-                        ShowSelection(selectedSelection);
-                        progressLabel.Refresh();
+                        UpdateOperationProgress(selection, operation, "Getting LAPS credentials...");
                     }
                 });
             if (credentials is null)
@@ -176,12 +180,12 @@ internal sealed class SessionManager
                     throw new InvalidOperationException("Configure a username and password for this SSH connection.");
                 }
                 string sshUsername = SshConnectionPlan.FormatUsername(credentials.Username, credentials.Domain);
-                pendingProgress = "Connecting to server over SSH...";
+                UpdateOperationProgress(selection, operation, "Connecting to server over SSH...");
                 TerminalControl terminal = new() { Dock = DockStyle.Fill, Visible = false };
                 state = new(selection, terminal, name);
-                sessions.Add(selection, state);
+                GetOrCreateState(selection).Session = state;
                 panel.Controls.Add(terminal);
-                ShowSelection(selection);
+                ShowSelection(selectedSelection);
                 panel.PerformLayout();
                 int columns = terminal.Columns, rows = terminal.Rows;
                 SshSession ssh = await Task.Run(() => SshSession.ConnectAsync(sshPlan.Host, sshPlan.Connection.Port,
@@ -214,25 +218,23 @@ internal sealed class SessionManager
                 }), error => panel.BeginInvoke(() => _ = DisconnectSshAsync(sshState, error)));
                 ssh.Resize(terminal.Columns, terminal.Rows);
                 state.Connected = true;
-                ConnectionChanged?.Invoke(selection);
-                terminal.Focus();
+                if (selectedSelection == selection)
+                {
+                    terminal.Focus();
+                }
                 return;
             }
             RdpConnectionPlan plan = rdpPlan ?? throw new InvalidOperationException("The RDP connection plan is unavailable.");
-            pendingProgress = "Connecting to server over RDP...";
-            ShowSelection(selectedSelection);
-            progressLabel.Refresh();
+            UpdateOperationProgress(selection, operation, "Connecting to server over RDP...");
             RdpSessionView view = new() { Dock = DockStyle.Fill, Visible = false };
             state = new(selection, view, name);
-            sessions.Add(selection, state);
+            GetOrCreateState(selection).Session = state;
             view.Connected += Session_Connected;
             view.Disconnected += Session_Disconnected;
             view.DisplayResizeStatusChanged += Session_DisplayResizeStatusChanged;
             view.SettingUnavailable += Session_SettingUnavailable;
             panel.Controls.Add(view);
-            pendingSelection = null;
-            pendingProgress = null;
-            ShowSelection(selection);
+            ShowSelection(selectedSelection);
             panel.PerformLayout();
             progressLabel.Refresh();
             if (view.ClientWarning is not null)
@@ -240,6 +242,7 @@ internal sealed class SessionManager
                 Message?.Invoke($"{name}: {view.ClientWarning}", "RDP client selection", MessageBoxIcon.Warning);
             }
             view.Connect(plan, credentials);
+            awaitingRdpConnection = true;
         }
         catch (SshHostKeyRejectedException ex)
         {
@@ -275,7 +278,7 @@ internal sealed class SessionManager
                     if (state.Ssh is not null)
                     {
                         await DisconnectSshAsync(state, null);
-                        if (state.CleanupFailed && errors.TryGetValue(selection, out string? cleanupMessage))
+                        if (state.CleanupFailed && GetConnectionState(selection)?.Error is { } cleanupMessage)
                         {
                             message += $"\n\n{cleanupMessage}";
                         }
@@ -295,11 +298,10 @@ internal sealed class SessionManager
         }
         finally
         {
-            pendingSelection = null;
-            pendingProgress = null;
-            ShowSelection(selectedSelection);
-            IsBusy = false;
-            BusyChanged?.Invoke(false);
+            if (!awaitingRdpConnection)
+            {
+                FinishOperation(selection, operation);
+            }
         }
     }
 
@@ -310,19 +312,20 @@ internal sealed class SessionManager
         {
             panel.Controls.Add(progressLabel);
         }
-        foreach (SessionState state in sessions.Values)
+        foreach (SessionState state in Sessions)
         {
             if (state.Selection != selected && !state.View.IsDisposed)
             {
                 state.View.Visible = false;
             }
         }
-        string? progress = selected is not null && selected == pendingSelection ? pendingProgress : null;
-        if (selected is not null && sessions.TryGetValue(selected, out SessionState? active) && !active.View.IsDisposed)
+        ConnectionState? selectedState = selected is not null ? GetConnectionState(selected) : null;
+        string? progress = selectedState?.Operation?.Progress;
+        if (selectedState?.Session is { } active && !active.View.IsDisposed)
         {
             active.View.Visible = true;
             active.View.BringToFront();
-            if (!active.Connected && !active.CleanupPending && !active.CleanupFailed)
+            if (progress is null && !active.Connected && !active.CleanupPending && !active.CleanupFailed)
             {
                 progress = active.View is TerminalControl ? "Connecting to server over SSH..." : "Connecting to server over RDP...";
             }
@@ -333,7 +336,7 @@ internal sealed class SessionManager
             progressLabel.Text = progress;
             progressLabel.BringToFront();
         }
-        if (selected is not null && errors.TryGetValue(selected, out string? error))
+        if (selectedState?.Error is { } error)
         {
             errorText.Text = error;
             errorPanel.Visible = true;
@@ -347,43 +350,69 @@ internal sealed class SessionManager
 
     private void ShowError(TreeSelection selection, string title, string message)
     {
-        errors[selection] = $"{title}{Environment.NewLine}{Environment.NewLine}{message}";
+        GetOrCreateState(selection).Error = $"{title}{Environment.NewLine}{Environment.NewLine}{message}";
         ConnectionChanged?.Invoke(selection);
         ShowSelection(selectedSelection);
     }
 
     private void ClearError(TreeSelection selection)
     {
-        if (errors.Remove(selection))
+        if (GetConnectionState(selection) is { Error: not null } state)
         {
+            state.Error = null;
+            RemoveEmptyState(selection, state);
             ConnectionChanged?.Invoke(selection);
+        }
+    }
+
+    private ConnectionOperation StartOperation(TreeSelection selection, string progress, bool isReconnect)
+    {
+        ConnectionOperation operation = new(progress, isReconnect);
+        GetOrCreateState(selection).Operation = operation;
+        ShowSelection(selectedSelection);
+        return operation;
+    }
+
+    private void UpdateOperationProgress(TreeSelection selection, ConnectionOperation operation, string progress)
+    {
+        operation.Progress = progress;
+        if (selectedSelection == selection && ReferenceEquals(GetConnectionState(selection)?.Operation, operation))
+        {
+            ShowSelection(selectedSelection);
+            progressLabel.Refresh();
+        }
+    }
+
+    private void FinishOperation(TreeSelection selection, ConnectionOperation? operation)
+    {
+        if (operation is not null && GetConnectionState(selection) is { } state && ReferenceEquals(state.Operation, operation))
+        {
+            state.Operation = null;
+            RemoveEmptyState(selection, state);
+            ConnectionChanged?.Invoke(selection);
+            ShowSelection(selectedSelection);
         }
     }
 
     public async Task ReconnectAsync(TreeSelection selection, WorkspaceSession workspaceSession, SecretStore secrets,
         Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt)
     {
-        if (!CanReconnect(selection) || !sessions.TryGetValue(selection, out SessionState? state) || state.View is not RdpSessionView view)
+        if (selection.EntryId is not { } entryId || !CanReconnect(selection) || GetSession(selection) is not { View: RdpSessionView view } state)
         {
             return;
         }
 
+        ConnectionOperation operation = StartOperation(selection, "Reconnecting to server over RDP...", isReconnect: true);
         string name = state.DisplayName;
         TaskCompletionSource<bool> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         state.DisconnectCompletion = completion;
         bool disconnected = false;
-        bool awaitingConnection = false;
-        reconnecting.Add(selection);
+        bool handedOff = false;
         try
         {
-            IsBusy = true;
-            BusyChanged?.Invoke(true);
             try
             {
                 ClearError(selection);
-                pendingSelection = selection;
-                pendingProgress = "Reconnecting to server over RDP...";
-                ShowSelection(selectedSelection);
                 if (!view.Disconnect())
                 {
                     Session_Disconnected(view, new RdpDisconnectInfo(0));
@@ -397,40 +426,27 @@ internal sealed class SessionManager
             finally
             {
                 state.DisconnectCompletion = null;
-                pendingSelection = null;
-                pendingProgress = null;
                 ShowSelection(selectedSelection);
-                IsBusy = false;
-                BusyChanged?.Invoke(false);
             }
 
             if (disconnected && !panel.IsDisposed)
             {
-                await ConnectAsync(selection, name, workspaceSession, secrets, prompt);
-                awaitingConnection = sessions.TryGetValue(selection, out SessionState? replacement) &&
-                    !ReferenceEquals(replacement, state) && !replacement.Connected && !replacement.CleanupPending && !replacement.CleanupFailed;
+                handedOff = true;
+                await ConnectCoreAsync(selection, entryId, name, workspaceSession, secrets, prompt, operation);
             }
         }
         finally
         {
-            if (!awaitingConnection)
+            if (!handedOff)
             {
-                FinishReconnect(selection);
+                FinishOperation(selection, operation);
             }
-        }
-    }
-
-    private void FinishReconnect(TreeSelection selection)
-    {
-        if (reconnecting.Remove(selection))
-        {
-            ConnectionChanged?.Invoke(selection);
         }
     }
 
     public void Disconnect(TreeSelection selection)
     {
-        if (!CanDisconnect(selection) || !sessions.TryGetValue(selection, out SessionState? state))
+        if (!CanDisconnect(selection) || GetSession(selection) is not { } state)
         {
             return;
         }
@@ -439,6 +455,7 @@ internal sealed class SessionManager
             _ = DisconnectSshAsync(state, null);
             return;
         }
+        ConnectionOperation operation = StartOperation(selection, "Disconnecting from server...", isReconnect: false);
         try
         {
             RdpSessionView view = (RdpSessionView)state.View;
@@ -450,6 +467,7 @@ internal sealed class SessionManager
         catch (Exception ex) when (ex is COMException or InvalidOperationException)
         {
             ShowError(state.Selection, "RDP disconnect failed", $"{state.DisplayName}: {ex.Message}");
+            FinishOperation(selection, operation);
         }
     }
 
@@ -458,7 +476,7 @@ internal sealed class SessionManager
 
     private async Task DisconnectSshCoreAsync(SessionState state, Exception? error)
     {
-        if (state.CleanupPending || state.CleanupFailed || !sessions.TryGetValue(state.Selection, out SessionState? current) || !ReferenceEquals(state, current))
+        if (state.CleanupPending || state.CleanupFailed || !ReferenceEquals(GetSession(state.Selection), state))
         {
             return;
         }
@@ -492,7 +510,7 @@ internal sealed class SessionManager
 
     public async Task<bool> ShutdownSshAsync()
     {
-        foreach (SessionState state in sessions.Values.Where(item => item.Ssh is not null).ToArray())
+        foreach (SessionState state in Sessions.Where(item => item.Ssh is not null).ToArray())
         {
             await DisconnectSshAsync(state, null);
             if (state.CleanupFailed)
@@ -503,7 +521,7 @@ internal sealed class SessionManager
         return true;
     }
 
-    private SessionState? FindSession(object? sender) => sessions.Values.FirstOrDefault(state => ReferenceEquals(state.View, sender));
+    private SessionState? FindSession(object? sender) => Sessions.FirstOrDefault(state => ReferenceEquals(state.View, sender));
 
     private void DisposeSession(SessionState state)
     {
@@ -515,7 +533,11 @@ internal sealed class SessionManager
             view.SettingUnavailable -= Session_SettingUnavailable;
         }
         state.View.Dispose();
-        sessions.Remove(state.Selection);
+        if (GetConnectionState(state.Selection) is { } connection && ReferenceEquals(connection.Session, state))
+        {
+            connection.Session = null;
+            RemoveEmptyState(state.Selection, connection);
+        }
     }
 
     private void Session_Connected(object? sender, EventArgs e)
@@ -523,9 +545,16 @@ internal sealed class SessionManager
         if (FindSession(sender) is { CleanupPending: false, CleanupFailed: false } state)
         {
             state.Connected = true;
-            reconnecting.Remove(state.Selection);
-            ShowSelection(selectedSelection);
-            ConnectionChanged?.Invoke(state.Selection);
+            ConnectionOperation? operation = GetConnectionState(state.Selection)?.Operation;
+            if (operation is not null)
+            {
+                FinishOperation(state.Selection, operation);
+            }
+            else
+            {
+                ShowSelection(selectedSelection);
+                ConnectionChanged?.Invoke(state.Selection);
+            }
         }
     }
 
@@ -536,13 +565,17 @@ internal sealed class SessionManager
             return;
         }
         state.Connected = false;
-        if (state.DisconnectCompletion is null)
-        {
-            reconnecting.Remove(state.Selection);
-        }
-        ConnectionChanged?.Invoke(state.Selection);
         state.CleanupPending = true;
-        ShowSelection(selectedSelection);
+        ConnectionOperation? operation = state.DisconnectCompletion is null ? GetConnectionState(state.Selection)?.Operation : null;
+        if (operation is not null)
+        {
+            FinishOperation(state.Selection, operation);
+        }
+        else
+        {
+            ConnectionChanged?.Invoke(state.Selection);
+            ShowSelection(selectedSelection);
+        }
         await Task.Yield();
         if (panel.IsDisposed)
         {
@@ -604,6 +637,43 @@ internal sealed class SessionManager
         {
             ShowError(state.Selection, "RDP display resize failed", $"{state.DisplayName}: {error}");
         }
+    }
+
+    private ConnectionState? GetConnectionState(TreeSelection selection) => connections.GetValueOrDefault(selection);
+
+    private ConnectionState GetOrCreateState(TreeSelection selection)
+    {
+        if (!connections.TryGetValue(selection, out ConnectionState? state))
+        {
+            state = new();
+            connections.Add(selection, state);
+        }
+        return state;
+    }
+
+    private SessionState? GetSession(TreeSelection selection) => GetConnectionState(selection)?.Session;
+
+    private IEnumerable<SessionState> Sessions => connections.Values.Select(state => state.Session).OfType<SessionState>();
+
+    private void RemoveEmptyState(TreeSelection selection, ConnectionState state)
+    {
+        if (state.Session is null && state.Error is null && state.Operation is null)
+        {
+            connections.Remove(selection);
+        }
+    }
+
+    private sealed class ConnectionState
+    {
+        public SessionState? Session { get; set; }
+        public string? Error { get; set; }
+        public ConnectionOperation? Operation { get; set; }
+    }
+
+    private sealed class ConnectionOperation(string progress, bool isReconnect)
+    {
+        public string Progress { get; set; } = progress;
+        public bool IsReconnect { get; } = isReconnect;
     }
 
     private sealed class SessionState(TreeSelection selection, Control view, string displayName)

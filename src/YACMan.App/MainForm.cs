@@ -32,7 +32,6 @@ public partial class MainForm : Form
         Icon = ApplicationIcon;
         sessionManager = new(sessionPanel);
         sessionManager.ConnectionChanged += SessionManager_ConnectionChanged;
-        sessionManager.BusyChanged += SessionManager_BusyChanged;
         sessionManager.Message += SessionManager_Message;
         InitializeTreeIcons();
         InitializeTreeCommands();
@@ -234,7 +233,7 @@ public partial class MainForm : Form
             e.Cancel = true;
             return;
         }
-        if (sessionManager.IsBusy || sessionManager.HasPendingCleanup)
+        if (sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup)
         {
             e.Cancel = true;
             MessageBox.Show(this, "A connection or disconnection is in progress. Please wait before closing YACMan.",
@@ -421,9 +420,9 @@ public partial class MainForm : Form
 
         if (SelectedFile() is { } file)
         {
-            if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id))
+            if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id) || sessionManager.HasOperationsInFile(file.Document.Id))
             {
-                MessageBox.Show(this, "Disconnect all active servers in this file before closing it.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Disconnect active servers and wait for pending connections in this file before closing it.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (ConfirmSaveChanges(file))
@@ -629,7 +628,7 @@ public partial class MainForm : Form
 
     private async Task ConnectSelectedAsync()
     {
-        if (sessionManager.IsBusy || workspace is null || secrets is null)
+        if (workspace is null || secrets is null)
         {
             return;
         }
@@ -655,12 +654,6 @@ public partial class MainForm : Form
     }
 
     private void ShowSelectedSession() => sessionManager.ShowSelection(connectionTree.SelectedNode?.Tag as TreeSelection);
-
-    private void SessionManager_BusyChanged(bool busy)
-    {
-        connectionTree.Enabled = !busy;
-        menuStrip.Enabled = !busy;
-    }
 
     private void SessionManager_Message(string message, string title, MessageBoxIcon icon)
     {
