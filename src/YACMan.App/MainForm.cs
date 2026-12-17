@@ -575,10 +575,10 @@ public partial class MainForm : Form
             node.Nodes.Add(CreateGroupNode(file, child, groupPath));
         }
         foreach (ConnectionEntry entry in ServerOrdering.Order(group.Entries, workspace!.ServerSortOrder,
-            entry => sessionManager.IsConnected(new(fileId, group.Id, entry.Id))))
+            entry => sessionManager.IsConnectedForTree(new(fileId, group.Id, entry.Id))))
         {
             TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
-            bool connected = sessionManager.IsConnected(entrySelection);
+            bool connected = sessionManager.IsConnectedForTree(entrySelection);
             bool hasError = sessionManager.HasError(entrySelection);
             sessionManager.UpdateDisplayName(entrySelection, $"{entry.Name} ({groupPath})");
             string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected);

@@ -89,6 +89,11 @@ public partial class MainForm
 
     private void SessionManager_ConnectionChanged(TreeSelection selection)
     {
+        if (sessionManager.IsReconnecting(selection))
+        {
+            return;
+        }
+
         ConnectionDocument? document = workspace?.Files.FirstOrDefault(file => file.Document.Id == selection.FileId)?.Document;
         if (document is null || selection.EntryId is not { } entryId || FindEntryNode(selection) is not { } node)
         {
@@ -119,7 +124,7 @@ public partial class MainForm
         }
 
         int index = ServerOrdering.Order(group.Entries, ServerSortOrder.Status,
-            item => sessionManager.IsConnected(new(selection.FileId, group.Id, item.Id)))
+            item => sessionManager.IsConnectedForTree(new(selection.FileId, group.Id, item.Id)))
             .Select((item, position) => (item.Id, position)).First(item => item.Id == selection.EntryId).position;
         if (node.Index == index)
         {
