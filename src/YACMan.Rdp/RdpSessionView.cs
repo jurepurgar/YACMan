@@ -5,6 +5,7 @@ using AxMSTSCLib;
 using MSTSCLib;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
 
 namespace YACMan.Rdp;
 
@@ -64,7 +65,8 @@ public sealed class RdpSessionView : UserControl
     private IMsRdpClient9 Client => host.GetOcx() as IMsRdpClient9
         ?? throw new InvalidOperationException("The RDP control does not support the required client 9 interface.");
 
-    public void Connect(RdpConnectionPlan plan, ResolvedCredentials credentials)
+    public void Connect(RdpConnectionPlan plan, ResolvedCredentials credentials, SecretValue? gatewayToken = null,
+        ResolvedCredentials? gatewayCredentials = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(credentials);
@@ -91,7 +93,65 @@ public sealed class RdpSessionView : UserControl
             client.SecuredSettings2.WorkDir = plan.Connection.WorkingDirectory;
         }
 
-        client.TransportSettings.GatewayUsageMethod = 0;
+        bool hasExplicitGateway = !string.IsNullOrWhiteSpace(plan.Gateway.Hostname);
+        client.TransportSettings.GatewayProfileUsageMethod = hasExplicitGateway ? 1u : 0u;
+        client.TransportSettings.GatewayUsageMethod = plan.Gateway.Usage switch
+        {
+            RdpGatewayUsage.Never => 0,
+            RdpGatewayUsage.Always => 1,
+            RdpGatewayUsage.Detect => 2,
+            _ => throw new ArgumentOutOfRangeException(nameof(plan))
+        };
+        if (hasExplicitGateway)
+        {
+            client.TransportSettings.GatewayHostname = plan.Gateway.Hostname;
+        }
+        if (plan.Gateway.Usage != RdpGatewayUsage.Never)
+        {
+            bool separateCredentials = plan.Gateway.Credentials is RdpGatewayCredentials.Profile or RdpGatewayCredentials.AccessToken
+                or RdpGatewayCredentials.DirectPassword or RdpGatewayCredentials.DirectToken;
+            if (separateCredentials && gatewayToken is not null)
+            {
+                string cookie = RdpGatewayCookie.Protect(gatewayToken.Bytes.Span);
+                client.TransportSettings3.GatewayEncryptedAuthCookie = cookie;
+                client.TransportSettings3.GatewayEncryptedAuthCookieSize = (uint)cookie.Length;
+                client.TransportSettings3.GatewayCredsSource = 5;
+            }
+            else
+            {
+                client.TransportSettings.GatewayCredsSource = plan.Gateway.Credentials switch
+                {
+                    RdpGatewayCredentials.Connection or RdpGatewayCredentials.Profile or RdpGatewayCredentials.AccessToken or
+                        RdpGatewayCredentials.DirectPassword or RdpGatewayCredentials.DirectToken => 0,
+                    RdpGatewayCredentials.SmartCard => 1,
+                    _ => throw new ArgumentOutOfRangeException(nameof(plan))
+                };
+                ResolvedCredentials? gatewayPassword = plan.Gateway.Credentials switch
+                {
+                    RdpGatewayCredentials.Connection when credentials.Password is not null => credentials,
+                    RdpGatewayCredentials.Profile or RdpGatewayCredentials.AccessToken or RdpGatewayCredentials.DirectPassword or RdpGatewayCredentials.DirectToken => gatewayCredentials ?? throw new InvalidOperationException("The gateway credentials are required."),
+                    _ => null
+                };
+                if (gatewayPassword is not null)
+                {
+                    if (gatewayPassword.Username is null || gatewayPassword.Password is null)
+                    {
+                        throw new InvalidOperationException("The gateway username and password are required.");
+                    }
+                    client.TransportSettings2.GatewayCredSharing = 0;
+                    client.TransportSettings2.GatewayUsername = gatewayPassword.Username;
+                    if (gatewayPassword.Domain is not null)
+                    {
+                        client.TransportSettings2.GatewayDomain = gatewayPassword.Domain;
+                    }
+                    client.TransportSettings2.GatewayPassword = new UTF8Encoding(false, true).GetString(gatewayPassword.Password.Bytes.Span);
+                }
+                else if (plan.Gateway.Credentials == RdpGatewayCredentials.Connection)
+                {
+                    client.TransportSettings2.GatewayCredSharing = 1;
+                }
+            }
+        }
         client.AdvancedSettings7.EnableCredSspSupport = plan.Security.EnableCredSsp;
         RdpLocalResources.Apply(client, plan.Resources);
         if (plan.Resources.WebAuthn)

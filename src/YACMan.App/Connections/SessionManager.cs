@@ -225,6 +225,19 @@ internal sealed class SessionManager
                 return;
             }
             RdpConnectionPlan plan = rdpPlan ?? throw new InvalidOperationException("The RDP connection plan is unavailable.");
+            RdpGatewaySettings gateway = RdpGatewayCredentialsResolver.ResolveProfile(workspace, selection.FileId, plan.Gateway, secrets);
+            using SecretValue? gatewayToken = gateway is { Usage: not RdpGatewayUsage.Never, Credentials: RdpGatewayCredentials.AccessToken or RdpGatewayCredentials.DirectToken }
+                ? await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, selection.FileId, gateway, secrets, prompt) : null;
+            if (gateway is { Usage: not RdpGatewayUsage.Never, Credentials: RdpGatewayCredentials.AccessToken or RdpGatewayCredentials.DirectToken } && gatewayToken is null)
+            {
+                return;
+            }
+            using ResolvedCredentials? gatewayCredentials = gateway is { Usage: not RdpGatewayUsage.Never, Credentials: RdpGatewayCredentials.Profile or RdpGatewayCredentials.DirectPassword }
+                ? await RdpGatewayCredentialsResolver.ResolvePasswordAsync(workspace, selection.FileId, gateway, secrets, prompt) : null;
+            if (gateway is { Usage: not RdpGatewayUsage.Never, Credentials: RdpGatewayCredentials.Profile or RdpGatewayCredentials.DirectPassword } && gatewayCredentials is null)
+            {
+                return;
+            }
             UpdateOperationProgress(selection, operation, "Connecting to server over RDP...");
             RdpSessionView view = new() { Dock = DockStyle.Fill, Visible = false };
             state = new(selection, view, name);
@@ -241,7 +254,7 @@ internal sealed class SessionManager
             {
                 Message?.Invoke($"{name}: {view.ClientWarning}", "RDP client selection", MessageBoxIcon.Warning);
             }
-            view.Connect(plan, credentials);
+            view.Connect(plan, credentials, gatewayToken, gatewayCredentials);
             awaitingRdpConnection = true;
         }
         catch (SshHostKeyRejectedException ex)

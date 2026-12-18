@@ -1,3 +1,5 @@
+using YACMan.Core.ConnectionSettings.Rdp;
+
 namespace YACMan.Core.ConnectionTree;
 
 public enum SettingsSourceKind { ProtocolDefault, Global, File, Node }
@@ -24,7 +26,8 @@ public sealed class ConnectionWorkspace
             }
         }
         GlobalDefaults = globalDefaults ?? SettingsOverrides.Empty;
-        if (GlobalDefaults.Credentials?.DirectSecret is { FileId: not null })
+        if (GlobalDefaults.Credentials?.DirectSecret is { FileId: not null } ||
+            GlobalDefaults.GetSection<RdpGatewaySettings>()?.DirectSecret is { FileId: not null })
         {
             throw new ArgumentException("Global credentials must use a global secret.", nameof(globalDefaults));
         }

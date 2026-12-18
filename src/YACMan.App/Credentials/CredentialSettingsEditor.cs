@@ -8,7 +8,7 @@ namespace YACMan.App.Credentials;
 
 internal sealed class CredentialSettingsEditor : TableLayoutPanel
 {
-    private enum CredentialMode { Inherit, None, Profile, Direct, Laps }
+    private enum CredentialMode { Inherit, None, Profile, Direct, Laps, GatewayToken }
     private sealed record Choice(string Text, CredentialMode Mode, ProfileReference? Reference = null)
     {
         public override string ToString() => Text;
@@ -34,18 +34,24 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
     private readonly ProfileSelection? original;
     private readonly SecretStore secrets;
     private readonly bool profileEditor;
+    private readonly SecretKind? fixedKind;
 
     public CredentialSettingsEditor(SettingsEditingContext context, ProfileSelection? original, SecretStore secrets)
         : this(context, original, secrets, false)
     {
     }
 
-    public CredentialSettingsEditor(SettingsEditingContext context, ProfileSelection? original, SecretStore secrets, bool profileEditor)
+    public CredentialSettingsEditor(SettingsEditingContext context, ProfileSelection? original, SecretStore secrets, bool profileEditor, SecretKind? fixedKind = null)
     {
+        if (fixedKind is not (null or SecretKind.UsernamePassword or SecretKind.GatewayToken) || (fixedKind is not null && !profileEditor))
+        {
+            throw new ArgumentException("Fixed credentials must be a password or gateway token.", nameof(fixedKind));
+        }
         this.context = context;
         this.original = original;
         this.secrets = secrets;
         this.profileEditor = profileEditor;
+        this.fixedKind = fixedKind;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Dock = DockStyle.Top;
@@ -62,7 +68,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         lapsIdentity.Items.AddRange(["Current Windows account", "Specified lookup account"]);
         lapsIdentity.SelectedIndex = 0;
         PopulateCredentials();
-        DialogLayout.AddRow(this, "Credentials:", credentialBox);
+        Label credentialLabel = DialogLayout.AddRow(this, "Credentials:", credentialBox);
+        credentialLabel.Visible = credentialBox.Visible = fixedKind is null;
         DialogLayout.AddRow(this, "", credentialSource);
         DialogLayout.AddRow(this, "", credentialSummary);
         DialogLayout.AddRow(this, "", replaceDirect);
@@ -74,20 +81,21 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         passwordModeLabel = DialogLayout.AddRow(this, "Password handling:", passwordModeBox);
         DialogLayout.AddRow(this, "", credentialExplanation);
         DialogLayout.AddRow(this, "", featureNotice);
-        credentialBox.SizeChanged += CredentialBox_SizeChanged;
+        Control widthReference = fixedKind is null ? credentialBox : passwordModeBox;
+        widthReference.SizeChanged += WidthReference_SizeChanged;
         credentialBox.SelectedIndexChanged += (_, _) => UpdateControls();
         lapsIdentity.SelectedIndexChanged += (_, _) => UpdateControls();
         replaceDirect.CheckedChanged += (_, _) => UpdateControls();
         passwordModeBox.SelectedIndexChanged += (_, _) => UpdateControls();
-        CredentialBox_SizeChanged(credentialBox, EventArgs.Empty);
+        WidthReference_SizeChanged(widthReference, EventArgs.Empty);
         UpdateControls();
     }
 
-    private void CredentialBox_SizeChanged(object? sender, EventArgs e)
+    private void WidthReference_SizeChanged(object? sender, EventArgs e)
     {
-        if (credentialBox.Width > 0)
+        if (sender is Control { Width: > 0 } reference)
         {
-            Size maximumSize = new(credentialBox.Width, 0);
+            Size maximumSize = new(reference.Width, 0);
             credentialSource.MaximumSize = maximumSize;
             credentialSummary.MaximumSize = maximumSize;
             credentialExplanation.MaximumSize = maximumSize;
@@ -104,36 +112,50 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             }
             credentialBox.Items.Add(new Choice("No credentials", CredentialMode.None));
         }
-        credentialBox.Items.Add(new Choice("Username and password", CredentialMode.Direct));
+        if (fixedKind != SecretKind.GatewayToken)
+        {
+            credentialBox.Items.Add(new Choice("Username and password", CredentialMode.Direct));
+        }
+        if (profileEditor && fixedKind != SecretKind.UsernamePassword)
+        {
+            credentialBox.Items.Add(new Choice("RD Gateway access token", CredentialMode.GatewayToken));
+        }
         bool lapsAvailable = ExternalCredentialSources.IsAvailable(ExternalCredentialSources.Laps);
-        if (lapsAvailable || original?.Laps is not null)
+        if (fixedKind is null && (lapsAvailable || original?.Laps is not null))
         {
             credentialBox.Items.Add(new Choice(lapsAvailable ? "LAPS" : "LAPS (provider unavailable)", CredentialMode.Laps));
         }
         if (!profileEditor)
         {
+            IReadOnlyList<ProtectedSecret> snapshot = secrets.Snapshot();
             foreach (CredentialProfile profile in context.Workspace.GlobalProfiles)
             {
-                credentialBox.Items.Add(new Choice($"{profile.Name} (global, {profile.Id})", CredentialMode.Profile, new(profile.Id)));
+                if (CredentialProfileKindResolver.GetKind(profile, null, snapshot) is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps)
+                {
+                    credentialBox.Items.Add(new Choice($"{profile.Name} (global, {profile.Id})", CredentialMode.Profile, new(profile.Id)));
+                }
             }
 
             if (context.Level != SettingsEditingLevel.Global)
             {
                 foreach (CredentialProfile profile in context.Workspace.Files.First(file => file.Id == context.FileId).Profiles)
                 {
-                    credentialBox.Items.Add(new Choice($"{profile.Name} (file, {profile.Id})", CredentialMode.Profile, new(profile.Id, context.FileId)));
+                    if (CredentialProfileKindResolver.GetKind(profile, context.FileId, snapshot) is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps)
+                    {
+                        credentialBox.Items.Add(new Choice($"{profile.Name} (file, {profile.Id})", CredentialMode.Profile, new(profile.Id, context.FileId)));
+                    }
                 }
             }
         }
         Choice? selected = original is null ? credentialBox.Items.Cast<Choice>().First() : original.Laps is not null
             ? credentialBox.Items.Cast<Choice>().First(item => item.Mode == CredentialMode.Laps)
-            : original.DirectSecret is not null ? credentialBox.Items.Cast<Choice>().First(item => item.Mode == CredentialMode.Direct)
+            : original.DirectSecret is not null ? credentialBox.Items.Cast<Choice>().First(item => item.Mode == OriginalDirectMode())
             : original.Reference is null ? credentialBox.Items.Cast<Choice>().First(item => item.Mode == (profileEditor ? CredentialMode.Direct : CredentialMode.None))
             : credentialBox.Items.Cast<Choice>().FirstOrDefault(item => item.Reference == original.Reference);
         if (selected is null)
         {
             ProfileReference missing = original?.Reference ?? throw new InvalidOperationException("Direct credentials are only supported on connections.");
-            selected = new($"Missing profile ({missing.ProfileId}, scope {missing.FileId?.ToString() ?? "global"})", CredentialMode.Profile, missing);
+            selected = new($"Unavailable or incompatible profile ({missing.ProfileId}, scope {missing.FileId?.ToString() ?? "global"})", CredentialMode.Profile, missing);
             credentialBox.Items.Add(selected);
         }
         credentialBox.SelectedItem = selected;
@@ -164,16 +186,24 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
                 passwordModeBox.SelectedItem = saved;
             }
             replaceDirect.Text = existing is null ? "Missing secret: replace credential settings"
-                : existing.Kind != SecretKind.UsernamePassword ? "Wrong secret type: replace credential settings"
-                : "Replace saved credential settings";
+                : fixedKind is { } expected && existing.Kind != expected ||
+                  fixedKind is null && existing.Kind != SecretKind.UsernamePassword && !(profileEditor && existing.Kind == SecretKind.GatewayToken)
+                    ? "Wrong secret type: replace credential settings"
+                    : "Replace saved credential settings";
         }
     }
+
+    private CredentialMode OriginalDirectMode() => fixedKind == SecretKind.GatewayToken ||
+        (fixedKind is null && profileEditor && original?.DirectSecret is { } reference &&
+         secrets.Snapshot().Any(secret => secret.Reference == reference && secret.Kind == SecretKind.GatewayToken))
+            ? CredentialMode.GatewayToken : CredentialMode.Direct;
 
     private void UpdateControls()
     {
         CredentialMode mode = (credentialBox.SelectedItem as Choice)?.Mode ?? CredentialMode.Inherit;
         bool sameOriginal = mode == CredentialMode.Laps ? original?.Laps is not null
-            : mode == CredentialMode.Direct && original?.DirectSecret is not null && original.Laps is null;
+            : mode is CredentialMode.Direct or CredentialMode.GatewayToken && original?.DirectSecret is not null &&
+                original.Laps is null && mode == OriginalDirectMode();
         replaceDirect.Visible = sameOriginal;
         bool edit = !sameOriginal || replaceDirect.Checked;
         bool laps = mode == CredentialMode.Laps;
@@ -183,14 +213,17 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         featureNotice.Visible = laps && !ExternalCredentialSources.IsAvailable(ExternalCredentialSources.Laps);
         featureNotice.Text = "The LAPS provider is unavailable; connections using it will fail.";
         bool showAccount = mode == CredentialMode.Direct || (laps && lapsIdentity.SelectedIndex == 1);
+        bool showSecret = showAccount || mode == CredentialMode.GatewayToken;
         usernameLabel.Visible = username.Visible = showAccount;
         domainLabel.Visible = domain.Visible = showAccount;
-        passwordModeLabel.Visible = passwordModeBox.Visible = showAccount;
-        passwordLabel.Visible = password.Visible = showAccount;
-        bool account = edit && showAccount;
-        username.Enabled = domain.Enabled = passwordModeBox.Enabled = account;
-        password.Enabled = account && passwordModeBox.SelectedItem is PasswordChoice { ProviderId: not null };
-        if (!password.Enabled)
+        passwordModeLabel.Visible = passwordModeBox.Visible = showSecret;
+        passwordLabel.Visible = password.Visible = showSecret;
+        passwordLabel.Text = mode == CredentialMode.GatewayToken ? "Access token:" : "Password:";
+        passwordModeLabel.Text = mode == CredentialMode.GatewayToken ? "Token handling:" : "Password handling:";
+        username.Enabled = domain.Enabled = edit && showAccount;
+        passwordModeBox.Enabled = edit && showSecret;
+        password.Enabled = edit && showSecret && passwordModeBox.SelectedItem is PasswordChoice { ProviderId: not null };
+        if (fixedKind is null && !password.Enabled)
         {
             password.Clear();
         }
@@ -198,14 +231,17 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         credentialSource.Visible = mode == CredentialMode.Inherit && context.Level != SettingsEditingLevel.Global;
         bool showSummary = mode is CredentialMode.Inherit or CredentialMode.Profile;
         credentialSummary.Visible = showSummary;
-        credentialExplanation.Visible = mode == CredentialMode.None || showAccount;
+        credentialExplanation.Visible = mode == CredentialMode.None || showSecret;
         if (mode == CredentialMode.None)
         {
             credentialExplanation.Text = NoCredentialsExplanation;
         }
-        else if (showAccount && passwordModeBox.SelectedItem is PasswordChoice passwordChoice)
+        else if (showSecret && passwordModeBox.SelectedItem is PasswordChoice passwordChoice)
         {
-            credentialExplanation.Text = DescribePasswordHandling(passwordChoice.ProviderId, passwordChoice.Available, context.Level == SettingsEditingLevel.Global);
+            bool global = !edit && original?.DirectSecret is { } reference
+                ? reference.FileId is null : context.Level == SettingsEditingLevel.Global;
+            string description = DescribePasswordHandling(passwordChoice.ProviderId, passwordChoice.Available, global);
+            credentialExplanation.Text = mode == CredentialMode.GatewayToken ? description.Replace("password", "access token") : description;
         }
 
         if (showSummary)
@@ -301,7 +337,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         }
 
         bool sameOriginal = choice.Mode == CredentialMode.Laps ? original?.Laps is not null
-            : original?.DirectSecret is not null && original.Laps is null;
+            : original?.DirectSecret is not null && original.Laps is null && choice.Mode == OriginalDirectMode();
         if (sameOriginal && !replaceDirect.Checked)
         {
             return (original, null);
@@ -314,14 +350,16 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             return (new(null, laps: laps), null);
         }
 
-        if (string.IsNullOrWhiteSpace(username.Text))
+        bool gatewayToken = choice.Mode == CredentialMode.GatewayToken;
+        if (!gatewayToken && string.IsNullOrWhiteSpace(username.Text))
         {
             throw new ArgumentException("Enter a username for the credential.");
         }
 
         SecretReference reference = new(Guid.NewGuid(), context.Level == SettingsEditingLevel.Global ? null : context.FileId);
-        string user = username.Text.Trim();
-        string? domainValue = string.IsNullOrWhiteSpace(domain.Text) ? null : domain.Text.Trim();
+        string? user = gatewayToken ? null : username.Text.Trim();
+        string? domainValue = gatewayToken || string.IsNullOrWhiteSpace(domain.Text) ? null : domain.Text.Trim();
+        SecretKind kind = gatewayToken ? SecretKind.GatewayToken : SecretKind.UsernamePassword;
         ProtectedSecret secret;
         if (passwordModeBox.SelectedItem is not PasswordChoice passwordChoice)
         {
@@ -337,20 +375,21 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
 
             if (password.TextLength == 0)
             {
-                throw new ArgumentException("Enter a password to save, or choose to ask when needed.");
+                throw new ArgumentException(gatewayToken ? "Enter an access token to save, or choose to ask when needed."
+                    : "Enter a password to save, or choose to ask when needed.");
             }
 
             byte[] bytes = Encoding.UTF8.GetBytes(password.Text);
             try
             {
                 using SecretValue value = new(bytes);
-                secret = secrets.Protect(reference, SecretKind.UsernamePassword, secretName, providerId, value, user, domainValue);
+                secret = secrets.Protect(reference, kind, secretName, providerId, value, user, domainValue);
             }
-            finally { CryptographicOperations.ZeroMemory(bytes); password.Clear(); }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
         }
         else
         {
-            secret = new(reference, SecretKind.UsernamePassword, secretName, username: user, domain: domainValue);
+            secret = new(reference, kind, secretName, username: user, domain: domainValue);
         }
 
         return (new(null, reference, laps), secret);

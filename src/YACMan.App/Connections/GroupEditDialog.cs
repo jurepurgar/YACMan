@@ -20,7 +20,7 @@ internal sealed class GroupEditDialog : Form
         original = group?.Overrides ?? SettingsOverrides.Empty;
         SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Group, parentGroupId);
         credentials = new(context, original.Credentials, secrets);
-        rdp = new(context, original);
+        rdp = new(context, original, secrets);
         ssh = new(context, original);
         nameBox.Text = group?.Name;
         colorBox.Items.Add("Default");
@@ -43,7 +43,7 @@ internal sealed class GroupEditDialog : Form
     public string ItemName => nameBox.Text.Trim();
     public GroupColor? Color => colorBox.SelectedItem is GroupColor color ? color : null;
     public SettingsOverrides ResultOverrides { get; private set; } = SettingsOverrides.Empty;
-    public ProtectedSecret? NewSecret { get; private set; }
+    public IReadOnlyList<ProtectedSecret> NewSecrets { get; private set; } = [];
 
     private void ColorBox_DrawItem(object? sender, DrawItemEventArgs e)
     {
@@ -73,7 +73,7 @@ internal sealed class GroupEditDialog : Form
             SettingsOverrides sections = ssh.Apply(rdp.Apply(original, original.Credentials));
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
-            NewSecret = secret;
+            NewSecrets = new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>().ToArray();
             DialogResult = DialogResult.OK;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or SecretProtectionException)

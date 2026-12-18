@@ -12,13 +12,15 @@ public sealed class RdpConnectionPlanTests
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         RdpConnectionSettings global = new(3390);
         RdpConnectionSettings groupSettings = new(3391, "program", "directory", "cookie", true);
+        RdpGatewaySettings groupGateway = new(RdpGatewayUsage.Always, "gateway.example");
         RdpSecuritySettings security = new(RdpServerAuthentication.DoNotConnect, false, false, RdpCredentialProtection.None);
         ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server.example", new([security]));
-        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], new([groupSettings]));
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], new([groupSettings, groupGateway]));
         ConnectionDocument file = new(fileId, "File", [group]);
         RdpConnectionPlan plan = RdpConnectionPlan.Create(new([file], new([global])), fileId, entryId);
         Assert.Equal("server.example", plan.Host);
         Assert.Same(groupSettings, plan.Connection);
+        Assert.Same(groupGateway, plan.Gateway);
         Assert.True(plan.Connection.ConnectToAdministerServer);
         Assert.Same(security, plan.Security);
     }
@@ -78,6 +80,7 @@ public sealed class RdpConnectionPlanTests
                 [new ConnectionEntry(entryId, "Server", type, "server", new(sections))])])]);
         RdpConnectionPlan defaultPlan = RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp), fileId, entryId);
         Assert.Same(RdpConnectionSettings.Default, defaultPlan.Connection);
+        Assert.Same(RdpGatewaySettings.Default, defaultPlan.Gateway);
         Assert.Same(RdpSecuritySettings.Default, defaultPlan.Security);
         Assert.Same(RdpLocalResourcesSettings.Default, defaultPlan.Resources);
         Assert.Equal(RdpServerAuthentication.Warn, defaultPlan.Security.ServerAuthentication);
@@ -97,8 +100,10 @@ public sealed class RdpConnectionPlanTests
         Assert.Empty(defaultPlan.Resources.SelectedDrives);
         Assert.Throws<NotSupportedException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Ssh), fileId, entryId));
         Assert.Throws<KeyNotFoundException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp), fileId, Guid.NewGuid()));
-        Assert.Throws<NotSupportedException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp,
-            new RdpGatewaySettings(RdpGatewayUsage.Always, "gateway")), fileId, entryId));
+        RdpGatewaySettings gateway = new(RdpGatewayUsage.Detect, credentials: RdpGatewayCredentials.SmartCard);
+        Assert.Same(gateway, RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp, gateway), fileId, entryId).Gateway);
+        RdpGatewaySettings profileGateway = new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.Profile, new(Guid.NewGuid()));
+        Assert.Same(profileGateway, RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp, profileGateway), fileId, entryId).Gateway);
         Assert.Throws<ArgumentException>(() => RdpConnectionPlan.Create(Workspace(ConnectionType.Rdp,
             new RdpLocalResourcesSettings(RdpSoundPlayback.Local, false, RdpKeyboardCombinations.Local,
                 false, false, false, false, false, false, RdpDriveRedirection.Selected)), fileId, entryId));

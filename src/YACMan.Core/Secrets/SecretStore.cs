@@ -69,12 +69,27 @@ public sealed class SecretStore : IDisposable
     public void Add(ProtectedSecret secret)
     {
         ArgumentNullException.ThrowIfNull(secret);
+        AddRange([secret]);
+    }
+
+    internal void AddRange(IReadOnlyCollection<ProtectedSecret> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (!secrets.TryAdd(secret.Reference, secret))
+            HashSet<SecretReference> references = [];
+            foreach (ProtectedSecret record in records)
             {
-                throw new ArgumentException("The secret reference is already registered.", nameof(secret));
+                ArgumentNullException.ThrowIfNull(record);
+                if (!references.Add(record.Reference) || secrets.ContainsKey(record.Reference))
+                {
+                    throw new ArgumentException("The secret reference is already registered.", nameof(records));
+                }
+            }
+            foreach (ProtectedSecret record in records)
+            {
+                secrets.Add(record.Reference, record);
             }
         }
     }

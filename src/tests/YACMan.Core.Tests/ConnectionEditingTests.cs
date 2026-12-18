@@ -63,7 +63,7 @@ public sealed class ConnectionEditingTests : IDisposable
         session.Open(filePath);
         SecretReference reference = new(Guid.NewGuid());
         ProfileSelection credentials = new(null, reference);
-        session.UpdateGlobalSettings(new(credentials: credentials), new(reference, SecretKind.UsernamePassword, "Global"));
+        session.UpdateGlobalSettings(new(credentials: credentials), [new(reference, SecretKind.UsernamePassword, "Global")]);
 
         RdpConnectionSettings connection = new(3391);
         RdpSecuritySettings security = new(RdpServerAuthentication.DoNotConnect, false, false, RdpCredentialProtection.None);
@@ -308,7 +308,7 @@ public sealed class ConnectionEditingTests : IDisposable
         document = Assert.Single(session.Files).Document;
         document = ConnectionDocumentEditor.EditEntry(document, group.Id, entry.Id, "Server", "host", new(credentials: new(null, second)));
         ProtectedSecret replacement = new(second, SecretKind.UsernamePassword, "New", username: "new user");
-        session.UpdateDocument(document, replacement);
+        session.UpdateDocument(document, [replacement]);
         Assert.Equal(2, secrets.Snapshot().Count);
         string saved = File.ReadAllText(path);
         File.WriteAllText(path, "{\"version\":3,\"kind\":\"connections\"}");
@@ -341,7 +341,7 @@ public sealed class ConnectionEditingTests : IDisposable
         session.Open(path);
         document = ConnectionDocumentEditor.EditEntry(Assert.Single(session.Files).Document, group.Id, entry.Id,
             "Server", "host", new(credentials: new(null, second)));
-        session.UpdateDocument(document, new(second, SecretKind.UsernamePassword, "New"));
+        session.UpdateDocument(document, [new(second, SecretKind.UsernamePassword, "New")]);
         session.Close(fileId, discardChanges: true);
         Assert.Empty(secrets.Snapshot());
         Assert.Equal(original, File.ReadAllText(path));
@@ -406,7 +406,7 @@ public sealed class ConnectionEditingTests : IDisposable
         session.Open(path);
         ConnectionDocument before = Assert.Single(session.Files).Document;
         ConnectionDocument after = ConnectionDocumentEditor.AddEntry(before, group.Id, entry);
-        Assert.Throws<ArgumentException>(() => session.UpdateDocument(after, new(direct, SecretKind.GatewayToken, "Wrong kind")));
+        Assert.Throws<ArgumentException>(() => session.UpdateDocument(after, [new(direct, SecretKind.GatewayToken, "Wrong kind")]));
         Assert.Same(before, Assert.Single(session.Files).Document);
         Assert.Empty(secrets.Snapshot());
         Assert.False(session.IsDirty(fileId));
@@ -501,13 +501,13 @@ public sealed class ConnectionEditingTests : IDisposable
         SecretReference fileRef = new(Guid.NewGuid(), file.Id);
         file = Assert.Single(session.Files).Document;
         session.UpdateDocument(ConnectionDocumentEditor.EditFileSettings(file, new(credentials: new(null, fileRef))),
-            new(fileRef, SecretKind.UsernamePassword, "File account"));
+            [new(fileRef, SecretKind.UsernamePassword, "File account")]);
         Assert.Equal(fileRef, session.Workspace.ResolveCredentials(file.Id, entry.Id)!.Value.DirectSecret);
         SecretReference groupRef = new(Guid.NewGuid(), file.Id);
         file = Assert.Single(session.Files).Document;
         session.UpdateDocument(ConnectionDocumentEditor.EditGroup(file, group.Id, group.Name,
             new(credentials: new(null, groupRef, new("example.org", false)))),
-            new(groupRef, SecretKind.UsernamePassword, "LAPS lookup", "test", [1, 2]));
+            [new(groupRef, SecretKind.UsernamePassword, "LAPS lookup", "test", [1, 2])]);
         Assert.Equal(groupRef, session.Workspace.ResolveCredentials(file.Id, entry.Id)!.Value.DirectSecret);
         session.Save(file.Id);
         ConnectionFileData loaded = storage.LoadConnection(path);

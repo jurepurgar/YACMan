@@ -167,7 +167,39 @@ public sealed class RdgImporter
             }
             WarnUnknown(logon, location + " credentials", "profileName", "userName", "domain", "password");
         }
-        foreach (string section in new[] { "gatewaySettings", "remoteDesktop", "localResources", "securitySettings", "displaySettings" })
+        XElement? gateway = Setting(parent, properties, "gatewaySettings");
+        if (gateway is not null && !Inherits(gateway, location))
+        {
+            string? enabled = OptionalText(gateway, "enabled");
+            bool useGateway = false;
+            if (enabled is not null && !bool.TryParse(enabled, out useGateway))
+            {
+                throw new InvalidDataException($"{location}: gateway 'enabled' must be 'True' or 'False'.");
+            }
+            if (enabled is not null && !useGateway)
+            {
+                sections.Add(RdpGatewaySettings.Default);
+                if (gateway.Elements().Any(child => child.Name != "enabled") ||
+                    gateway.Attributes().Any(attribute => attribute.Name != "inherit") ||
+                    gateway.Element("enabled")!.HasAttributes)
+                {
+                    warnings.Add($"{location}: the disabled gateway was imported, but its other settings were not imported.");
+                }
+            }
+            else if (useGateway)
+            {
+                RdpGatewaySettings? imported = ReadGateway(gateway, location);
+                if (imported is not null)
+                {
+                    sections.Add(imported);
+                }
+            }
+            else
+            {
+                warnings.Add($"{location}: 'gatewaySettings' was not imported; review the applicable YACMan settings.");
+            }
+        }
+        foreach (string section in new[] { "remoteDesktop", "localResources", "securitySettings", "displaySettings" })
         {
             XElement? value = Setting(parent, properties, section);
             if (value is not null && !Inherits(value, location))
@@ -176,6 +208,58 @@ public sealed class RdgImporter
             }
         }
         return new SettingsOverrides(sections, credentials);
+    }
+
+    private RdpGatewaySettings? ReadGateway(XElement gateway, string location)
+    {
+        string? hostname = OptionalText(gateway, "hostName");
+        string? logonMethod = OptionalText(gateway, "logonMethod");
+        string? bypassText = OptionalText(gateway, "localBypass");
+        string? sharingText = OptionalText(gateway, "credSharing");
+        string? username = OptionalText(gateway, "userName");
+        string? domain = OptionalText(gateway, "domain");
+        XElement? password = Single(gateway, "password");
+        WarnUnknown(gateway, location + " gateway settings", "enabled", "hostName", "logonMethod", "localBypass", "credSharing", "userName", "domain", "password");
+        if (bypassText is not null && !bool.TryParse(bypassText, out _))
+        {
+            throw new InvalidDataException($"{location}: gateway 'localBypass' must be 'True' or 'False'.");
+        }
+        if (sharingText is not null && !bool.TryParse(sharingText, out _))
+        {
+            throw new InvalidDataException($"{location}: gateway 'credSharing' must be 'True' or 'False'.");
+        }
+        if (hostname is null || bypassText is null || sharingText is null || logonMethod is not ("0" or "1") ||
+            (logonMethod == "1" && bool.Parse(sharingText)) ||
+            (logonMethod == "0" && !bool.Parse(sharingText) && username is null) ||
+            gateway.Element("profileName") is not null)
+        {
+            warnings.Add($"{location}: 'gatewaySettings' was not imported because its hostname, routing, or credential settings are incomplete or unsupported; review the applicable YACMan settings.");
+            return null;
+        }
+
+        RdpGatewayUsage usage = bool.Parse(bypassText) ? RdpGatewayUsage.Detect : RdpGatewayUsage.Always;
+        if (logonMethod == "1")
+        {
+            if (username is not null || domain is not null || password is { IsEmpty: false })
+            {
+                warnings.Add($"{location}: stored gateway username, domain and password were not imported for smart-card authentication.");
+            }
+            return new(usage, hostname, RdpGatewayCredentials.SmartCard);
+        }
+        if (bool.Parse(sharingText))
+        {
+            if (username is not null || domain is not null || password is { IsEmpty: false })
+            {
+                warnings.Add($"{location}: separate gateway username, domain and password were not imported because credential sharing is enabled.");
+            }
+            return new(usage, hostname);
+        }
+
+        SecretReference reference = new(Guid.NewGuid(), fileId);
+        secrets.Add(new ProtectedSecret(reference, SecretKind.UsernamePassword, $"Imported gateway credentials - {location}",
+            username: username, domain: domain));
+        warnings.Add($"{location}: gateway password was not imported; it will be requested when connecting.");
+        return new(usage, hostname, RdpGatewayCredentials.DirectPassword, directSecret: reference);
     }
 
     private static XElement? Setting(XElement parent, XElement properties, string name)

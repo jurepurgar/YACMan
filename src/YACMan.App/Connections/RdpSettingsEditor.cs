@@ -1,5 +1,7 @@
+using YACMan.App.Credentials;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
 
 namespace YACMan.App.Connections;
 
@@ -7,29 +9,33 @@ internal sealed class RdpSettingsEditor : TabControl
 {
     private readonly Section<RdpConnectionSettings> connection;
     private readonly Section<RdpGatewaySettings> gateway;
+    private readonly GatewayFields gatewayFields;
     private readonly Section<RdpLocalResourcesSettings> resources;
     private readonly Section<RdpSecuritySettings> security;
 
-    public RdpSettingsEditor(SettingsEditingContext context, SettingsOverrides local)
+    public RdpSettingsEditor(SettingsEditingContext context, SettingsOverrides local, SecretStore secrets)
     {
-        ConnectionWorkspace workspace = context.Workspace;
-        Guid? fileId = context.Level == SettingsEditingLevel.Global ? null : context.FileId;
         bool global = context.Level == SettingsEditingLevel.Global;
         Dock = DockStyle.Fill;
         connection = new("Connection", context.InheritedSection(RdpConnectionSettings.Default), local.GetSection<RdpConnectionSettings>(), new ConnectionFields(), global);
-        gateway = new("Gateway", context.InheritedSection(RdpGatewaySettings.Default), local.GetSection<RdpGatewaySettings>(), new GatewayFields(workspace, fileId), global);
+        ResolvedSetting<RdpGatewaySettings>? inheritedGateway = context.InheritedSection(RdpGatewaySettings.Default);
+        gatewayFields = new(context, local.GetSection<RdpGatewaySettings>(), secrets);
+        GatewayFields? inheritedGatewayFields = !global && inheritedGateway is not null ? new(context, inheritedGateway.Value, secrets) : null;
+        gateway = new("Gateway", inheritedGateway, local.GetSection<RdpGatewaySettings>(), gatewayFields, global, inheritedGatewayFields);
         resources = new("Local resources", context.InheritedSection(RdpLocalResourcesSettings.Default), local.GetSection<RdpLocalResourcesSettings>(), new ResourceFields(), global);
         security = new("Security", context.InheritedSection(RdpSecuritySettings.Default), local.GetSection<RdpSecuritySettings>(), new SecurityFields(), global);
         TabPages.AddRange([connection.Page, gateway.Page, resources.Page, security.Page]);
     }
 
+    public ProtectedSecret? NewSecret => gateway.IsInherited ? null : gatewayFields.NewSecret;
+
     public SettingsOverrides Apply(SettingsOverrides original, ProfileSelection? credentials)
     {
         List<SettingsSection> sections = [.. original.Sections.Where(section => section is not RdpConnectionSettings and not RdpGatewaySettings and not RdpLocalResourcesSettings and not RdpSecuritySettings)];
         Add(sections, connection.GetValue());
-        Add(sections, gateway.GetValue());
         Add(sections, resources.GetValue());
         Add(sections, security.GetValue());
+        Add(sections, gateway.GetValue());
         if (Equals(credentials, original.Credentials) && sections.Count == original.Sections.Count &&
             sections.All(section => original.Sections.Contains(section)))
         {
@@ -52,16 +58,19 @@ internal sealed class RdpSettingsEditor : TabControl
         private readonly CheckBox inherit = new() { Text = "Inherit from parent", AutoSize = true, Dock = DockStyle.Top };
         private readonly Label source = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 8) };
         private readonly Fields<T> fields;
+        private readonly Fields<T>? inheritedFields;
         private readonly ResolvedSetting<T>? inherited;
         private readonly T? original;
         private readonly bool global;
         private T? draft;
         private bool updating;
         public TabPage Page { get; }
+        public bool IsInherited => !global && inherit.Checked;
 
-        public Section(string title, ResolvedSetting<T>? inherited, T? local, Fields<T> fields, bool global)
+        public Section(string title, ResolvedSetting<T>? inherited, T? local, Fields<T> fields, bool global, Fields<T>? inheritedFields = null)
         {
             this.fields = fields;
+            this.inheritedFields = inheritedFields;
             this.inherited = inherited;
             this.global = global;
             original = draft = local;
@@ -73,9 +82,20 @@ internal sealed class RdpSettingsEditor : TabControl
                 fields.Write(local ?? inherited?.Value);
                 return;
             }
+            if (inheritedFields is not null)
+            {
+                inheritedFields.Write(inherited?.Value);
+                inheritedFields.Panel.Dock = DockStyle.Top;
+                inheritedFields.Panel.Enabled = false;
+                Page.Controls.Add(inheritedFields.Panel);
+            }
             Page.Controls.Add(source);
             Page.Controls.Add(inherit);
             inherit.Checked = local is null;
+            if (fields.PreserveDraft)
+            {
+                fields.Write(local ?? fields.InitialDraft(inherited?.Value));
+            }
             ShowValues();
             inherit.CheckedChanged += (_, _) =>
             {
@@ -84,7 +104,7 @@ internal sealed class RdpSettingsEditor : TabControl
                     return;
                 }
 
-                if (inherit.Checked)
+                if (inherit.Checked && !fields.PreserveDraft)
                 {
                     try { draft = fields.Read(); }
                     catch (ArgumentException ex)
@@ -108,9 +128,16 @@ internal sealed class RdpSettingsEditor : TabControl
         {
             T? value = inherit.Checked ? inherited?.Value : draft ?? inherited?.Value;
             source.Text = inherit.Checked ? inherited is null ? "Source: no setting configured" : $"Source: {Describe(inherited.Source)}" : "Source: this item";
-            fields.Panel.Visible = !inherit.Checked || value is not null;
+            fields.Panel.Visible = fields.PreserveDraft ? !inherit.Checked : !inherit.Checked || value is not null;
             fields.Panel.Enabled = !inherit.Checked;
-            fields.Write(value);
+            if (inheritedFields is not null)
+            {
+                inheritedFields.Panel.Visible = inherit.Checked;
+            }
+            if (!fields.PreserveDraft)
+            {
+                fields.Write(value);
+            }
         }
 
         public T? GetValue()
@@ -166,6 +193,8 @@ internal sealed class RdpSettingsEditor : TabControl
             box.SelectedItem is TEnum value ? value : throw new ArgumentException("A setting has no selected value.");
         protected static string? Optional(TextBox box, string? initial) =>
             box.TextLength == 0 ? initial == string.Empty ? string.Empty : null : box.Text;
+        public virtual bool PreserveDraft => false;
+        public virtual T? InitialDraft(T? inherited) => inherited;
         public abstract void Write(T? value);
         public abstract T Read();
     }
@@ -186,52 +215,148 @@ internal sealed class RdpSettingsEditor : TabControl
         public override RdpConnectionSettings Read() => new((int)port.Value, Optional(program, initial.StartProgram), Optional(directory, initial.WorkingDirectory), Optional(loadBalance, initial.LoadBalanceInfo), administerServer.Checked);
     }
 
-    private sealed record ProfileOption(string Text, ProfileReference Reference)
+    private sealed record ProfileOption(string Text, ProfileReference Reference, CredentialProfileKind Kind)
+    {
+        public override string ToString() => Text;
+    }
+
+    private sealed record GatewayCredentialOption(string Text, RdpGatewayCredentials Value)
     {
         public override string ToString() => Text;
     }
 
     private sealed class GatewayFields : Fields<RdpGatewaySettings>
     {
-        private readonly ComboBox usage = EnumBox<RdpGatewayUsage>(), credentials = EnumBox<RdpGatewayCredentials>();
+        private readonly ComboBox usage = EnumBox<RdpGatewayUsage>();
+        private readonly ComboBox credentials = new() { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox hostname = new();
         private readonly ComboBox profile = new() { DropDownStyle = ComboBoxStyle.DropDownList };
-        private string? initialHostname;
-        public GatewayFields(ConnectionWorkspace workspace, Guid? fileId)
+        private readonly List<ProfileOption> profiles = [];
+        private readonly CredentialSettingsEditor passwordEditor, tokenEditor;
+        private RdpGatewaySettings initial = RdpGatewaySettings.Default;
+        public ProtectedSecret? NewSecret { get; private set; }
+        public override bool PreserveDraft => true;
+
+        public override RdpGatewaySettings? InitialDraft(RdpGatewaySettings? inherited) => inherited?.DirectSecret is not null
+            ? new(inherited.Usage, inherited.Hostname) : inherited;
+
+        public GatewayFields(SettingsEditingContext context, RdpGatewaySettings? local, SecretStore secrets)
         {
+            ConnectionWorkspace workspace = context.Workspace;
+            Guid? fileId = context.Level == SettingsEditingLevel.Global ? null : context.FileId;
+            ProfileSelection? password = local is { Credentials: RdpGatewayCredentials.DirectPassword, DirectSecret: { } passwordReference } ? new(null, passwordReference) : null;
+            ProfileSelection? token = local is { Credentials: RdpGatewayCredentials.DirectToken, DirectSecret: { } tokenReference } ? new(null, tokenReference) : null;
+            passwordEditor = new(context, password, secrets, true, SecretKind.UsernamePassword);
+            tokenEditor = new(context, token, secrets, true, SecretKind.GatewayToken);
+            IReadOnlyList<ProtectedSecret> snapshot = secrets.Snapshot();
+            usage.FormattingEnabled = true;
+            usage.Format += (_, e) =>
+            {
+                if (e.ListItem is RdpGatewayUsage.Detect)
+                {
+                    e.Value = "Detect (use gateway if direct connection fails)";
+                }
+            };
+            credentials.Items.AddRange([
+                new GatewayCredentialOption("Same as remote computer", RdpGatewayCredentials.Connection),
+                new GatewayCredentialOption("SmartCard", RdpGatewayCredentials.SmartCard),
+                new GatewayCredentialOption("Username and password", RdpGatewayCredentials.DirectPassword),
+                new GatewayCredentialOption("RD Gateway access token", RdpGatewayCredentials.DirectToken),
+                new GatewayCredentialOption("Profile", RdpGatewayCredentials.Profile)
+            ]);
             foreach (CredentialProfile item in workspace.GlobalProfiles)
             {
-                profile.Items.Add(new ProfileOption($"{item.Name} (global; {item.Id})", new(item.Id)));
+                profiles.Add(new ProfileOption($"{item.Name} (global; {item.Id})", new(item.Id), CredentialProfileKindResolver.GetKind(item, null, snapshot)));
             }
 
             if (fileId is { } id)
             {
                 foreach (CredentialProfile item in workspace.Files.First(file => file.Id == id).Profiles)
                 {
-                    profile.Items.Add(new ProfileOption($"{item.Name} (file; {item.Id})", new(item.Id, id)));
+                    profiles.Add(new ProfileOption($"{item.Name} (file; {item.Id})", new(item.Id, id), CredentialProfileKindResolver.GetKind(item, id, snapshot)));
                 }
             }
 
             Row("Usage:", usage); Row("Hostname:", hostname); Row("Credentials:", credentials); Row("Profile:", profile);
+            Row("", passwordEditor); Row("", tokenEditor);
+            usage.SelectedIndexChanged += (_, _) => UpdateControls();
+            credentials.SelectedIndexChanged += (_, _) => UpdateControls();
         }
+
+        private void UpdateControls()
+        {
+            bool enabled = usage.SelectedItem is RdpGatewayUsage selected && selected != RdpGatewayUsage.Never;
+            hostname.Enabled = credentials.Enabled = enabled;
+            profile.Enabled = enabled && credentials.SelectedItem is GatewayCredentialOption
+                { Value: RdpGatewayCredentials.Profile or RdpGatewayCredentials.AccessToken };
+            passwordEditor.Visible = credentials.SelectedItem is GatewayCredentialOption { Value: RdpGatewayCredentials.DirectPassword };
+            tokenEditor.Visible = credentials.SelectedItem is GatewayCredentialOption { Value: RdpGatewayCredentials.DirectToken };
+            passwordEditor.Enabled = tokenEditor.Enabled = enabled;
+        }
+
+        private void RefreshProfiles()
+        {
+            ProfileReference? selected = (profile.SelectedItem as ProfileOption)?.Reference;
+            profile.Items.Clear();
+            foreach (ProfileOption option in profiles.Where(item => item.Kind is CredentialProfileKind.UsernamePassword or CredentialProfileKind.GatewayToken))
+            {
+                profile.Items.Add(option);
+            }
+            profile.SelectedItem = profile.Items.Cast<ProfileOption>().FirstOrDefault(item => item.Reference == selected);
+        }
+
         public override void Write(RdpGatewaySettings? value)
         {
             value ??= RdpGatewaySettings.Default;
-            initialHostname = value.Hostname;
-            usage.SelectedItem = value.Usage; hostname.Text = value.Hostname; credentials.SelectedItem = value.Credentials;
-            profile.SelectedItem = profile.Items.Cast<ProfileOption>().FirstOrDefault(option => option.Reference == value.Profile);
+            initial = value;
+            usage.SelectedItem = value.Usage; hostname.Text = value.Hostname;
+            RdpGatewayCredentials displayed = value.Credentials == RdpGatewayCredentials.AccessToken ? RdpGatewayCredentials.Profile : value.Credentials;
+            GatewayCredentialOption? option = credentials.Items.Cast<GatewayCredentialOption>().FirstOrDefault(item => item.Value == displayed);
+            credentials.SelectedItem = option ?? throw new InvalidOperationException("Unsupported gateway credential source.");
+            RefreshProfiles();
+            profile.SelectedItem = profile.Items.Cast<ProfileOption>().FirstOrDefault(item => item.Reference == value.Profile);
             if (value.Profile is { } missing && profile.SelectedItem is null)
             {
-                ProfileOption option = new($"Missing profile ({missing.ProfileId}; scope {missing.FileId?.ToString() ?? "global"})", missing);
-                profile.Items.Add(option); profile.SelectedItem = option;
+                ProfileOption missingOption = new($"Unavailable or incompatible profile ({missing.ProfileId}; scope {missing.FileId?.ToString() ?? "global"})", missing, CredentialProfileKind.Unavailable);
+                profile.Items.Add(missingOption); profile.SelectedItem = missingOption;
             }
+            UpdateControls();
         }
         public override RdpGatewaySettings Read()
         {
-            RdpGatewayCredentials selected = Selected<RdpGatewayCredentials>(credentials);
-            ProfileReference? reference = selected == RdpGatewayCredentials.Profile
-                ? (profile.SelectedItem as ProfileOption)?.Reference ?? throw new ArgumentException("Select a gateway credential profile.") : null;
-            return new(Selected<RdpGatewayUsage>(usage), Optional(hostname, initialHostname), selected, reference);
+            NewSecret = null;
+            RdpGatewayUsage selectedUsage = Selected<RdpGatewayUsage>(usage);
+            if (selectedUsage == RdpGatewayUsage.Never)
+            {
+                return new(selectedUsage, Optional(hostname, initial.Hostname), initial.Credentials, initial.Profile, initial.DirectSecret);
+            }
+            RdpGatewayCredentials selected = credentials.SelectedItem is GatewayCredentialOption option
+                ? option.Value : throw new ArgumentException("A gateway credential source has no selected value.");
+            ProfileOption? selectedProfile = selected == RdpGatewayCredentials.Profile ? profile.SelectedItem as ProfileOption : null;
+            ProfileReference? reference = selectedProfile?.Reference;
+            if (selectedProfile?.Kind == CredentialProfileKind.GatewayToken ||
+                (selectedProfile?.Kind == CredentialProfileKind.Unavailable && reference == initial.Profile && initial.Credentials == RdpGatewayCredentials.AccessToken))
+            {
+                selected = RdpGatewayCredentials.AccessToken;
+            }
+            if (selected is RdpGatewayCredentials.Profile or RdpGatewayCredentials.AccessToken && reference is null)
+            {
+                if (selectedUsage != RdpGatewayUsage.Never)
+                {
+                    throw new ArgumentException("Select a gateway credential profile.");
+                }
+                selected = initial.Credentials;
+                reference = initial.Profile;
+            }
+            SecretReference? directSecret = null;
+            if (selected is RdpGatewayCredentials.DirectPassword or RdpGatewayCredentials.DirectToken)
+            {
+                CredentialSettingsEditor editor = selected == RdpGatewayCredentials.DirectToken ? tokenEditor : passwordEditor;
+                (ProfileSelection? selection, ProtectedSecret? secret) = editor.Read("RD Gateway credentials");
+                directSecret = selection?.DirectSecret ?? throw new ArgumentException("Configure direct gateway credentials.");
+                NewSecret = secret;
+            }
+            return new(selectedUsage, Optional(hostname, initial.Hostname), selected, reference, directSecret);
         }
     }
 

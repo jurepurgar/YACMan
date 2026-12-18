@@ -24,7 +24,7 @@ internal sealed class ConnectionEditDialog : Form
         original = entry?.Overrides ?? SettingsOverrides.Empty;
         SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Connection, groupId);
         credentials = new(context, original.Credentials, secrets);
-        rdp = new(context, original);
+        rdp = new(context, original, secrets);
         ssh = new(context, original);
         powerShell = new(context, original);
         rdpPage = DialogLayout.Page("RDP settings", rdp);
@@ -53,7 +53,7 @@ internal sealed class ConnectionEditDialog : Form
     public string Host => hostBox.Text.Trim();
     public ConnectionType ConnectionType => (ConnectionType)typeBox.SelectedItem!;
     public SettingsOverrides ResultOverrides { get; private set; } = SettingsOverrides.Empty;
-    public ProtectedSecret? NewSecret { get; private set; }
+    public IReadOnlyList<ProtectedSecret> NewSecrets { get; private set; } = [];
 
     private void UpdateProtocolTabs()
     {
@@ -100,12 +100,12 @@ internal sealed class ConnectionEditDialog : Form
             }
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
-            NewSecret = secret;
+            NewSecrets = new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>().ToArray();
             DialogResult = DialogResult.OK;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or SecretProtectionException)
         {
-            NewSecret = null;
+            NewSecrets = [];
             MessageBox.Show(this, ex.Message, "Invalid settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }

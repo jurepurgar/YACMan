@@ -85,7 +85,7 @@ public partial class MainForm : Form
         using DefaultConnectionSettingsDialog dialog = new(workspace.Workspace, secrets);
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
-            RunFileAction(() => workspace.UpdateGlobalSettings(dialog.ResultOverrides, dialog.NewSecret));
+            RunFileAction(() => workspace.UpdateGlobalSettings(dialog.ResultOverrides, dialog.NewSecrets));
         }
     }
 

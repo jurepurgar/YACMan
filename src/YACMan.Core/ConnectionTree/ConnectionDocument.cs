@@ -1,3 +1,5 @@
+using YACMan.Core.ConnectionSettings.Rdp;
+
 namespace YACMan.Core.ConnectionTree;
 
 public sealed class ConnectionDocument
@@ -72,6 +74,10 @@ public sealed class ConnectionDocument
         if (overrides.Credentials?.DirectSecret is { } secret && secret.FileId != fileId)
         {
             throw new ArgumentException("Direct credentials must belong to their connection file.", nameof(overrides));
+        }
+        if (overrides.GetSection<RdpGatewaySettings>()?.DirectSecret is { } gatewaySecret && gatewaySecret.FileId != fileId)
+        {
+            throw new ArgumentException("Direct gateway credentials must belong to their connection file.", nameof(overrides));
         }
     }
 

@@ -4,16 +4,19 @@ namespace YACMan.Core.ConnectionSettings.Rdp;
 
 public sealed class RdpConnectionPlan
 {
-    private RdpConnectionPlan(string host, RdpConnectionSettings connection, RdpSecuritySettings security, RdpLocalResourcesSettings resources)
+    private RdpConnectionPlan(string host, RdpConnectionSettings connection, RdpGatewaySettings gateway,
+        RdpSecuritySettings security, RdpLocalResourcesSettings resources)
     {
         Host = host;
         Connection = connection;
+        Gateway = gateway;
         Security = security;
         Resources = resources;
     }
 
     public string Host { get; }
     public RdpConnectionSettings Connection { get; }
+    public RdpGatewaySettings Gateway { get; }
     public RdpSecuritySettings Security { get; }
     public RdpLocalResourcesSettings Resources { get; }
 
@@ -32,11 +35,6 @@ public sealed class RdpConnectionPlan
         RdpGatewaySettings gateway = workspace.ResolveSection(fileId, entryId, RdpGatewaySettings.Default).Value;
         RdpLocalResourcesSettings resources = workspace.ResolveSection(fileId, entryId, RdpLocalResourcesSettings.Default).Value;
         RdpSecuritySettings security = workspace.ResolveSection(fileId, entryId, RdpSecuritySettings.Default).Value;
-        if (gateway.Usage != RdpGatewayUsage.Never)
-        {
-            throw new NotSupportedException("RDP gateway connections are not yet supported.");
-        }
-
         if (resources is { Drives: RdpDriveRedirection.Selected, SelectedDrives.Count: 0 })
         {
             throw new ArgumentException("Specify at least one drive for selected drive redirection.");
@@ -47,6 +45,6 @@ public sealed class RdpConnectionPlan
             throw new NotSupportedException("Web account sign-in and credential protection modes are not yet supported.");
         }
 
-        return new(entry.Host, connection, security, resources);
+        return new(entry.Host, connection, gateway, security, resources);
     }
 }

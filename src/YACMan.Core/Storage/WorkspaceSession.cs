@@ -1,3 +1,4 @@
+using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -40,25 +41,36 @@ public sealed class WorkspaceSession
         return dirtyFiles.Contains(fileId);
     }
 
-    public void UpdateDocument(ConnectionDocument document, ProtectedSecret? newSecret = null)
+    public void UpdateDocument(ConnectionDocument document, IEnumerable<ProtectedSecret>? newSecrets = null)
     {
         ArgumentNullException.ThrowIfNull(document);
+        ProtectedSecret[] additions = newSecrets is null ? [] : [.. newSecrets];
         RestoredConnectionFile current = Find(document.Id);
         if (ReferenceEquals(current.Document, document))
         {
-            if (newSecret is not null)
+            if (additions.Length != 0)
             {
-                throw new ArgumentException("A new secret requires a document change.", nameof(newSecret));
+                throw new ArgumentException("New secrets require a document change.", nameof(newSecrets));
             }
 
             return;
         }
         HashSet<SecretReference> updatedReferences = [.. DirectReferences(document)];
         updatedReferences.UnionWith(document.Profiles.Select(profile => profile.Secret).OfType<SecretReference>());
-        if (newSecret is not null && (newSecret.Reference.FileId != document.Id ||
-            newSecret.Kind != SecretKind.UsernamePassword || !updatedReferences.Contains(newSecret.Reference)))
+        foreach (ProtectedSecret secret in additions)
         {
-            throw new ArgumentException("The new secret must be a credential in this file.", nameof(newSecret));
+            ArgumentNullException.ThrowIfNull(secret);
+            bool tokenCredential = secret.Kind == SecretKind.GatewayToken && (document.Profiles.Any(profile =>
+                profile.Secret == secret.Reference && profile.Laps is null) || GatewayTokenReferences(document).Contains(secret.Reference));
+            bool wrongDirectKind = AllOverrides(document).Any(overrides =>
+                (overrides.Credentials?.DirectSecret == secret.Reference && secret.Kind != SecretKind.UsernamePassword) ||
+                (overrides.GetSection<RdpGatewaySettings>() is { DirectSecret: { } direct } gateway && direct == secret.Reference &&
+                    secret.Kind != (gateway.Credentials == RdpGatewayCredentials.DirectToken ? SecretKind.GatewayToken : SecretKind.UsernamePassword)));
+            if (secret.Reference.FileId != document.Id || wrongDirectKind ||
+                (secret.Kind != SecretKind.UsernamePassword && !tokenCredential) || !updatedReferences.Contains(secret.Reference))
+            {
+                throw new ArgumentException("Each new secret must be a credential in this file.", nameof(newSecrets));
+            }
         }
 
         HashSet<SecretReference> affected = directSecrets.TryGetValue(document.Id, out var existing)
@@ -66,10 +78,7 @@ public sealed class WorkspaceSession
         affected.UnionWith(DirectReferences(current.Document));
         affected.UnionWith(current.Document.Profiles.Select(profile => profile.Secret).OfType<SecretReference>());
         affected.UnionWith(updatedReferences);
-        if (newSecret is not null)
-        {
-            secrets.Add(newSecret);
-        }
+        secrets.AddRange(additions);
 
         files[files.IndexOf(current)] = new(current.Path, document, current.HostKeys);
         directSecrets[document.Id] = affected;
@@ -248,42 +257,51 @@ public sealed class WorkspaceSession
         }
     }
 
-    public void UpdateGlobalSettings(SettingsOverrides defaults, ProtectedSecret? newSecret = null)
+    public void UpdateGlobalSettings(SettingsOverrides defaults, IEnumerable<ProtectedSecret>? newSecrets = null)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         _ = new ConnectionWorkspace([], defaults, global.Profiles);
-        SecretReference? reference = defaults.Credentials?.DirectSecret;
-        if (newSecret is not null && (newSecret.Reference != reference || newSecret.Reference.FileId is not null || newSecret.Kind != SecretKind.UsernamePassword))
+        ProtectedSecret[] additions = newSecrets is null ? [] : [.. newSecrets];
+        HashSet<SecretReference> references = [.. DirectReferences(defaults)];
+        foreach (ProtectedSecret secret in additions)
         {
-            throw new ArgumentException("The new secret must be a global direct credential.", nameof(newSecret));
+            ArgumentNullException.ThrowIfNull(secret);
+            RdpGatewaySettings? gateway = defaults.GetSection<RdpGatewaySettings>();
+            bool validPassword = secret.Kind == SecretKind.UsernamePassword &&
+                (defaults.Credentials?.DirectSecret == secret.Reference ||
+                 (gateway?.Credentials == RdpGatewayCredentials.DirectPassword && gateway.DirectSecret == secret.Reference)) &&
+                !(gateway?.Credentials == RdpGatewayCredentials.DirectToken && gateway.DirectSecret == secret.Reference);
+            bool validToken = secret.Kind == SecretKind.GatewayToken && gateway?.Credentials == RdpGatewayCredentials.DirectToken &&
+                gateway.DirectSecret == secret.Reference && defaults.Credentials?.DirectSecret != secret.Reference;
+            if (secret.Reference.FileId is not null || (!validPassword && !validToken))
+            {
+                throw new ArgumentException("Each new secret must match a global direct credential.", nameof(newSecrets));
+            }
         }
-
+        HashSet<SecretReference> retained = [.. references];
+        retained.UnionWith(global.Profiles.Select(profile => profile.Secret).OfType<SecretReference>());
+        retained.UnionWith(files.SelectMany(file => file.Document.Profiles.Select(profile => profile.Secret).OfType<SecretReference>()));
+        HashSet<SecretReference> removed = [.. DirectReferences(global.Defaults).Where(reference => !retained.Contains(reference))];
         ProtectedSecret[] snapshot = [.. secrets.Snapshot().Where(secret => secret.Reference.FileId is null)];
-        if (newSecret is not null && snapshot.Any(secret => secret.Reference == newSecret.Reference))
-        {
-            throw new ArgumentException("The secret reference is already registered.", nameof(newSecret));
-        }
-
-        SecretReference? previous = global.Defaults.Credentials?.DirectSecret;
-        bool removePrevious = previous is not null && previous != reference && !global.Profiles.Any(profile => profile.Secret == previous);
-        ProtectedSecret[] next = [.. snapshot.Where(secret => !removePrevious || secret.Reference != previous)];
-        if (newSecret is not null)
-        {
-            next = [.. next, newSecret];
-        }
-
+        ProtectedSecret[] next = [.. snapshot.Where(secret => !removed.Contains(secret.Reference)), .. additions];
         GlobalData updated = new(defaults, global.Profiles, next, global.HostKeys, global.ServerSortOrder);
-        SaveApplication(updated);
-        if (newSecret is not null)
+        secrets.AddRange(additions);
+        try
         {
-            secrets.Add(newSecret);
+            SaveApplication(updated);
         }
-
-        if (removePrevious && snapshot.Any(secret => secret.Reference == previous))
+        catch
         {
-            secrets.Remove(previous!);
+            foreach (ProtectedSecret secret in additions)
+            {
+                secrets.Remove(secret.Reference);
+            }
+            throw;
         }
-
+        foreach (ProtectedSecret secret in snapshot.Where(secret => removed.Contains(secret.Reference)))
+        {
+            secrets.Remove(secret.Reference);
+        }
         global = updated;
     }
 
@@ -303,9 +321,10 @@ public sealed class WorkspaceSession
             throw new ArgumentException("The profile secret must belong to its own scope.", nameof(profile));
         }
 
-        if (newSecret is not null && (newSecret.Reference != profile.Secret || newSecret.Kind != SecretKind.UsernamePassword))
+        if (newSecret is not null && (newSecret.Reference != profile.Secret ||
+            (newSecret.Kind != SecretKind.UsernamePassword && (newSecret.Kind != SecretKind.GatewayToken || profile.Laps is not null))))
         {
-            throw new ArgumentException("The new secret must be the profile's username and password.", nameof(newSecret));
+            throw new ArgumentException("The new secret must match the profile's credential type.", nameof(newSecret));
         }
 
         if (fileId is { } id)
@@ -318,7 +337,7 @@ public sealed class WorkspaceSession
             }
 
             CredentialProfile[] profiles = ReplaceProfile(current.Profiles, profile);
-            UpdateDocument(new(current.Id, current.Name, current.Groups, current.Overrides, profiles), newSecret);
+            UpdateDocument(new(current.Id, current.Name, current.Groups, current.Overrides, profiles), newSecret is null ? null : [newSecret]);
             return;
         }
         CredentialProfile? previous = global.Profiles.FirstOrDefault(item => item.Id == profile.Id);
@@ -371,7 +390,7 @@ public sealed class WorkspaceSession
             throw new ArgumentException("The new global secret is already registered or has an invalid scope.", nameof(newSecret));
         }
 
-        bool used = previous is not null && (global.Defaults.Credentials?.DirectSecret == previous ||
+        bool used = previous is not null && (DirectReferences(global.Defaults).Contains(previous) ||
             profiles.Any(profile => profile.Secret == previous) || files.Any(file => file.Document.Profiles.Any(profile => profile.Secret == previous)));
         bool removePrevious = previous is not null && !used;
         ProtectedSecret[] next = [.. snapshot.Where(secret => !removePrevious || secret.Reference != previous)];
@@ -471,10 +490,20 @@ public sealed class WorkspaceSession
 
     private IEnumerable<ProtectedSecret> FileSecrets(Guid fileId) => secrets.Snapshot().Where(secret => secret.Reference.FileId == fileId);
 
-    private static IEnumerable<SecretReference> DirectReferences(ConnectionDocument document) =>
+    private static IEnumerable<SettingsOverrides> AllOverrides(ConnectionDocument document) =>
         new[] { document.Overrides }.Concat(document.GroupsById.Values.Select(group => group.Overrides))
-            .Concat(document.EntriesById.Values.Select(item => item.Entry.Overrides))
-            .Select(overrides => overrides.Credentials?.DirectSecret).OfType<SecretReference>();
+            .Concat(document.EntriesById.Values.Select(item => item.Entry.Overrides));
+
+    private static IEnumerable<SecretReference> DirectReferences(SettingsOverrides overrides) =>
+        new[] { overrides.Credentials?.DirectSecret, overrides.GetSection<RdpGatewaySettings>()?.DirectSecret }.OfType<SecretReference>();
+
+    private static IEnumerable<SecretReference> DirectReferences(ConnectionDocument document) =>
+        AllOverrides(document).SelectMany(DirectReferences);
+
+    private static IEnumerable<SecretReference> GatewayTokenReferences(ConnectionDocument document) =>
+        AllOverrides(document).Select(overrides => overrides.GetSection<RdpGatewaySettings>())
+            .Where(gateway => gateway?.Credentials == RdpGatewayCredentials.DirectToken)
+            .Select(gateway => gateway!.DirectSecret).OfType<SecretReference>();
 
     private ProtectedSecret[] UnusedDirectSecrets(ConnectionDocument document)
     {

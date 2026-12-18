@@ -49,6 +49,83 @@ public sealed class WorkspaceSessionTests : IDisposable
     }
 
     [Fact]
+    public void UnchangedDocumentDoesNotRegisterSecretsOrBecomeDirty()
+    {
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        session.Create(PathFor("unchanged.json"));
+        ConnectionDocument original = Assert.Single(session.Files).Document;
+        ProtectedSecret secret = new(new(Guid.NewGuid(), original.Id), SecretKind.UsernamePassword, "Password");
+
+        session.UpdateDocument(original);
+        session.UpdateDocument(original, []);
+        session.UpdateDocument(original, null);
+        Assert.Throws<ArgumentException>(() => session.UpdateDocument(original, [secret]));
+        Assert.Same(original, Assert.Single(session.Files).Document);
+        Assert.False(session.IsDirty(original.Id));
+        Assert.Empty(secrets.Snapshot());
+    }
+
+    [Fact]
+    public void MultipleCredentialsAreRegisteredAndPersistedTogether()
+    {
+        string path = PathFor("batch.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        session.Create(path);
+        ConnectionDocument original = Assert.Single(session.Files).Document;
+        SecretReference password = new(Guid.NewGuid(), original.Id);
+        SecretReference token = new(Guid.NewGuid(), original.Id);
+        CredentialProfile profile = new(Guid.NewGuid(), "Gateway", token);
+        ConnectionDocument updated = new(original.Id, original.Name, original.Groups,
+            new(credentials: new(null, password)), [profile]);
+        ProtectedSecret passwordSecret = new(password, SecretKind.UsernamePassword, "Password", "test", [1], username: "user");
+        ProtectedSecret tokenSecret = new(token, SecretKind.GatewayToken, "Token", "test", [2]);
+
+        session.UpdateDocument(updated, [passwordSecret, tokenSecret]);
+        Assert.True(session.IsDirty(original.Id));
+        session.Save(original.Id);
+        ConnectionFileData loaded = storage.LoadConnection(path);
+        Assert.Equal(password, loaded.Document.Overrides.Credentials!.DirectSecret);
+        Assert.Equal(token, Assert.Single(loaded.Document.Profiles).Secret);
+        Assert.Contains(loaded.Secrets, item => item.Reference == password && item.Kind == SecretKind.UsernamePassword);
+        Assert.Contains(loaded.Secrets, item => item.Reference == token && item.Kind == SecretKind.GatewayToken);
+
+        session.UpdateDocument(new(original.Id, original.Name, original.Groups));
+        session.Save(original.Id);
+        Assert.Empty(storage.LoadConnection(path).Secrets);
+        Assert.Empty(secrets.Snapshot());
+    }
+
+    [Fact]
+    public void InvalidOrConflictingBatchLeavesDocumentAndSecretsUnchanged()
+    {
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        session.Create(PathFor("batch-conflict.json"));
+        ConnectionDocument original = Assert.Single(session.Files).Document;
+        SecretReference password = new(Guid.NewGuid(), original.Id);
+        SecretReference token = new(Guid.NewGuid(), original.Id);
+        CredentialProfile profile = new(Guid.NewGuid(), "Gateway", token);
+        ConnectionDocument updated = new(original.Id, original.Name, original.Groups,
+            new(credentials: new(null, password)), [profile]);
+        ProtectedSecret first = new(password, SecretKind.UsernamePassword, "Password", username: "user");
+        ProtectedSecret second = new(token, SecretKind.GatewayToken, "Token");
+        ProtectedSecret invalid = new(token, SecretKind.UsernamePassword, "Invalid");
+        ProtectedSecret foreign = new(new(Guid.NewGuid(), Guid.NewGuid()), SecretKind.UsernamePassword, "Foreign");
+
+        Assert.Throws<ArgumentException>(() => session.UpdateDocument(updated, [first, foreign]));
+        Assert.Empty(secrets.Snapshot());
+        Assert.Throws<ArgumentException>(() => session.UpdateDocument(updated, [first, first]));
+        Assert.Empty(secrets.Snapshot());
+        secrets.Add(second);
+        Assert.Throws<ArgumentException>(() => session.UpdateDocument(updated, [first, invalid]));
+        Assert.Same(original, Assert.Single(session.Files).Document);
+        Assert.False(session.IsDirty(original.Id));
+        Assert.Same(second, Assert.Single(secrets.Snapshot()));
+    }
+
+    [Fact]
     public void SharedDirectSecretSurvivesEditsAndFailedSaveUntilNoLongerUsed()
     {
         string path = PathFor("file.json");
@@ -62,7 +139,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", [entry]);
         ConnectionGroup root = new(Guid.NewGuid(), "Branch", [], settings, groups: [leaf]);
         document = ConnectionDocumentEditor.AddGroup(document, root);
-        session.UpdateDocument(document, new(reference, SecretKind.UsernamePassword, "Password", "test", [1]));
+        session.UpdateDocument(document, [new(reference, SecretKind.UsernamePassword, "Password", "test", [1])]);
         session.Save(document.Id);
         document = ConnectionDocumentEditor.EditGroup(document, root.Id, root.Name, SettingsOverrides.Empty);
         session.UpdateDocument(document);
@@ -130,7 +207,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
         session.CaptureSession = () => new([], treeWidth: 250);
         SecretReference first = new(Guid.NewGuid());
-        session.UpdateGlobalSettings(new(credentials: new(null, first)), new(first, SecretKind.UsernamePassword, "Global"));
+        session.UpdateGlobalSettings(new(credentials: new(null, first)), [new(first, SecretKind.UsernamePassword, "Global")]);
         Assert.Equal(first, storage.LoadApplication(path).Settings.Defaults.Credentials!.DirectSecret);
         Assert.Null(Assert.Single(storage.LoadApplication(path).Settings.Secrets).GetCiphertext());
         Assert.Equal(250, storage.LoadApplication(path).Session.TreeWidth);
@@ -139,7 +216,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         File.WriteAllText(path, future);
         SecretReference second = new(Guid.NewGuid());
         Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateGlobalSettings(
-            new(credentials: new(null, second)), new(second, SecretKind.UsernamePassword, "Replacement")));
+            new(credentials: new(null, second)), [new(second, SecretKind.UsernamePassword, "Replacement")]));
         Assert.Equal(future, File.ReadAllText(path));
         Assert.Equal(first, session.Workspace.GlobalDefaults.Credentials!.DirectSecret);
         Assert.Equal(first, Assert.Single(secrets.Snapshot()).Reference);

@@ -294,7 +294,7 @@ public partial class MainForm
         }
 
         ConnectionGroup group = new(Guid.NewGuid(), dialog.ItemName, [], dialog.ResultOverrides, dialog.Color);
-        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddGroup(file.Document, group, selection.GroupId), dialog.NewSecret)))
+        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddGroup(file.Document, group, selection.GroupId), dialog.NewSecrets)))
         {
             RefreshTree(new(file.Document.Id, group.Id, null));
         }
@@ -314,7 +314,7 @@ public partial class MainForm
         }
 
         ConnectionEntry entry = new(Guid.NewGuid(), dialog.ItemName, dialog.ConnectionType, dialog.Host, dialog.ResultOverrides);
-        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddEntry(file.Document, groupId, entry), dialog.NewSecret)))
+        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddEntry(file.Document, groupId, entry), dialog.NewSecrets)))
         {
             RefreshTree(new(file.Document.Id, groupId, entry.Id));
         }
@@ -335,7 +335,7 @@ public partial class MainForm
                 return;
             }
 
-            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFileSettings(file.Document, dialog.ResultOverrides), dialog.NewSecret));
+            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFileSettings(file.Document, dialog.ResultOverrides), dialog.NewSecrets));
             return;
         }
         ConnectionGroup group = file.Document.FindGroup(groupId);
@@ -347,7 +347,7 @@ public partial class MainForm
                 return;
             }
 
-            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(file.Document, groupId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecret));
+            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(file.Document, groupId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecrets));
             return;
         }
         ConnectionEntry entry = group.Entries.First(item => item.Id == entryId);
@@ -358,7 +358,7 @@ public partial class MainForm
         }
 
         RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditEntry(file.Document, groupId, entryId,
-            editor.ItemName, editor.Host, editor.ResultOverrides), editor.NewSecret));
+            editor.ItemName, editor.Host, editor.ResultOverrides), editor.NewSecrets));
     }
 
     private void DeleteTreeItem_Click(object? sender, EventArgs e)

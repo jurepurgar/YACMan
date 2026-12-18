@@ -10,7 +10,9 @@ internal sealed class SecretPromptDialog : Form
 
     public SecretPromptDialog(SecretPrompt prompt)
     {
-        Text = "Password required";
+        bool gatewayToken = prompt.Secret.Kind == SecretKind.GatewayToken;
+        string secretName = gatewayToken ? "access token" : "password";
+        Text = gatewayToken ? "Gateway access token required" : "Password required";
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         MaximizeBox = false;
@@ -20,9 +22,9 @@ internal sealed class SecretPromptDialog : Form
         ClientSize = new Size(500, 220);
         string reason = prompt.Reason switch
         {
-            SecretPromptReason.NotSaved => "The password was not saved.",
-            SecretPromptReason.ProviderUnavailable => prompt.Detail ?? "The password provider is unavailable.",
-            SecretPromptReason.DecryptionFailed => "The saved password could not be decrypted.",
+            SecretPromptReason.NotSaved => $"The {secretName} was not saved.",
+            SecretPromptReason.ProviderUnavailable => prompt.Detail ?? $"The {secretName} provider is unavailable.",
+            SecretPromptReason.DecryptionFailed => $"The saved {secretName} could not be decrypted.",
             _ => throw new ArgumentOutOfRangeException(nameof(prompt))
         };
         string account = string.IsNullOrEmpty(prompt.Secret.Domain) ? prompt.Secret.Username ?? ""
@@ -37,9 +39,9 @@ internal sealed class SecretPromptDialog : Form
         Label info = new() { Text = reason, AutoSize = true, Dock = DockStyle.Fill };
         layout.Controls.Add(info, 0, 0);
         layout.SetColumnSpan(info, 2);
-        layout.Controls.Add(new Label { Text = "Account:", AutoSize = true }, 0, 1);
-        layout.Controls.Add(new Label { Text = account, AutoSize = true }, 1, 1);
-        layout.Controls.Add(new Label { Text = "&Password:", AutoSize = true }, 0, 2);
+        layout.Controls.Add(new Label { Text = gatewayToken ? "Profile:" : "Account:", AutoSize = true }, 0, 1);
+        layout.Controls.Add(new Label { Text = gatewayToken ? prompt.Secret.Name : account, AutoSize = true }, 1, 1);
+        layout.Controls.Add(new Label { Text = gatewayToken ? "Access &token:" : "&Password:", AutoSize = true }, 0, 2);
         layout.Controls.Add(password, 1, 2);
         FlowLayoutPanel buttons = new() { AutoSize = true, Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft };
         Button cancel = new() { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
