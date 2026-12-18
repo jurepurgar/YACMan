@@ -11,8 +11,9 @@ internal sealed class SecretPromptDialog : Form
     public SecretPromptDialog(SecretPrompt prompt)
     {
         bool gatewayToken = prompt.Secret.Kind == SecretKind.GatewayToken;
-        string secretName = gatewayToken ? "access token" : "password";
-        Text = gatewayToken ? "Gateway access token required" : "Password required";
+        bool keyPassphrase = prompt.Secret.Kind == SecretKind.SshKeyFile;
+        string secretName = gatewayToken ? "access token" : keyPassphrase ? "SSH key passphrase" : "password";
+        Text = gatewayToken ? "Gateway access token required" : keyPassphrase ? "SSH key passphrase required" : "Password required";
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         MaximizeBox = false;
@@ -39,9 +40,9 @@ internal sealed class SecretPromptDialog : Form
         Label info = new() { Text = reason, AutoSize = true, Dock = DockStyle.Fill };
         layout.Controls.Add(info, 0, 0);
         layout.SetColumnSpan(info, 2);
-        layout.Controls.Add(new Label { Text = gatewayToken ? "Profile:" : "Account:", AutoSize = true }, 0, 1);
-        layout.Controls.Add(new Label { Text = gatewayToken ? prompt.Secret.Name : account, AutoSize = true }, 1, 1);
-        layout.Controls.Add(new Label { Text = gatewayToken ? "Access &token:" : "&Password:", AutoSize = true }, 0, 2);
+        layout.Controls.Add(new Label { Text = gatewayToken ? "Profile:" : keyPassphrase ? "Key file:" : "Account:", AutoSize = true }, 0, 1);
+        layout.Controls.Add(new Label { Text = gatewayToken ? prompt.Secret.Name : keyPassphrase ? prompt.Secret.PrivateKeyPath : account, AutoSize = true }, 1, 1);
+        layout.Controls.Add(new Label { Text = gatewayToken ? "Access &token:" : keyPassphrase ? "&Passphrase:" : "&Password:", AutoSize = true }, 0, 2);
         layout.Controls.Add(password, 1, 2);
         FlowLayoutPanel buttons = new() { AutoSize = true, Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft };
         Button cancel = new() { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };

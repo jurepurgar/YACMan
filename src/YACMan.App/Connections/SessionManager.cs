@@ -167,7 +167,7 @@ internal sealed class SessionManager
                     {
                         UpdateOperationProgress(selection, operation, "Getting LAPS credentials...");
                     }
-                });
+                }, allowSshPrivateKey: sshPlan is not null);
             if (credentials is null)
             {
                 return;
@@ -175,9 +175,9 @@ internal sealed class SessionManager
 
             if (sshPlan is not null)
             {
-                if (string.IsNullOrWhiteSpace(credentials.Username) || credentials.Password is null)
+                if (string.IsNullOrWhiteSpace(credentials.Username) || (credentials.PrivateKeyPath is null && credentials.Password is null))
                 {
-                    throw new InvalidOperationException("Configure a username and password for this SSH connection.");
+                    throw new InvalidOperationException("Configure a username and password or SSH private key file for this connection.");
                 }
                 string sshUsername = SshConnectionPlan.FormatUsername(credentials.Username, credentials.Domain);
                 UpdateOperationProgress(selection, operation, "Connecting to server over SSH...");
@@ -188,9 +188,13 @@ internal sealed class SessionManager
                 ShowSelection(selectedSelection);
                 panel.PerformLayout();
                 int columns = terminal.Columns, rows = terminal.Rows;
-                SshSession ssh = await Task.Run(() => SshSession.ConnectAsync(sshPlan.Host, sshPlan.Connection.Port,
-                    sshUsername, credentials.Password.Bytes, columns, rows,
-                    key => (SshHostKeyDecision)panel.Invoke(() => workspaceSession.EvaluateHostKey(selection.FileId, key))));
+                Func<SshHostKey, SshHostKeyDecision> verifyHostKey = key =>
+                    (SshHostKeyDecision)panel.Invoke(() => workspaceSession.EvaluateHostKey(selection.FileId, key));
+                SshSession ssh = credentials.PrivateKeyPath is { } keyPath
+                    ? await Task.Run(() => SshSession.ConnectWithPrivateKeyAsync(sshPlan.Host, sshPlan.Connection.Port,
+                        sshUsername, keyPath, credentials.Password?.Bytes, columns, rows, verifyHostKey))
+                    : await Task.Run(() => SshSession.ConnectAsync(sshPlan.Host, sshPlan.Connection.Port,
+                        sshUsername, credentials.Password!.Bytes, columns, rows, verifyHostKey));
                 state.Ssh = ssh;
                 SessionState sshState = state;
                 terminal.DataToSend += (_, data) =>

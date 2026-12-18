@@ -8,7 +8,7 @@ namespace YACMan.App.Credentials;
 
 internal sealed class CredentialSettingsEditor : TableLayoutPanel
 {
-    private enum CredentialMode { Inherit, None, Profile, Direct, Laps, GatewayToken }
+    private enum CredentialMode { Inherit, None, Profile, Direct, Laps, GatewayToken, SshKeyFile }
     private sealed record Choice(string Text, CredentialMode Mode, ProfileReference? Reference = null)
     {
         public override string ToString() => Text;
@@ -20,12 +20,17 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
 
     private readonly ComboBox credentialBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox username = new(), domain = new(), password = new() { UseSystemPasswordChar = true };
+    private readonly TextBox privateKeyPath = new() { Dock = DockStyle.Fill };
+    private readonly Button browseKey = new() { Text = "Browse...", AutoSize = true, Dock = DockStyle.Right };
+    private readonly CheckBox hasPassphrase = new() { Text = "Private key has a passphrase", AutoSize = true };
     private readonly CheckBox replaceDirect = new() { Text = "Replace saved credential settings", AutoSize = true };
     private readonly ComboBox passwordModeBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox lapsDomain = new();
     private readonly ComboBox lapsIdentity = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Label lapsDomainLabel, lapsIdentityLabel;
-    private readonly Label usernameLabel, domainLabel, passwordModeLabel, passwordLabel;
+    private readonly Label usernameLabel, domainLabel, passwordModeLabel, passwordLabel, privateKeyLabel;
+    private readonly TableLayoutPanel privateKeyControls = new() { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2 };
+    private CredentialMode previousMode;
     private readonly Label credentialSource = new() { AutoSize = true };
     private readonly Label credentialSummary = new() { AutoSize = true };
     private readonly Label credentialExplanation = new() { AutoSize = true };
@@ -77,18 +82,45 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         lapsIdentityLabel = DialogLayout.AddRow(this, "LAPS lookup identity:", lapsIdentity);
         usernameLabel = DialogLayout.AddRow(this, "Username:", username);
         domainLabel = DialogLayout.AddRow(this, "Account domain:", domain);
+        privateKeyControls.ColumnStyles.Add(new(SizeType.Percent, 100));
+        privateKeyControls.ColumnStyles.Add(new(SizeType.AutoSize));
+        privateKeyControls.Controls.Add(privateKeyPath, 0, 0);
+        privateKeyControls.Controls.Add(browseKey, 1, 0);
+        privateKeyLabel = DialogLayout.AddRow(this, "Private key file:", privateKeyControls);
+        DialogLayout.AddRow(this, "", hasPassphrase);
         passwordLabel = DialogLayout.AddRow(this, "Password:", password);
         passwordModeLabel = DialogLayout.AddRow(this, "Password handling:", passwordModeBox);
         DialogLayout.AddRow(this, "", credentialExplanation);
         DialogLayout.AddRow(this, "", featureNotice);
         Control widthReference = fixedKind is null ? credentialBox : passwordModeBox;
         widthReference.SizeChanged += WidthReference_SizeChanged;
-        credentialBox.SelectedIndexChanged += (_, _) => UpdateControls();
+        previousMode = ((Choice)credentialBox.SelectedItem!).Mode;
+        credentialBox.SelectedIndexChanged += (_, _) =>
+        {
+            CredentialMode currentMode = ((Choice)credentialBox.SelectedItem!).Mode;
+            if ((previousMode == CredentialMode.SshKeyFile) != (currentMode == CredentialMode.SshKeyFile))
+            {
+                password.Clear();
+            }
+            previousMode = currentMode;
+            UpdateControls();
+        };
         lapsIdentity.SelectedIndexChanged += (_, _) => UpdateControls();
         replaceDirect.CheckedChanged += (_, _) => UpdateControls();
         passwordModeBox.SelectedIndexChanged += (_, _) => UpdateControls();
+        hasPassphrase.CheckedChanged += (_, _) => UpdateControls();
+        browseKey.Click += BrowseKey_Click;
         WidthReference_SizeChanged(widthReference, EventArgs.Empty);
         UpdateControls();
+    }
+
+    private void BrowseKey_Click(object? sender, EventArgs e)
+    {
+        using OpenFileDialog dialog = new() { Title = "Select SSH private key", Filter = "All files (*.*)|*.*", CheckFileExists = true };
+        if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+        {
+            privateKeyPath.Text = dialog.FileName;
+        }
     }
 
     private void WidthReference_SizeChanged(object? sender, EventArgs e)
@@ -116,6 +148,10 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         {
             credentialBox.Items.Add(new Choice("Username and password", CredentialMode.Direct));
         }
+        if (fixedKind is null)
+        {
+            credentialBox.Items.Add(new Choice("SSH private key file", CredentialMode.SshKeyFile));
+        }
         if (profileEditor && fixedKind != SecretKind.UsernamePassword)
         {
             credentialBox.Items.Add(new Choice("RD Gateway access token", CredentialMode.GatewayToken));
@@ -130,7 +166,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             IReadOnlyList<ProtectedSecret> snapshot = secrets.Snapshot();
             foreach (CredentialProfile profile in context.Workspace.GlobalProfiles)
             {
-                if (CredentialProfileKindResolver.GetKind(profile, null, snapshot) is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps)
+                if (CredentialProfileKindResolver.GetKind(profile, null, snapshot) is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps or CredentialProfileKind.SshKeyFile)
                 {
                     credentialBox.Items.Add(new Choice($"{profile.Name} (global, {profile.Id})", CredentialMode.Profile, new(profile.Id)));
                 }
@@ -140,7 +176,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             {
                 foreach (CredentialProfile profile in context.Workspace.Files.First(file => file.Id == context.FileId).Profiles)
                 {
-                    if (CredentialProfileKindResolver.GetKind(profile, context.FileId, snapshot) is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps)
+                    if (CredentialProfileKindResolver.GetKind(profile, context.FileId, snapshot) is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps or CredentialProfileKind.SshKeyFile)
                     {
                         credentialBox.Items.Add(new Choice($"{profile.Name} (file, {profile.Id})", CredentialMode.Profile, new(profile.Id, context.FileId)));
                     }
@@ -163,7 +199,11 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         string inheritedValue = inherited?.Value.Reference is { } inheritedReference
             ? credentialBox.Items.Cast<Choice>().FirstOrDefault(item => item.Reference == inheritedReference)?.Text
                 ?? $"Missing profile ({inheritedReference.ProfileId}, scope {inheritedReference.FileId?.ToString() ?? "global"})"
-            : inherited?.Value.Laps is not null ? "LAPS" : inherited?.Value.DirectSecret is not null ? "Username and password" : "No credentials";
+            : inherited?.Value.Laps is not null ? "LAPS"
+            : inherited?.Value.DirectSecret is { } inheritedSecret
+                ? secrets.Snapshot().FirstOrDefault(secret => secret.Reference == inheritedSecret)?.Kind == SecretKind.SshKeyFile
+                    ? "SSH private key file" : "Username and password"
+                : "No credentials";
         credentialSource.Text = inherited is null ? "Inherited: no credentials configured" : $"Inherited: {inheritedValue}, source: {inherited.Source.Kind}";
         if (original?.Laps is { } laps)
         {
@@ -175,6 +215,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             ProtectedSecret? existing = secrets.Snapshot().FirstOrDefault(secret => secret.Reference == reference);
             username.Text = existing?.Username;
             domain.Text = existing?.Domain;
+            privateKeyPath.Text = existing?.PrivateKeyPath;
+            hasPassphrase.Checked = existing?.HasPassphrase == true;
             if (existing?.ProviderId is { } providerId)
             {
                 PasswordChoice? saved = passwordModeBox.Items.Cast<PasswordChoice>().FirstOrDefault(choice => choice.ProviderId == providerId);
@@ -187,22 +229,30 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             }
             replaceDirect.Text = existing is null ? "Missing secret: replace credential settings"
                 : fixedKind is { } expected && existing.Kind != expected ||
-                  fixedKind is null && existing.Kind != SecretKind.UsernamePassword && !(profileEditor && existing.Kind == SecretKind.GatewayToken)
+                  fixedKind is null && existing.Kind is not (SecretKind.UsernamePassword or SecretKind.SshKeyFile) && !(profileEditor && existing.Kind == SecretKind.GatewayToken)
                     ? "Wrong secret type: replace credential settings"
                     : "Replace saved credential settings";
         }
     }
 
-    private CredentialMode OriginalDirectMode() => fixedKind == SecretKind.GatewayToken ||
-        (fixedKind is null && profileEditor && original?.DirectSecret is { } reference &&
-         secrets.Snapshot().Any(secret => secret.Reference == reference && secret.Kind == SecretKind.GatewayToken))
-            ? CredentialMode.GatewayToken : CredentialMode.Direct;
+    private CredentialMode OriginalDirectMode()
+    {
+        if (fixedKind == SecretKind.GatewayToken)
+        {
+            return CredentialMode.GatewayToken;
+        }
+        SecretKind? kind = original?.DirectSecret is { } reference
+            ? secrets.Snapshot().FirstOrDefault(secret => secret.Reference == reference)?.Kind : null;
+        return fixedKind is null && kind == SecretKind.SshKeyFile ? CredentialMode.SshKeyFile
+            : fixedKind is null && profileEditor && kind == SecretKind.GatewayToken ? CredentialMode.GatewayToken
+            : CredentialMode.Direct;
+    }
 
     private void UpdateControls()
     {
         CredentialMode mode = (credentialBox.SelectedItem as Choice)?.Mode ?? CredentialMode.Inherit;
         bool sameOriginal = mode == CredentialMode.Laps ? original?.Laps is not null
-            : mode is CredentialMode.Direct or CredentialMode.GatewayToken && original?.DirectSecret is not null &&
+            : mode is CredentialMode.Direct or CredentialMode.GatewayToken or CredentialMode.SshKeyFile && original?.DirectSecret is not null &&
                 original.Laps is null && mode == OriginalDirectMode();
         replaceDirect.Visible = sameOriginal;
         bool edit = !sameOriginal || replaceDirect.Checked;
@@ -212,14 +262,17 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         lapsDomain.Enabled = lapsIdentity.Enabled = laps && edit;
         featureNotice.Visible = laps && !ExternalCredentialSources.IsAvailable(ExternalCredentialSources.Laps);
         featureNotice.Text = "The LAPS provider is unavailable; connections using it will fail.";
-        bool showAccount = mode == CredentialMode.Direct || (laps && lapsIdentity.SelectedIndex == 1);
-        bool showSecret = showAccount || mode == CredentialMode.GatewayToken;
+        bool key = mode == CredentialMode.SshKeyFile;
+        bool showAccount = mode == CredentialMode.Direct || key || (laps && lapsIdentity.SelectedIndex == 1);
+        bool showSecret = mode == CredentialMode.Direct || (laps && lapsIdentity.SelectedIndex == 1) || mode == CredentialMode.GatewayToken || (key && hasPassphrase.Checked);
         usernameLabel.Visible = username.Visible = showAccount;
         domainLabel.Visible = domain.Visible = showAccount;
+        privateKeyLabel.Visible = privateKeyControls.Visible = hasPassphrase.Visible = key;
+        privateKeyControls.Enabled = hasPassphrase.Enabled = key && edit;
         passwordModeLabel.Visible = passwordModeBox.Visible = showSecret;
         passwordLabel.Visible = password.Visible = showSecret;
-        passwordLabel.Text = mode == CredentialMode.GatewayToken ? "Access token:" : "Password:";
-        passwordModeLabel.Text = mode == CredentialMode.GatewayToken ? "Token handling:" : "Password handling:";
+        passwordLabel.Text = mode == CredentialMode.GatewayToken ? "Access token:" : key ? "Passphrase:" : "Password:";
+        passwordModeLabel.Text = mode == CredentialMode.GatewayToken ? "Token handling:" : key ? "Passphrase handling:" : "Password handling:";
         username.Enabled = domain.Enabled = edit && showAccount;
         passwordModeBox.Enabled = edit && showSecret;
         password.Enabled = edit && showSecret && passwordModeBox.SelectedItem is PasswordChoice { ProviderId: not null };
@@ -241,7 +294,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             bool global = !edit && original?.DirectSecret is { } reference
                 ? reference.FileId is null : context.Level == SettingsEditingLevel.Global;
             string description = DescribePasswordHandling(passwordChoice.ProviderId, passwordChoice.Available, global);
-            credentialExplanation.Text = mode == CredentialMode.GatewayToken ? description.Replace("password", "access token") : description;
+            credentialExplanation.Text = mode == CredentialMode.GatewayToken ? description.Replace("password", "access token")
+                : key ? description.Replace("password", "passphrase") : description;
         }
 
         if (showSummary)
@@ -289,6 +343,11 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         if (secret is null)
         {
             return lapsDetails + "The selected credential secret is missing.";
+        }
+        if (secret.Kind == SecretKind.SshKeyFile && laps is null)
+        {
+            string passphrase = secret.HasPassphrase ? (secret.ProviderId is null ? "Ask when needed" : "Saved with " + secret.ProviderId) : "None";
+            return $"Username: {secret.Username}\nAccount domain: {secret.Domain ?? "(not set)"}\nSSH private key file: {secret.PrivateKeyPath}\nPassphrase: {passphrase}";
         }
         if (secret.Kind != SecretKind.UsernamePassword || string.IsNullOrWhiteSpace(secret.Username))
         {
@@ -351,16 +410,26 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         }
 
         bool gatewayToken = choice.Mode == CredentialMode.GatewayToken;
+        bool key = choice.Mode == CredentialMode.SshKeyFile;
         if (!gatewayToken && string.IsNullOrWhiteSpace(username.Text))
         {
             throw new ArgumentException("Enter a username for the credential.");
+        }
+        if (key && !Path.IsPathFullyQualified(privateKeyPath.Text.Trim()))
+        {
+            throw new ArgumentException("Select an SSH private key file with an absolute path.");
         }
 
         SecretReference reference = new(Guid.NewGuid(), context.Level == SettingsEditingLevel.Global ? null : context.FileId);
         string? user = gatewayToken ? null : username.Text.Trim();
         string? domainValue = gatewayToken || string.IsNullOrWhiteSpace(domain.Text) ? null : domain.Text.Trim();
-        SecretKind kind = gatewayToken ? SecretKind.GatewayToken : SecretKind.UsernamePassword;
+        string? keyPath = key ? privateKeyPath.Text.Trim() : null;
+        SecretKind kind = gatewayToken ? SecretKind.GatewayToken : key ? SecretKind.SshKeyFile : SecretKind.UsernamePassword;
         ProtectedSecret secret;
+        if (key && !hasPassphrase.Checked)
+        {
+            return (new(null, reference), new(reference, kind, secretName, username: user, domain: domainValue, privateKeyPath: keyPath));
+        }
         if (passwordModeBox.SelectedItem is not PasswordChoice passwordChoice)
         {
             throw new ArgumentException("Select password handling.");
@@ -376,6 +445,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             if (password.TextLength == 0)
             {
                 throw new ArgumentException(gatewayToken ? "Enter an access token to save, or choose to ask when needed."
+                    : key ? "Enter a passphrase to save, or choose to ask when needed."
                     : "Enter a password to save, or choose to ask when needed.");
             }
 
@@ -383,13 +453,13 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             try
             {
                 using SecretValue value = new(bytes);
-                secret = secrets.Protect(reference, kind, secretName, providerId, value, user, domainValue);
+                secret = secrets.Protect(reference, kind, secretName, providerId, value, user, domainValue, keyPath, key);
             }
             finally { CryptographicOperations.ZeroMemory(bytes); }
         }
         else
         {
-            secret = new(reference, kind, secretName, username: user, domain: domainValue);
+            secret = new(reference, kind, secretName, username: user, domain: domainValue, privateKeyPath: keyPath, hasPassphrase: key);
         }
 
         return (new(null, reference, laps), secret);

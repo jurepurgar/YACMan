@@ -34,6 +34,7 @@
     <Project Path="src/tests/TerminalView.Tests/TerminalView.Tests.csproj" />
     <Project Path="src/tests/YACMan.Core.Tests/YACMan.Core.Tests.csproj" />
     <Project Path="src/tests/YACMan.PowerShell.Tests/YACMan.PowerShell.Tests.csproj" />
+    <Project Path="src/tests/YACMan.Ssh.Tests/YACMan.Ssh.Tests.csproj" />
   </Folder>
   <Project Path="src/TerminalView/TerminalView.csproj" />
   <Project Path="src/YACMan.Abstractions/YACMan.Abstractions.csproj" />

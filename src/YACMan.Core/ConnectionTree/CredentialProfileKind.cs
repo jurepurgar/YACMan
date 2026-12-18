@@ -2,7 +2,7 @@ using YACMan.Core.Secrets;
 
 namespace YACMan.Core.ConnectionTree;
 
-public enum CredentialProfileKind { Unavailable, UsernamePassword, Laps, GatewayToken }
+public enum CredentialProfileKind { Unavailable, UsernamePassword, Laps, GatewayToken, SshKeyFile }
 
 public static class CredentialProfileKindResolver
 {
@@ -23,6 +23,7 @@ public static class CredentialProfileKindResolver
         {
             SecretKind.UsernamePassword => CredentialProfileKind.UsernamePassword,
             SecretKind.GatewayToken => CredentialProfileKind.GatewayToken,
+            SecretKind.SshKeyFile => CredentialProfileKind.SshKeyFile,
             _ => CredentialProfileKind.Unavailable
         };
     }

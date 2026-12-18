@@ -63,11 +63,14 @@ public sealed class WorkspaceSession
             bool tokenCredential = secret.Kind == SecretKind.GatewayToken && (document.Profiles.Any(profile =>
                 profile.Secret == secret.Reference && profile.Laps is null) || GatewayTokenReferences(document).Contains(secret.Reference));
             bool wrongDirectKind = AllOverrides(document).Any(overrides =>
-                (overrides.Credentials?.DirectSecret == secret.Reference && secret.Kind != SecretKind.UsernamePassword) ||
+                (overrides.Credentials is { DirectSecret: { } credential } selection && credential == secret.Reference &&
+                    secret.Kind != SecretKind.UsernamePassword &&
+                    (secret.Kind != SecretKind.SshKeyFile || selection.Laps is not null)) ||
                 (overrides.GetSection<RdpGatewaySettings>() is { DirectSecret: { } direct } gateway && direct == secret.Reference &&
-                    secret.Kind != (gateway.Credentials == RdpGatewayCredentials.DirectToken ? SecretKind.GatewayToken : SecretKind.UsernamePassword)));
+                    secret.Kind != (gateway.Credentials == RdpGatewayCredentials.DirectToken ? SecretKind.GatewayToken : SecretKind.UsernamePassword))) ||
+                document.Profiles.Any(profile => profile.Secret == secret.Reference && profile.Laps is not null && secret.Kind != SecretKind.UsernamePassword);
             if (secret.Reference.FileId != document.Id || wrongDirectKind ||
-                (secret.Kind != SecretKind.UsernamePassword && !tokenCredential) || !updatedReferences.Contains(secret.Reference))
+                (secret.Kind != SecretKind.UsernamePassword && secret.Kind != SecretKind.SshKeyFile && !tokenCredential) || !updatedReferences.Contains(secret.Reference))
             {
                 throw new ArgumentException("Each new secret must be a credential in this file.", nameof(newSecrets));
             }
@@ -273,7 +276,9 @@ public sealed class WorkspaceSession
                 !(gateway?.Credentials == RdpGatewayCredentials.DirectToken && gateway.DirectSecret == secret.Reference);
             bool validToken = secret.Kind == SecretKind.GatewayToken && gateway?.Credentials == RdpGatewayCredentials.DirectToken &&
                 gateway.DirectSecret == secret.Reference && defaults.Credentials?.DirectSecret != secret.Reference;
-            if (secret.Reference.FileId is not null || (!validPassword && !validToken))
+            bool validKey = secret.Kind == SecretKind.SshKeyFile && defaults.Credentials?.DirectSecret == secret.Reference &&
+                defaults.Credentials.Laps is null && gateway?.DirectSecret != secret.Reference;
+            if (secret.Reference.FileId is not null || (!validPassword && !validToken && !validKey))
             {
                 throw new ArgumentException("Each new secret must match a global direct credential.", nameof(newSecrets));
             }
@@ -322,7 +327,8 @@ public sealed class WorkspaceSession
         }
 
         if (newSecret is not null && (newSecret.Reference != profile.Secret ||
-            (newSecret.Kind != SecretKind.UsernamePassword && (newSecret.Kind != SecretKind.GatewayToken || profile.Laps is not null))))
+            (newSecret.Kind != SecretKind.UsernamePassword &&
+                (profile.Laps is not null || (newSecret.Kind != SecretKind.GatewayToken && newSecret.Kind != SecretKind.SshKeyFile)))))
         {
             throw new ArgumentException("The new secret must match the profile's credential type.", nameof(newSecret));
         }

@@ -42,7 +42,8 @@ public sealed class SecretStore : IDisposable
     }
 
     public ProtectedSecret Protect(SecretReference reference, SecretKind kind, string name, string providerId,
-        SecretValue value, string? username = null, string? domain = null)
+        SecretValue value, string? username = null, string? domain = null,
+        string? privateKeyPath = null, bool hasPassphrase = false)
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
@@ -57,7 +58,7 @@ public sealed class SecretStore : IDisposable
             byte[] ciphertext = protector.Protect(value.Bytes.Span);
             try
             {
-                return new ProtectedSecret(reference, kind, name, providerId, ciphertext, username, domain);
+                return new ProtectedSecret(reference, kind, name, providerId, ciphertext, username, domain, privateKeyPath, hasPassphrase);
             }
             finally
             {

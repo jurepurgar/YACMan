@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 
 namespace YACMan.Core.Secrets;
 
-public enum SecretKind { UsernamePassword, GatewayToken, GatewayCookie }
+public enum SecretKind { UsernamePassword, GatewayToken, GatewayCookie, SshKeyFile }
 
 public sealed record SecretReference
 {
@@ -25,7 +25,8 @@ public sealed class ProtectedSecret
     private readonly byte[]? ciphertext;
 
     public ProtectedSecret(SecretReference reference, SecretKind kind, string name, string? providerId = null,
-        byte[]? ciphertext = null, string? username = null, string? domain = null)
+        byte[]? ciphertext = null, string? username = null, string? domain = null,
+        string? privateKeyPath = null, bool hasPassphrase = false)
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -46,6 +47,19 @@ public sealed class ProtectedSecret
                 throw new ArgumentException("Ciphertext cannot be empty.", nameof(ciphertext));
             }
         }
+        if (kind == SecretKind.SshKeyFile)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(privateKeyPath);
+            if (!hasPassphrase && ciphertext is not null)
+            {
+                throw new ArgumentException("An unencrypted private key cannot have a saved passphrase.");
+            }
+        }
+        else if (privateKeyPath is not null || hasPassphrase)
+        {
+            throw new ArgumentException("Private key metadata is only valid for SSH private key credentials.");
+        }
+
         Reference = reference;
         Kind = kind;
         Name = name;
@@ -53,6 +67,8 @@ public sealed class ProtectedSecret
         this.ciphertext = ciphertext?.ToArray();
         Username = username;
         Domain = domain;
+        PrivateKeyPath = privateKeyPath;
+        HasPassphrase = hasPassphrase;
     }
 
     public SecretReference Reference { get; }
@@ -61,6 +77,8 @@ public sealed class ProtectedSecret
     public string? ProviderId { get; }
     public string? Username { get; }
     public string? Domain { get; }
+    public string? PrivateKeyPath { get; }
+    public bool HasPassphrase { get; }
     public bool IsMemoryOnly => ciphertext is null;
     public byte[]? GetCiphertext() => ciphertext?.ToArray();
 }

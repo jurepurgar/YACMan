@@ -19,7 +19,7 @@ public sealed class ConnectionCredentialsResolver
 
     public async ValueTask<ResolvedCredentials?> ResolveAsync(ConnectionWorkspace workspace, Guid fileId, Guid entryId,
         Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, CancellationToken cancellationToken = default,
-        Action<string>? externalSourceStarting = null)
+        Action<string>? externalSourceStarting = null, bool allowSshPrivateKey = false)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(prompt);
@@ -64,9 +64,18 @@ public sealed class ConnectionCredentialsResolver
 
         ProtectedSecret secret = secrets.Snapshot().FirstOrDefault(item => item.Reference == reference)
             ?? throw new InvalidOperationException("The selected credential secret is missing.");
-        if (secret.Kind != SecretKind.UsernamePassword || string.IsNullOrWhiteSpace(secret.Username))
+        if (secret.Kind == SecretKind.SshKeyFile && !allowSshPrivateKey)
         {
-            throw new InvalidOperationException("The selected secret is not a valid username and password credential.");
+            throw new InvalidOperationException("SSH private key credentials are not supported for this connection.");
+        }
+        if ((secret.Kind != SecretKind.UsernamePassword && secret.Kind != SecretKind.SshKeyFile) ||
+            string.IsNullOrWhiteSpace(secret.Username))
+        {
+            throw new InvalidOperationException("The selected secret is not a valid connection credential.");
+        }
+        if (secret.Kind == SecretKind.SshKeyFile && !secret.HasPassphrase)
+        {
+            return new(secret.Username, secret.Domain, null, privateKeyPath: secret.PrivateKeyPath);
         }
 
         SecretValue? value = await secrets.ResolveAsync(reference, prompt, cancellationToken).ConfigureAwait(false);
@@ -82,7 +91,7 @@ public sealed class ConnectionCredentialsResolver
                 throw new InvalidOperationException("The selected credential secret changed during resolution.");
             }
 
-            return new(secret.Username, secret.Domain, value);
+            return new(secret.Username, secret.Domain, value, privateKeyPath: secret.PrivateKeyPath);
         }
         catch
         {
@@ -136,11 +145,12 @@ public sealed class ConnectionCredentialsResolver
 }
 
 public sealed class ResolvedCredentials(string? username, string? domain, SecretValue? password,
-    ExternalCredentialMetadata? metadata = null) : IDisposable
+    ExternalCredentialMetadata? metadata = null, string? privateKeyPath = null) : IDisposable
 {
     public string? Username { get; } = username;
     public string? Domain { get; } = domain;
     public SecretValue? Password { get; } = password;
+    public string? PrivateKeyPath { get; } = privateKeyPath;
     // Set only for credentials retrieved from an external source.
     public ExternalCredentialMetadata? Metadata { get; } = metadata;
     public void Dispose() => Password?.Dispose();

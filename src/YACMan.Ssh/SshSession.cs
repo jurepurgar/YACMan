@@ -17,7 +17,8 @@ public sealed class SshHostKeyRejectedException(SshHostKey presented, SshHostKey
 public sealed class SshSession : IAsyncDisposable
 {
     private readonly SshClient client;
-    private readonly PasswordAuthenticationMethod authentication;
+    private readonly AuthenticationMethod authentication;
+    private readonly IDisposable? authenticationResource;
     private readonly ShellStream shell;
     private readonly Channel<Operation> operations = Channel.CreateBounded<Operation>(new BoundedChannelOptions(256)
     {
@@ -34,29 +35,86 @@ public sealed class SshSession : IAsyncDisposable
     private int exiting;
     private int closing;
 
-    private SshSession(SshClient client, PasswordAuthenticationMethod authentication, ShellStream shell)
+    private SshSession(SshClient client, AuthenticationMethod authentication, IDisposable? authenticationResource, ShellStream shell)
     {
         this.client = client;
         this.authentication = authentication;
+        this.authenticationResource = authenticationResource;
         this.shell = shell;
     }
 
     public static async Task<SshSession> ConnectAsync(string host, int port, string username, ReadOnlyMemory<byte> password,
         int columns, int rows, Func<SshHostKey, SshHostKeyDecision> verifyHostKey, CancellationToken cancellationToken = default)
     {
+        ValidateConnectionArguments(host, username, columns, rows, verifyHostKey);
+        byte[] passwordBytes = password.ToArray();
+        try
+        {
+            PasswordAuthenticationMethod authentication = new(username, passwordBytes);
+            return await ConnectWithAuthenticationAsync(host, port, username, authentication, null, columns, rows, verifyHostKey, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(passwordBytes);
+        }
+    }
+
+    public static async Task<SshSession> ConnectWithPrivateKeyAsync(string host, int port, string username, string privateKeyPath,
+        ReadOnlyMemory<byte>? passphrase, int columns, int rows, Func<SshHostKey, SshHostKeyDecision> verifyHostKey,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateConnectionArguments(host, username, columns, rows, verifyHostKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(privateKeyPath);
+
+        PrivateKeyFile? keyFile = null;
+        string? passphraseText = null;
+        try
+        {
+            if (passphrase.HasValue)
+            {
+                passphraseText = Encoding.UTF8.GetString(passphrase.Value.Span);
+                keyFile = new(privateKeyPath, passphraseText);
+                passphraseText = null;
+            }
+            else
+            {
+                keyFile = new(privateKeyPath);
+            }
+
+            PrivateKeyAuthenticationMethod authentication = new(username, keyFile);
+            PrivateKeyFile authenticationResource = keyFile;
+            keyFile = null;
+            return await ConnectWithAuthenticationAsync(host, port, username, authentication, authenticationResource, columns, rows,
+                verifyHostKey, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            passphraseText = null;
+            keyFile?.Dispose();
+        }
+    }
+
+    private static void ValidateConnectionArguments(string host, string username, int columns, int rows,
+        Func<SshHostKey, SshHostKeyDecision> verifyHostKey)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(username);
         ArgumentNullException.ThrowIfNull(verifyHostKey);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
-        byte[] passwordBytes = password.ToArray();
-        PasswordAuthenticationMethod? authentication = null;
+    }
+
+    private static async Task<SshSession> ConnectWithAuthenticationAsync(string host, int port, string username,
+        AuthenticationMethod authentication, IDisposable? authenticationResource, int columns, int rows,
+        Func<SshHostKey, SshHostKeyDecision> verifyHostKey, CancellationToken cancellationToken)
+    {
         SshClient? client = null;
+        bool authenticationTransferred = false;
         SshHostKey? rejected = null;
         SshHostKeyDecision? rejectedDecision = null;
         try
         {
-            authentication = new(username, passwordBytes);
             ConnectionInfo info = new(host, port, username, authentication);
             client = new(info);
             client.HostKeyReceived += (_, e) =>
@@ -88,16 +146,31 @@ public sealed class SshSession : IAsyncDisposable
             }
             ShellStream shell = await Task.Run(() => client.CreateShellStream("xterm-256color", (uint)columns, (uint)rows, 0, 0, 4096), cancellationToken)
                 .ConfigureAwait(false);
-            SshSession result = new(client, authentication, shell);
+            SshSession result = new(client, authentication, authenticationResource, shell);
+            authenticationTransferred = true;
             client = null;
-            authentication = null;
             return result;
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(passwordBytes);
-            client?.Dispose();
-            authentication?.Dispose();
+            if (!authenticationTransferred)
+            {
+                try
+                {
+                    client?.Dispose();
+                }
+                finally
+                {
+                    try
+                    {
+                        authentication.Dispose();
+                    }
+                    finally
+                    {
+                        authenticationResource?.Dispose();
+                    }
+                }
+            }
         }
     }
 
@@ -218,7 +291,14 @@ public sealed class SshSession : IAsyncDisposable
                 }
                 finally
                 {
-                    authentication.Dispose();
+                    try
+                    {
+                        authentication.Dispose();
+                    }
+                    finally
+                    {
+                        authenticationResource?.Dispose();
+                    }
                 }
             }
         }).ConfigureAwait(false);

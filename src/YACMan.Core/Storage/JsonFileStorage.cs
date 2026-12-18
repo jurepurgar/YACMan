@@ -43,6 +43,11 @@ public sealed class JsonFileStorage
             JsonPropertyInfo hostKeys = info.Properties.First(property => property.Name == "hostKeys");
             hostKeys.ShouldSerialize = static (_, value) => value is HostKeyDto[] { Length: > 0 };
         }
+        if (info.Type == typeof(SecretDto))
+        {
+            info.Properties.First(property => property.Name == "privateKeyPath").ShouldSerialize = static (_, value) => value is not null;
+            info.Properties.First(property => property.Name == "hasPassphrase").ShouldSerialize = static (_, value) => (bool)value!;
+        }
         if (info.Type == typeof(GlobalSettingsDto))
         {
             JsonPropertyInfo sortOrder = info.Properties.First(property => property.Name == "serverSortOrder");
@@ -328,9 +333,9 @@ public sealed class JsonFileStorage
     }
 
     private static SecretDto ToDto(ProtectedSecret value) => new(value.Reference, value.Kind, value.Name, value.ProviderId,
-        value.GetCiphertext(), value.Username, value.Domain);
+        value.GetCiphertext(), value.Username, value.Domain, value.PrivateKeyPath, value.HasPassphrase);
     private static ProtectedSecret FromDto(SecretDto value) => new(value.Reference, value.Kind, value.Name, value.ProviderId,
-        value.Ciphertext, value.Username, value.Domain);
+        value.Ciphertext, value.Username, value.Domain, value.PrivateKeyPath, value.HasPassphrase);
     private static HostKeyDto ToDto(SshHostKey value) => new(value.Host, value.Port, value.Algorithm, value.GetKey());
     private static SshHostKey FromDto(HostKeyDto value) => new(value.Host, value.Port, value.Algorithm, value.Key);
 

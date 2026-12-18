@@ -13,4 +13,4 @@ internal sealed record HostKeyDto(string Host, int Port, string Algorithm, byte[
 internal sealed record SessionDto(string[] OpenFiles, RememberedConnection[] Connections, WindowPlacement? MainWindow, int? TreeWidth);
 internal sealed record SectionDto(string Kind, JsonElement Value);
 internal sealed record SecretDto(SecretReference Reference, SecretKind Kind, string Name, string? ProviderId,
-    byte[]? Ciphertext, string? Username, string? Domain);
+    byte[]? Ciphertext, string? Username, string? Domain, string? PrivateKeyPath = null, bool HasPassphrase = false);
