@@ -94,9 +94,26 @@ public sealed class PowerShellInteractiveSessionTests
         session.Send("2\r");
         await WaitForAsync(() => string.Concat(output).Contains("22"));
         output.Clear();
-        session.Send("\u001b[A\r");
+        session.Send("\u001bOA\r");
         await WaitForAsync(() => string.Concat(output).Contains("22"));
         Assert.Contains("1+21", string.Concat(output));
+    }
+
+    [Fact]
+    public async Task HostProgressAndInformationAreRendered()
+    {
+        await using PowerShellConnection connection = CreateConnection();
+        await using PowerShellInteractiveSession session = new(connection);
+        ConcurrentQueue<string> output = [];
+        await session.StartAsync(text =>
+        {
+            output.Enqueue(text);
+            return Task.CompletedTask;
+        }, _ => { }, 100);
+        output.Clear();
+        session.Send("Write-Progress -Activity Test -Status Working -PercentComplete 40; Write-Information 'info' -InformationAction Continue\r");
+        await WaitForAsync(() => string.Concat(output).Contains("Working 40%") && string.Concat(output).Contains("info"));
+        Assert.Contains("Test", string.Concat(output));
     }
 
     [Fact]

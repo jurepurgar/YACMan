@@ -74,7 +74,7 @@ public sealed class PowerShellInteractiveSession : IAsyncDisposable
             }
             if (escapeSequence)
             {
-                if (character == '[' && !controlSequence)
+                if ((character == '[' || character == 'O') && !controlSequence)
                 {
                     controlSequence = true;
                     controlSequenceText.Clear();

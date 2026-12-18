@@ -61,7 +61,18 @@ internal sealed class YacManPowerShellHostUi : PSHostUserInterface
     public override void WriteDebugLine(string message) => Emit($"DEBUG: {message}{Environment.NewLine}");
     public override void WriteVerboseLine(string message) => Emit($"VERBOSE: {message}{Environment.NewLine}");
     public override void WriteWarningLine(string message) => Emit($"WARNING: {message}{Environment.NewLine}");
-    public override void WriteProgress(long sourceId, ProgressRecord record) { }
+    public override void WriteInformation(InformationRecord record) =>
+        Emit(record.MessageData?.ToString() + Environment.NewLine);
+    public override void WriteProgress(long sourceId, ProgressRecord record)
+    {
+        if (record.RecordType == ProgressRecordType.Completed)
+        {
+            Emit("\r\u001b[2K");
+            return;
+        }
+        string percent = record.PercentComplete >= 0 ? $" {record.PercentComplete}%" : string.Empty;
+        Emit($"\r\u001b[2K{record.Activity}: {record.StatusDescription}{percent}");
+    }
 
     public override string ReadLine() => throw new HostException("Interactive line input is managed by YACMan.");
     public override SecureString ReadLineAsSecureString() => throw new HostException("Interactive secure input is managed by YACMan.");
