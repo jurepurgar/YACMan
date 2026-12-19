@@ -288,14 +288,14 @@ public partial class MainForm : Form
             return;
         }
         if (sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup || pendingPowerShellOperations.Count > 0 ||
-            HasPendingPowerShellCleanup())
+            HasPendingPowerShellCleanup() || HasPendingSshChildren())
         {
             e.Cancel = true;
             MessageBox.Show(this, "A connection or disconnection is in progress. Please wait before closing YACMan.",
                 "Connection in progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if ((sessionManager.HasSessions || powerShellSessions.Count > 0) && MessageBox.Show(this, "Close YACMan and disconnect all active sessions?",
+        if ((sessionManager.HasSessions || powerShellSessions.Count > 0 || sshChildSessions.Count > 0) && MessageBox.Show(this, "Close YACMan and disconnect all active sessions?",
             "Active connections", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             e.Cancel = true;
@@ -335,7 +335,7 @@ public partial class MainForm : Form
             {
                 await Task.Yield();
                 await ShutdownPowerShellAsync();
-                if (await sessionManager.ShutdownSshAsync())
+                if (await ShutdownSshChildrenAsync() && await sessionManager.ShutdownSshAsync())
                 {
                     shutdownComplete = true;
                     Close();
@@ -493,7 +493,8 @@ public partial class MainForm : Form
         if (SelectedFile() is { } file)
         {
             if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id) || sessionManager.HasOperationsInFile(file.Document.Id)
-                || powerShellSessions.Keys.Any(item => item.FileId == file.Document.Id) || HasPowerShellOperationsInFile(file.Document.Id))
+                || powerShellSessions.Keys.Any(item => item.FileId == file.Document.Id) || sshChildSessions.Keys.Any(item => item.FileId == file.Document.Id)
+                || HasPowerShellOperationsInFile(file.Document.Id))
             {
                 MessageBox.Show(this, "Disconnect active servers and wait for pending connections in this file before closing it.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
@@ -666,10 +667,10 @@ public partial class MainForm : Form
             entry => sessionManager.IsConnectedForTree(new(fileId, group.Id, entry.Id))))
         {
             TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
-            bool connected = sessionManager.IsConnectedForTree(entrySelection);
+            bool active = sessionManager.IsActiveForTree(entrySelection);
             bool hasError = sessionManager.HasError(entrySelection);
             sessionManager.UpdateDisplayName(entrySelection, $"{entry.Name} ({groupPath})");
-            string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, connected);
+            string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, active);
             TreeNode entryNode = new(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon,
                 ToolTipText = hasError ? "Connection error. Select this server for details." : "" };
             SyncSessionNodes(entrySelection, entryNode);

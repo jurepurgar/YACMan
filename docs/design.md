@@ -164,6 +164,7 @@ The shell:
 - For an unknown host and port, display the key type and SHA-256 fingerprint and ask the user to verify it through a separate trusted channel. Offer to save trust in the connection file or in local application storage, or cancel. First-use approval alone cannot prevent interception.
 - On later connections, compare the presented public key with the saved key. A connection-file key takes precedence over an application key for the same host and port; a mismatch must not fall back. A changed key fails the connection and requires explicit user approval to replace it. Report persistence failures instead of silently trusting the key.
 - The rejected connection ends before the approval dialog; after saving an unknown or replacement key, the user connects again. Changed keys are replaced in their existing scope. File-scoped trust updates are persisted without saving unrelated pending connection edits.
+- SSH servers can have independently selectable child SSH sessions alongside the main session. Each child resolves current inherited settings and credentials, verifies host trust, and owns its terminal and transport lifecycle. Disconnecting one session leaves the others connected; child sessions are not restored after exit.
 
 ### 5.8 Server operations
 

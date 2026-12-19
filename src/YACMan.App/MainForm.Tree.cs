@@ -13,6 +13,7 @@ public partial class MainForm
     private readonly ToolStripMenuItem reconnectItem = new("&Reconnect");
     private readonly ToolStripMenuItem disconnectItem = new("&Disconnect");
     private readonly ToolStripMenuItem powerShellItem = new("New PowerShell session...");
+    private readonly ToolStripMenuItem sshSessionItem = new("New SSH session...");
     private readonly ToolStripMenuItem listSessionsItem = new("List &sessions...");
     private readonly ToolStripMenuItem logoffSessionItem = new("Log &off RDP session...");
     private readonly ToolStripMenuItem addGroupItem = new("Add &group...");
@@ -24,11 +25,12 @@ public partial class MainForm
 
     private void InitializeTreeCommands()
     {
-        treeMenu.Items.AddRange([connectItem, powerShellItem, listSessionsItem, logoffSessionItem, reconnectItem, disconnectItem,
+        treeMenu.Items.AddRange([connectItem, powerShellItem, sshSessionItem, listSessionsItem, logoffSessionItem, reconnectItem, disconnectItem,
             addGroupItem, addServerItem, editItem, profilesItem, closeTreeFileItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
         powerShellItem.Click += PowerShellItem_Click;
+        sshSessionItem.Click += SshSessionItem_Click;
         listSessionsItem.Click += ListSessionsItem_Click;
         logoffSessionItem.Click += LogoffSessionItem_Click;
         reconnectItem.Click += ReconnectItem_Click;
@@ -94,7 +96,9 @@ public partial class MainForm
         }
         TreeSelection moved = new(destination.FileId, destination.GroupId, source.EntryId);
         if (!sessionManager.CanMove(source, moved) || pendingPowerShellOperations.Contains(source) ||
-            powerShellSessions.ContainsKey(moved) ||
+            powerShellSessions.ContainsKey(moved) || sshChildSessions.ContainsKey(moved) ||
+            (sshChildSessions.TryGetValue(source, out List<SshChildSessionState>? sshSessions) &&
+                sshSessions.Any(state => state.Connecting || state.Removing || !state.Manager.CanMove(source, moved))) ||
             (powerShellSessions.TryGetValue(source, out List<PowerShellSessionState>? sessions) &&
                 sessions.Any(state => state.CleanupPending || (!state.Connected && state.Error is null))))
         {
@@ -116,13 +120,22 @@ public partial class MainForm
                 }
                 powerShellSessions.Add(moved, activeSessions);
             }
+            if (sshChildSessions.Remove(source, out List<SshChildSessionState>? activeSshSessions))
+            {
+                foreach (SshChildSessionState state in activeSshSessions)
+                {
+                    state.Manager.Move(source, moved);
+                    state.Server = moved;
+                }
+                sshChildSessions.Add(moved, activeSshSessions);
+            }
         }))
         {
             RefreshTree(moved);
             if (selectedChild?.Server == source && FindEntryNode(moved) is { } node)
             {
                 connectionTree.SelectedNode = node.Nodes.Cast<TreeNode>().FirstOrDefault(child =>
-                    child.Tag is SessionNodeSelection selection && selection.PowerShellId == selectedChild.PowerShellId) ?? node;
+                    child.Tag is SessionNodeSelection selection && selection.Id == selectedChild.Id) ?? node;
             }
         }
     }
@@ -190,7 +203,7 @@ public partial class MainForm
     private void UpdateEntryIcon(TreeSelection selection, ConnectionEntry entry, TreeNode node)
     {
         bool hasError = sessionManager.HasError(selection);
-        string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsConnected(selection));
+        string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsActiveForTree(selection));
         node.ImageKey = node.SelectedImageKey = key;
         node.ToolTipText = hasError ? "Connection error. Select this server for details." : "";
     }
@@ -253,27 +266,32 @@ public partial class MainForm
         }
         bool isEntry = selection.EntryId is not null;
         bool isServerNode = isEntry && child is null;
-        bool powerShellSession = child is not null;
         bool hasSession = sessionManager.HasSession(selection);
-        bool isRdp = isEntry && SelectedFile()?.Document.FindEntry(selection.EntryId!.Value).ConnectionType == ConnectionType.Rdp;
+        ConnectionType? type = isEntry ? SelectedFile()?.Document.FindEntry(selection.EntryId!.Value).ConnectionType : null;
+        bool isRdp = type == ConnectionType.Rdp;
         connectItem.Visible = isServerNode;
         connectItem.Text = isRdp ? "&Connect to RDP" : "&Connect";
         bool remotingAvailable = isServerNode && isRdp && workspace is not null && secrets is not null;
         powerShellItem.Visible = remotingAvailable;
         powerShellItem.Enabled = remotingAvailable;
+        bool sshSessionAvailable = isServerNode && type == ConnectionType.Ssh;
+        sshSessionItem.Visible = sshSessionAvailable;
+        sshSessionItem.Enabled = sshSessionAvailable && workspace is not null && secrets is not null;
         listSessionsItem.Visible = remotingAvailable;
         listSessionsItem.Enabled = remotingAvailable && !HasPendingPowerShellOperation(selection);
         logoffSessionItem.Visible = remotingAvailable;
         logoffSessionItem.Enabled = listSessionsItem.Enabled;
         disconnectItem.Visible = isEntry;
         disconnectItem.Text = isServerNode && isRdp ? "&Disconnect RDP" : "&Disconnect";
-        reconnectItem.Visible = isEntry && !powerShellSession && sessionManager.HasRdpSession(selection);
+        reconnectItem.Visible = isServerNode && sessionManager.HasRdpSession(selection);
         connectItem.Enabled = isServerNode && workspace is not null && secrets is not null && !sessionManager.IsOperationInProgress(selection) && !hasSession;
         reconnectItem.Enabled = workspace is not null && secrets is not null && sessionManager.CanReconnect(selection);
         PowerShellSessionState? selectedPowerShell = child is null ? null : FindPowerShellState(child);
+        SshChildSessionState? selectedSsh = child is null ? null : FindSshChild(child);
         bool canDisconnectPowerShell = selectedPowerShell is { CleanupPending: false } &&
             (selectedPowerShell.Connected || selectedPowerShell.Error is not null);
-        disconnectItem.Enabled = canDisconnectPowerShell || sessionManager.CanDisconnect(selection);
+        bool canDisconnectSsh = selectedSsh is { Connecting: false, Removing: false } && !selectedSsh.Manager.HasPendingCleanup;
+        disconnectItem.Enabled = child is null ? sessionManager.CanDisconnect(selection) : canDisconnectPowerShell || canDisconnectSsh;
         bool isGroup = selection.GroupId is not null && !isEntry;
         ConnectionGroup? group = isGroup ? SelectedFile()?.Document.FindGroup(selection.GroupId!.Value) : null;
         addGroupItem.Visible = child is null && (selection.GroupId is null || isGroup);
@@ -294,6 +312,14 @@ public partial class MainForm
         if (connectionTree.SelectedNode?.Tag is TreeSelection { EntryId: not null } selection)
         {
             await StartPowerShellAsync(selection);
+        }
+    }
+
+    private async void SshSessionItem_Click(object? sender, EventArgs e)
+    {
+        if (connectionTree.SelectedNode?.Tag is TreeSelection { EntryId: not null } selection)
+        {
+            await StartSshChildAsync(selection);
         }
     }
 
@@ -333,6 +359,14 @@ public partial class MainForm
             catch (Exception ex)
             {
                 MessageBox.Show(this, ex.Message, "PowerShell cleanup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+        else if (connectionTree.SelectedNode?.Tag is SessionNodeSelection sshChild && FindSshChild(sshChild) is { } ssh)
+        {
+            if (!await DisconnectSshChildAsync(ssh))
+            {
+                MessageBox.Show(this, "The SSH session could not be cleaned up. Select it for details.",
+                    "SSH cleanup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
         else if (connectionTree.SelectedNode?.Tag is TreeSelection selection)
@@ -482,7 +516,7 @@ public partial class MainForm
     {
         HashSet<Guid> groupIds = [.. DescendantGroups(group).Select(item => item.Id)];
         return sessionManager.Selections.Concat(sessionManager.PendingOperations).Concat(powerShellSessions.Keys)
-            .Concat(pendingPowerShellOperations)
+            .Concat(sshChildSessions.Keys).Concat(pendingPowerShellOperations)
             .Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
                 (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }

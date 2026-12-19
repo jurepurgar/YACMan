@@ -13,8 +13,6 @@ public partial class MainForm
     private readonly HashSet<TreeSelection> pendingPowerShellOperations = [];
     private int nextPowerShellNumber;
 
-    private sealed record SessionNodeSelection(TreeSelection Server, Guid PowerShellId);
-
     private sealed class PowerShellSessionState(TreeSelection server, Guid id, int number, TerminalControl terminal)
     {
         public TreeSelection Server { get; set; } = server;
@@ -44,7 +42,7 @@ public partial class MainForm
         sessions.Add(state);
         sessionPanel.Controls.Add(terminal);
         SyncSessionNodes(server, FindEntryNode(server));
-        SelectPowerShellState(state);
+        SelectSessionNode(server, state.Id);
         terminal.Focus();
 
         try
@@ -143,42 +141,12 @@ public partial class MainForm
                 }
             }
             TreeNode? serverNode = FindEntryNode(state.Server);
-            if (connectionTree.SelectedNode?.Tag is SessionNodeSelection selected && selected.PowerShellId == state.Id && serverNode is not null)
+            if (connectionTree.SelectedNode?.Tag is SessionNodeSelection selected && selected.Id == state.Id && serverNode is not null)
             {
                 connectionTree.SelectedNode = serverNode;
             }
             SyncSessionNodes(state.Server, serverNode);
             ShowSelectedSession();
-        }
-    }
-
-    private void SyncSessionNodes(TreeSelection server, TreeNode? node)
-    {
-        if (node is null)
-        {
-            return;
-        }
-        object? previous = connectionTree.SelectedNode?.Tag;
-        bool selectedChild = node.TreeView == connectionTree && previous is SessionNodeSelection child && child.Server == server;
-        List<PowerShellSessionState> sessions = powerShellSessions.GetValueOrDefault(server) ?? [];
-        List<(SessionNodeSelection Selection, string Text, string Icon)> desired = [];
-        desired.AddRange(sessions.Select(item => (new SessionNodeSelection(server, item.Id),
-            $"PowerShell {item.Number}{(item.CleanupPending ? " (disconnecting)" : item.Error is null ? item.Connected ? "" : " (connecting)" : " (error)")}",
-            TreeIcons.EntryKey(ConnectionType.Ssh, item.Connected))));
-        bool same = node.Nodes.Count == desired.Count && node.Nodes.Cast<TreeNode>().Zip(desired)
-            .All(pair => Equals(pair.First.Tag, pair.Second.Selection) && pair.First.Text == pair.Second.Text && pair.First.ImageKey == pair.Second.Icon);
-        if (same)
-        {
-            return;
-        }
-        node.Nodes.Clear();
-        foreach ((SessionNodeSelection selection, string text, string icon) in desired)
-        {
-            node.Nodes.Add(new TreeNode(text) { Tag = selection, ImageKey = icon, SelectedImageKey = icon });
-        }
-        if (selectedChild)
-        {
-            connectionTree.SelectedNode = node.Nodes.Cast<TreeNode>().FirstOrDefault(item => Equals(item.Tag, previous)) ?? node;
         }
     }
 
@@ -255,17 +223,6 @@ public partial class MainForm
         }
     }
 
-    private string GetServerName(TreeSelection selection)
-    {
-        if (selection.EntryId is { } entryId && workspace is not null)
-        {
-            ConnectionDocument file = workspace.Workspace.Files.FirstOrDefault(item => item.Id == selection.FileId)
-                ?? throw new KeyNotFoundException("The selected connection file is not open.");
-            return file.FindEntry(entryId).Name;
-        }
-        return "server";
-    }
-
     private async Task RunPowerShellScriptAsync(TreeSelection selection, PowerShellScriptDefinition script,
         IReadOnlyDictionary<string, object?>? parameters = null)
     {
@@ -281,45 +238,6 @@ public partial class MainForm
         });
     }
 
-    private void SelectPowerShellState(PowerShellSessionState state)
-    {
-        TreeNode? serverNode = FindEntryNode(state.Server);
-        if (serverNode is null)
-        {
-            return;
-        }
-        serverNode.Expand();
-        TreeNode? child = serverNode.Nodes.Cast<TreeNode>()
-            .FirstOrDefault(item => item.Tag is SessionNodeSelection selected && selected.PowerShellId == state.Id);
-        if (child is not null)
-        {
-            connectionTree.SelectedNode = child;
-            child.EnsureVisible();
-            ShowSelectedSession();
-        }
-    }
-
     private PowerShellSessionState? FindPowerShellState(SessionNodeSelection selection) =>
-        powerShellSessions.GetValueOrDefault(selection.Server)?.FirstOrDefault(item => item.Id == selection.PowerShellId);
-
-    private void DisplaySelectedSession()
-    {
-        object? tag = connectionTree.SelectedNode?.Tag;
-        SessionNodeSelection? child = tag as SessionNodeSelection;
-        TreeSelection? server = tag as TreeSelection ?? child?.Server;
-        foreach (PowerShellSessionState state in powerShellSessions.Values.SelectMany(items => items))
-        {
-            state.Terminal.Visible = child is not null && state.Id == child.PowerShellId;
-        }
-        if (child is not null && FindPowerShellState(child) is { } selected)
-        {
-            sessionManager.ShowSelection(null);
-            selected.Terminal.BringToFront();
-            selected.Terminal.Focus();
-        }
-        else
-        {
-            sessionManager.ShowSelection(server);
-        }
-    }
+        powerShellSessions.GetValueOrDefault(selection.Server)?.FirstOrDefault(item => item.Id == selection.Id);
 }

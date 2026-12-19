@@ -17,6 +17,7 @@ internal sealed class ConnectionEditDialog : Form
     private readonly SshSettingsEditor ssh;
     private readonly PowerShellSettingsEditor powerShell;
     private readonly SettingsOverrides original;
+    private string previousName = string.Empty;
 
     public ConnectionEditDialog(ConnectionWorkspace workspace, Guid fileId, Guid groupId, SecretStore secrets, ConnectionEntry? entry = null)
     {
@@ -32,6 +33,8 @@ internal sealed class ConnectionEditDialog : Form
         powerShellPage = DialogLayout.Page("PowerShell remoting", powerShell);
         nameBox.Text = entry?.Name;
         hostBox.Text = entry?.Host;
+        previousName = nameBox.Text;
+        nameBox.TextChanged += NameBox_TextChanged;
         typeBox.Items.AddRange([ConnectionType.Rdp, ConnectionType.Ssh]);
         typeBox.SelectedItem = entry?.ConnectionType ?? ConnectionType.Rdp;
         typeBox.Enabled = entry is null;
@@ -54,6 +57,15 @@ internal sealed class ConnectionEditDialog : Form
     public ConnectionType ConnectionType => (ConnectionType)typeBox.SelectedItem!;
     public SettingsOverrides ResultOverrides { get; private set; } = SettingsOverrides.Empty;
     public IReadOnlyList<ProtectedSecret> NewSecrets { get; private set; } = [];
+
+    private void NameBox_TextChanged(object? sender, EventArgs e)
+    {
+        if (string.Equals(hostBox.Text, previousName, StringComparison.Ordinal))
+        {
+            hostBox.Text = nameBox.Text;
+        }
+        previousName = nameBox.Text;
+    }
 
     private void UpdateProtocolTabs()
     {

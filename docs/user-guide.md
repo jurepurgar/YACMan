@@ -22,7 +22,9 @@ Use **Help > Online documentation** to open this guide, or **Help > About YACMan
 
 The application can create, open, save and close `.yacman` connection files using the **File** menu. Right-click a file to add a group, edit its settings or manage file credential profiles. Right-click an empty group to add either a subgroup or a server; a group can contain subgroups or servers, but not both. Groups and servers also have edit and delete commands. File, group and server dialogs support whole-section RDP overrides and display the inherited source.
 
-Choose a preset color when adding or editing a group: red, orange, yellow, green, blue, purple, teal, cyan, pink, brown, olive or indigo. The color is saved with the connection file and does not apply to servers. Tree icons distinguish RDP from SSH, and a badge marks an established session. Existing files without a group color use the default color. Tree text is dimmed when the tree does not have focus, except in high-contrast mode.
+When adding or editing a server, the host follows changes to the display name as long as both fields match. A different host is left unchanged; making the fields match again resumes following the display name.
+
+Choose a preset color when adding or editing a group: red, orange, yellow, green, blue, purple, teal, cyan, pink, brown, olive or indigo. The color is saved with the connection file and does not apply to servers. Tree icons distinguish RDP from SSH and change color as soon as a session starts connecting; the color does not mean the connection has succeeded. In high-contrast mode, icons use system colors instead. Existing files without a group color use the default color. Tree text is dimmed when the tree does not have focus, except in high-contrast mode.
 
 Unsaved files are marked with `*` and prompt for saving before close or exit. Exiting with active sessions requires confirmation. Previously open files are restored on startup; unavailable files are reported and retained. Per-user settings and session data are stored locally under `%LOCALAPPDATA%\YACMan`.
 
@@ -41,6 +43,8 @@ The credentials editor shows a read-only summary for inherited or selected profi
 ## SSH connections
 
 SSH connections support password or private-key-file authentication and host-key approval; SSH agents and keyboard-interactive authentication are not yet supported. Verify the host-key fingerprint before accepting an unfamiliar or changed key.
+
+Right-click an SSH server and choose **New SSH session...** to open an additional independent terminal beneath it. Select the server for its main session or a child to switch terminals. Each child resolves the server's current settings and credentials and verifies its host key independently. Disconnecting one session does not close the others; child sessions are not restored after exit. Disconnect children before deleting the server or closing its file.
 
 For SSH key authentication, select **SSH private key file** in direct credentials or a credential profile, enter the SSH username and choose an existing key file. The key itself remains in that file and must already be authorized on the server. If it is encrypted, check **Private key has a passphrase** and choose whether to save the passphrase with a protector or ask when needed. Key file paths may need updating on another machine; DPAPI-saved passphrases may also need to be re-entered. SSH key credentials cannot be used for RDP, LAPS or PowerShell.
 

@@ -43,6 +43,7 @@ internal sealed class SessionManager
     }
 
     public event Action<TreeSelection>? ConnectionChanged;
+    public event Action<TreeSelection>? SshCleanupCompleted;
     public event Action<string, string, MessageBoxIcon>? Message;
 
     public bool HasSessions => Sessions.Any();
@@ -59,6 +60,8 @@ internal sealed class SessionManager
     public bool IsConnected(TreeSelection selection) => GetSession(selection)?.Connected == true;
     public bool IsReconnecting(TreeSelection selection) => GetConnectionState(selection)?.Operation?.IsReconnect == true;
     public bool IsConnectedForTree(TreeSelection selection) => IsConnected(selection) || IsReconnecting(selection);
+    public bool IsActiveForTree(TreeSelection selection) => IsConnectedForTree(selection) ||
+        GetConnectionState(selection)?.Operation?.IsConnecting == true;
     public bool CanDisconnect(TreeSelection selection) => GetSession(selection) is { CleanupPending: false, CleanupFailed: false }
         && !IsOperationInProgress(selection);
     public bool HasRdpSession(TreeSelection selection) => GetSession(selection)?.View is RdpSessionView;
@@ -159,7 +162,7 @@ internal sealed class SessionManager
         }
 
         ClearError(selection);
-        ConnectionOperation operation = StartOperation(selection, "Getting credentials...", isReconnect: false);
+        ConnectionOperation operation = StartOperation(selection, "Getting credentials...", isReconnect: false, isConnecting: true);
         await ConnectCoreAsync(selection, entryId, name, workspaceSession, secrets, prompt, operation);
     }
 
@@ -402,10 +405,11 @@ internal sealed class SessionManager
         }
     }
 
-    private ConnectionOperation StartOperation(TreeSelection selection, string progress, bool isReconnect)
+    private ConnectionOperation StartOperation(TreeSelection selection, string progress, bool isReconnect, bool isConnecting)
     {
-        ConnectionOperation operation = new(progress, isReconnect);
+        ConnectionOperation operation = new(progress, isReconnect, isConnecting);
         GetOrCreateState(selection).Operation = operation;
+        ConnectionChanged?.Invoke(selection);
         ShowSelection(selectedSelection);
         return operation;
     }
@@ -439,7 +443,7 @@ internal sealed class SessionManager
             return;
         }
 
-        ConnectionOperation operation = StartOperation(selection, "Reconnecting to server over RDP...", isReconnect: true);
+        ConnectionOperation operation = StartOperation(selection, "Reconnecting to server over RDP...", isReconnect: true, isConnecting: true);
         string name = state.DisplayName;
         TaskCompletionSource<bool> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         state.DisconnectCompletion = completion;
@@ -492,7 +496,7 @@ internal sealed class SessionManager
             _ = DisconnectSshAsync(state, null);
             return;
         }
-        ConnectionOperation operation = StartOperation(selection, "Disconnecting from server...", isReconnect: false);
+        ConnectionOperation operation = StartOperation(selection, "Disconnecting from server...", isReconnect: false, isConnecting: false);
         try
         {
             RdpSessionView view = (RdpSessionView)state.View;
@@ -543,6 +547,7 @@ internal sealed class SessionManager
             state.CleanupPending = false;
             ShowSelection(selectedSelection);
         }
+        SshCleanupCompleted?.Invoke(state.Selection);
     }
 
     public async Task<bool> ShutdownSshAsync()
@@ -708,10 +713,11 @@ internal sealed class SessionManager
         public ConnectionOperation? Operation { get; set; }
     }
 
-    private sealed class ConnectionOperation(string progress, bool isReconnect)
+    private sealed class ConnectionOperation(string progress, bool isReconnect, bool isConnecting)
     {
         public string Progress { get; set; } = progress;
         public bool IsReconnect { get; } = isReconnect;
+        public bool IsConnecting { get; } = isConnecting;
     }
 
     private sealed class SessionState(TreeSelection selection, Control view, string displayName)
