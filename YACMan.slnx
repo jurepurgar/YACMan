@@ -1,4 +1,8 @@
 <Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+  </Configurations>
   <Folder Name="/.github/">
     <File Path=".github/copilot-instructions.md" />
   </Folder>
@@ -16,7 +20,13 @@
   <Folder Name="/installers/">
     <Project Path="installers/msix/YACMan.Msix.wapproj" Type="c7167f0d-bc9f-4e6e-afe1-012c56b48db5">
       <Platform Project="x64" />
-      <Build Project="false" />
+      <Build Solution="*|Any CPU" Project="false" />
+      <BuildDependency Project="src/YACMan.App/YACMan.App.csproj" />
+      <BuildDependency Project="src/tests/TerminalView.Demo/TerminalView.Demo.csproj" />
+      <BuildDependency Project="src/tests/TerminalView.Tests/TerminalView.Tests.csproj" />
+      <BuildDependency Project="src/tests/YACMan.Core.Tests/YACMan.Core.Tests.csproj" />
+      <BuildDependency Project="src/tests/YACMan.PowerShell.Tests/YACMan.PowerShell.Tests.csproj" />
+      <BuildDependency Project="src/tests/YACMan.Ssh.Tests/YACMan.Ssh.Tests.csproj" />
     </Project>
     <Project Path="installers/msi/YACMan.wixproj" Type="b7dd6f7e-def8-4e67-b5b7-07ef123db6f0">
       <Build Project="false" />
@@ -38,7 +48,9 @@
   </Folder>
   <Project Path="src/TerminalView/TerminalView.csproj" />
   <Project Path="src/YACMan.Abstractions/YACMan.Abstractions.csproj" />
-  <Project Path="src/YACMan.App/YACMan.App.csproj" />
+  <Project Path="src/YACMan.App/YACMan.App.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="src/YACMan.Core/YACMan.Core.csproj" />
   <Project Path="src/YACMan.Laps/YACMan.Laps.csproj" />
   <Project Path="src/YACMan.PowerShell/YACMan.PowerShell.csproj" />

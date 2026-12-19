@@ -17,7 +17,7 @@
   <PropertyGroup>
     <ProjectGuid>{7A194DD5-2F76-454A-9B9E-9BB0E09EE560}</ProjectGuid>
     <TargetPlatformVersion>10.0.26100.0</TargetPlatformVersion>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
     <DefaultLanguage>en-US</DefaultLanguage>
     <EntryPointProjectUniqueName>..\..\src\YACMan.App\YACMan.App.csproj</EntryPointProjectUniqueName>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

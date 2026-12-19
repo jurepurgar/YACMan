@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+	[switch]$Store
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -25,6 +27,27 @@ if ($package.Package.Identity.Version -ne "$version.0") {
 	throw "The MSIX manifest version must match the application version as $version.0."
 }
 
+if ($Store) {
+	$associationPath = Join-Path $repositoryRoot 'installers\msix\Package.StoreAssociation.xml'
+	if (-not (Test-Path -LiteralPath $associationPath -PathType Leaf)) {
+		throw 'Store association not found. Associate the packaging project with the reserved app in Partner Center first.'
+	}
+	[xml]$association = Get-Content -LiteralPath $associationPath -Raw
+	if ($package.Package.Identity.Name -ne $association.StoreAssociation.ProductReservedInfo.MainPackageIdentityName -or
+		$package.Package.Identity.Publisher -ne $association.StoreAssociation.Publisher -or
+		$package.Package.Properties.PublisherDisplayName -ne $association.StoreAssociation.PublisherDisplayName) {
+		throw 'The MSIX manifest identity does not match the Store association. Check the reserved app identity in Partner Center.'
+	}
+	$buildMode = 'StoreUpload'
+	$filter = '*.msixupload'
+	$outputName = "YACMan-$version-win-x64.msixupload"
+}
+else {
+	$buildMode = 'SideloadOnly'
+	$filter = '*.msix'
+	$outputName = "YACMan-$version-win-x64-unsigned.msix"
+}
+
 if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
 	throw 'Visual Studio Installer was not found. Install Visual Studio or Visual Studio Build Tools with MSBuild and MSIX Packaging Tools.'
 }
@@ -45,21 +68,28 @@ try {
 		/property:SelfContained=true `
 		/property:PublishSingleFile=false `
 		/property:GenerateAppxPackageOnBuild=true `
-		/property:UapAppxPackageBuildMode=SideloadOnly `
+		/property:AppxPackageSigningEnabled=false `
+		/property:AppxBundle=Never `
+		"/property:UapAppxPackageBuildMode=$buildMode" `
 		"/property:AppxPackageDir=$stagingDirectory\."
 	if ($LASTEXITCODE -ne 0) {
 		throw "MSIX build failed with MSBuild exit code $LASTEXITCODE."
 	}
 
-	$packages = @(Get-ChildItem -LiteralPath $stagingDirectory -Filter '*.msix' -File -Recurse)
+	$packages = @(Get-ChildItem -LiteralPath $stagingDirectory -Filter $filter -File -Recurse)
 	if ($packages.Count -ne 1) {
-		throw 'MSIX build did not produce exactly one package; the existing artifact has not been replaced.'
+		throw "MSIX build did not produce exactly one $filter file; the existing artifact has not been replaced."
 	}
 
-	$output = Join-Path $outputDirectory "YACMan-$version-win-x64-unsigned.msix"
+	$output = Join-Path $outputDirectory $outputName
 	Copy-Item -LiteralPath $packages[0].FullName -Destination $output -Force
-	Write-Host "Built unsigned MSIX: $output"
-	Write-Warning 'This package cannot be installed normally until it is signed with a certificate trusted by the target device.'
+	if ($Store) {
+		Write-Host "Built Microsoft Store upload package: $output"
+	}
+	else {
+		Write-Host "Built unsigned MSIX: $output"
+		Write-Warning 'This package cannot be installed normally until it is signed with a certificate trusted by the target device.'
+	}
 }
 finally {
 	Remove-Item -LiteralPath $stagingDirectory -Recurse -Force

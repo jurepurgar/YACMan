@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+	<RuntimeIdentifiers>$(RuntimeIdentifiers);win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+</Project>
