@@ -6,7 +6,7 @@
   IgnorableNamespaces="uap rescap">
   <Identity Name="4480Purgar.YACManApp" Publisher="CN=FA77F7F8-3649-4A8C-9821-4772D05B35A6" Version="0.1.0.0" />
   <Properties>
-	<DisplayName>YACMan App</DisplayName>
+	<DisplayName>YACMan</DisplayName>
 	<PublisherDisplayName>Jure Purgar</PublisherDisplayName>
 	<Logo>Images\StoreLogo.png</Logo>
   </Properties>
@@ -18,7 +18,7 @@
   </Resources>
   <Applications>
 	<Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
-	  <uap:VisualElements DisplayName="YACMan App" Description="Yet Another Connection Manager"
+	  <uap:VisualElements DisplayName="YACMan" Description="Yet Another Connection Manager"
 						  BackgroundColor="transparent" Square150x150Logo="Images\Square150x150Logo.png"
 						  Square44x44Logo="Images\Square44x44Logo.png" >
 	    <uap:DefaultTile/>
