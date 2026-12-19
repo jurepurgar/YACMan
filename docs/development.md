@@ -34,7 +34,7 @@ After publishing, build the MSI separately:
 .\scripts\build-msi.ps1
 ```
 
-The WiX project appears in the solution but is excluded from normal solution builds. The MSI build requires the published executable and does not publish it. It restores the pinned WiX 6 SDK using NuGet and writes `artifacts\installers\msi\win-x64\YACMan-<version>-win-x64.msi`. The MSI version is taken from the executable's file version, set in the app project; Windows Installer requires three version components within 255.255.65535, with a zero fourth file-version component. Increase the version for each release. WiX 6 binary releases are subject to the [Open Source Maintenance Fee terms](https://docs.firegiant.com/wix/osmf/); review them before use.
+The WiX project appears in the solution but is excluded from normal solution builds. The MSI build requires the published executable and does not publish it. It restores the pinned WiX 6 SDK using NuGet and writes `artifacts\installers\msi\win-x64\YACMan-<version>-win-x64.msi`. The MSI version is taken from the executable's `FileVersion` and matches the public release version. Windows Installer requires three version components within 255.255.65535, with a zero fourth file-version component. Increase the version for every release. WiX 6 binary releases are subject to the [Open Source Maintenance Fee terms](https://docs.firegiant.com/wix/osmf/); review them before use.
 
 For installation options, see the [user guide](user-guide.md#install-or-run-yacman). Rebuilt packages with the same three-part version replace each other, so don't reuse a release version for a different build. WiX validation reports `ICE61` because same-version replacement is enabled.
 
@@ -56,7 +56,7 @@ To build the Store upload package without the Visual Studio wizard, run:
 
 This builds the referenced application and writes `artifacts\installers\msix\win-x64\YACMan-<version>-win-x64.msixupload` for upload to Partner Center. The script requires a Store association and checks its identity against the manifest; confirm those details also match the reserved app in Partner Center. It replaces a previous local artifact with the same version, so increment the version for each published release. The upload package is for Store submission, not direct installation; Microsoft signs the package distributed through the Store.
 
-Update `Package.appxmanifest` to match the application version as `major.minor.patch.0`; the script checks this. The executable and package icons are generated together by `scripts\generate-icons.ps1`; review Store artwork requirements before submission.
+Update `Package.appxmanifest` to match the application's numeric `FileVersion`; the script checks this. MSIX package versions must also increase for Store submissions. The executable and package icons are generated together by `scripts\generate-icons.ps1`; review Store artwork requirements before submission.
 
 Packaging currently emits NuGet compatibility warnings for PowerShell dependencies. The MSIX project is excluded from Any CPU solution builds, and MSIX packaging is not yet part of CI. For x64 solution builds, it runs after the other app and test projects have built to avoid concurrent writes to shared build outputs; this does not run the tests.
 
@@ -64,11 +64,15 @@ Packaging currently emits NuGet compatibility warnings for PowerShell dependenci
 
 Pull requests and pushes to `main` run the Windows CI workflow: it builds the solution with Visual Studio MSBuild, runs the core tests, and builds the portable executable and MSI. Both packages are available as workflow artifacts. To block merging when CI fails, configure a GitHub branch protection rule or ruleset for `main` and require the **Build, test and package** status check. Restrict who can push release tags and change workflows; workflow checks cannot prevent someone with sufficient repository permissions from bypassing the release process.
 
+The release workflow scripts are in `scripts`.
+
 To make a release:
 
-1. In a pull request, change `Version` in `src\YACMan.App\YACMan.App.csproj` to a new `major.minor.patch` version. Use three numeric components with no leading zeros, within the MSI limit of `255.255.65535`. A version bump is needed for a release, not for every PR.
-2. Merge the PR after CI passes. Tag a commit on the default branch with the exact version, for example `v0.1.1`, and push the tag to GitHub. No tag is created automatically.
-3. The release workflow checks that the tag matches the project version and is greater than every existing GitHub release version, including drafts and prereleases. The first release is allowed when there are no existing releases. Existing release tags must also use the `vMAJOR.MINOR.PATCH` format; prerelease suffixes are not supported. An API error or an existing draft for the same version blocks the run.
-4. After the same build, tests and packaging checks pass, the workflow creates a draft GitHub release containing the executable and MSI with generated release notes. Review the notes and artifacts, then publish the draft yourself.
+1. Set `Version` in `src\YACMan.App\YACMan.App.csproj` to a new stable three-part version, such as `1.0.0`. Set `FileVersion` and `installers\msix\Package.appxmanifest` to the same version with `.0` appended, such as `1.0.0.0`. The major component must be nonzero for the Microsoft Store; the three-part version must not exceed the MSI limits of `255.255.65535`. Prerelease suffixes are not currently supported.
+2. Push the changes to the default branch (or merge a pull request) and wait for CI. Tag the intended commit with the exact public version, for example `v1.0.0`, and push the tag. No tag is created automatically.
+3. The release workflow requires the public and installer versions to match and be greater than every existing GitHub release, including drafts. It reads previous installer versions from their versioned MSI assets; a missing or ambiguous MSI blocks the run. Deleted releases and tags without releases are not checked, so never reuse published versions.
+4. The workflow builds and tests, then creates a stable draft containing the executable and MSI. If `.github\release-notes\<tag>.md` exists, its text is used; otherwise GitHub generates notes. Review the notes for users, credit other contributors but omit the project owner from the contributor list, test the actual downloaded artifacts, and publish the draft manually. Generated notes may need editing to remove the owner's attribution without removing relevant changes.
 
-If creating a draft or uploading an asset fails, inspect the release page before retrying: GitHub may have created an incomplete draft, which must be removed before the same tag can be retried. Never replace a published release with a different build under the same MSI version. The version guard compares GitHub releases, not deleted releases or tags without releases; protect release tags and do not delete published release history.
+For `main`, use an active branch ruleset that blocks force pushes and deletion. Use a separate tag ruleset for `v*` to restrict updates and deletion. These rules do not block normal direct pushes or tag creation unless additional restrictions are enabled. Check bypass actors and restrict who can change workflows or repository rules; rules can be bypassed by authorized actors.
+
+If creating a draft or uploading an asset fails, inspect the release page before retrying: GitHub may have created an incomplete draft, which must be removed before the same tag can be retried. Never replace a published release with a different build under the same MSI version.

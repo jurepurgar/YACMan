@@ -4,7 +4,7 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap rescap">
-  <Identity Name="4480Purgar.YACManApp" Publisher="CN=FA77F7F8-3649-4A8C-9821-4772D05B35A6" Version="0.1.0.0" />
+  <Identity Name="4480Purgar.YACManApp" Publisher="CN=FA77F7F8-3649-4A8C-9821-4772D05B35A6" Version="1.0.0.0" />
   <Properties>
 	<DisplayName>YACMan</DisplayName>
 	<PublisherDisplayName>Jure Purgar</PublisherDisplayName>

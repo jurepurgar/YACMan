@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Reflection;
 using System.Security;
 using System.Text.Json;
 using System.Xml;
@@ -47,7 +50,40 @@ public partial class MainForm : Form
         profilesItem.Click += GlobalProfiles_Click;
         settingsMenu.DropDownItems.AddRange([optionsItem, defaultsItem, profilesItem]);
         menuStrip.Items.Add(settingsMenu);
+        ToolStripMenuItem helpMenu = new("&Help");
+        ToolStripMenuItem documentationItem = new("Online &documentation");
+        documentationItem.Click += Documentation_Click;
+        ToolStripMenuItem aboutItem = new("&About YACMan...");
+        aboutItem.Click += About_Click;
+        helpMenu.DropDownItems.AddRange([documentationItem, aboutItem]);
+        menuStrip.Items.Add(helpMenu);
         Shown += MainForm_Shown;
+    }
+
+    private void Documentation_Click(object? sender, EventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://github.com/jurepurgar/YACMan/blob/main/docs/user-guide.md")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            MessageBox.Show(this, $"The documentation could not be opened.\n\n{ex.Message}",
+                "YACMan", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void About_Click(object? sender, EventArgs e)
+    {
+        Assembly assembly = typeof(MainForm).Assembly;
+        string? informationalVersion = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        string version = informationalVersion?.Split('+')[0] ?? assembly.GetName().Version?.ToString() ?? "Unknown";
+        string copyright = assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright ?? string.Empty;
+        MessageBox.Show(this, $"Yet Another Connection Manager\nVersion {version}\n\n{copyright}\nMIT License",
+            "About YACMan", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void Options_Click(object? sender, EventArgs e)

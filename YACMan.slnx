@@ -18,26 +18,28 @@
     <File Path=".github/workflows/release.yml" />
   </Folder>
   <Folder Name="/installers/">
+    <Project Path="installers/msi/YACMan.wixproj" Type="b7dd6f7e-def8-4e67-b5b7-07ef123db6f0">
+      <Build Project="false" />
+    </Project>
     <Project Path="installers/msix/YACMan.Msix.wapproj" Type="c7167f0d-bc9f-4e6e-afe1-012c56b48db5">
-      <Platform Project="x64" />
-      <Build Solution="*|Any CPU" Project="false" />
-      <BuildDependency Project="src/YACMan.App/YACMan.App.csproj" />
       <BuildDependency Project="src/tests/TerminalView.Demo/TerminalView.Demo.csproj" />
       <BuildDependency Project="src/tests/TerminalView.Tests/TerminalView.Tests.csproj" />
       <BuildDependency Project="src/tests/YACMan.Core.Tests/YACMan.Core.Tests.csproj" />
       <BuildDependency Project="src/tests/YACMan.PowerShell.Tests/YACMan.PowerShell.Tests.csproj" />
       <BuildDependency Project="src/tests/YACMan.Ssh.Tests/YACMan.Ssh.Tests.csproj" />
-    </Project>
-    <Project Path="installers/msi/YACMan.wixproj" Type="b7dd6f7e-def8-4e67-b5b7-07ef123db6f0">
-      <Build Project="false" />
+      <BuildDependency Project="src/YACMan.App/YACMan.App.csproj" />
+      <Platform Project="x64" />
+      <Build Solution="*|Any CPU" Project="false" />
     </Project>
   </Folder>
   <Folder Name="/scripts/">
     <File Path="scripts/build-msi.ps1" />
     <File Path="scripts/build-msix.ps1" />
-    <File Path="scripts/check-release-version.ps1" />
     <File Path="scripts/generate-icons.ps1" />
+    <File Path="scripts/check-release-version.ps1" />
+    <File Path="scripts/create-draft.ps1" />
     <File Path="scripts/publish.ps1" />
+    <File Path="scripts/validate-release.ps1" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="src/tests/TerminalView.Demo/TerminalView.Demo.csproj" />

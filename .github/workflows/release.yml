@@ -20,6 +20,7 @@ jobs:
       contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
+      installer_version: ${{ steps.version.outputs.installer_version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,30 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          [xml]$project = Get-Content .\src\YACMan.App\YACMan.App.csproj -Raw
-          $versions = @($project.SelectNodes('/Project/PropertyGroup/Version'))
-          if ($versions.Count -ne 1) {
-            throw 'The application project must define exactly one Version element.'
-          }
-          $version = $versions[0].InnerText.Trim()
-          $response = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Could not retrieve existing releases from GitHub.'
-          }
-          $pages = $response | ConvertFrom-Json
-          $previousTags = @(
-            foreach ($page in $pages) {
-              foreach ($release in $page) {
-                if ([string]::IsNullOrWhiteSpace($release.tag_name)) {
-                  throw 'An existing release has no tag name.'
-                }
-                $release.tag_name
-              }
-            }
-          )
-          .\scripts\check-release-version.ps1 -Tag $env:RELEASE_TAG -Version $version -PreviousReleaseTags $previousTags
-          "version=$version" >> $env:GITHUB_OUTPUT
+        run: .\scripts\validate-release.ps1
 
   build:
     name: Build and test release
@@ -77,6 +55,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: yacman-executable
@@ -90,18 +69,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
-        run: |
-          $exe = 'release\executable\YACMan.exe'
-          $msi = "release\installer\YACMan-$env:RELEASE_VERSION-win-x64.msi"
-          if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not (Test-Path -LiteralPath $msi -PathType Leaf)) {
-            throw 'The expected executable or versioned MSI is missing.'
-          }
-          $actual = (Get-Item -LiteralPath $exe).VersionInfo
-          $fileVersion = '{0}.{1}.{2}.{3}' -f $actual.FileMajorPart, $actual.FileMinorPart, $actual.FileBuildPart, $actual.FilePrivatePart
-          if ($fileVersion -ne "$env:RELEASE_VERSION.0") {
-            throw "Executable file version $fileVersion does not match $env:RELEASE_VERSION.0."
-          }
-          gh release create $env:RELEASE_TAG $exe $msi --repo $env:GITHUB_REPOSITORY --verify-tag --draft --title $env:RELEASE_TAG --generate-notes
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Could not create the draft release and upload its assets.'
-          }
+          INSTALLER_VERSION: ${{ needs.validate.outputs.installer_version }}
+        run: .\scripts\create-draft.ps1

@@ -18,13 +18,16 @@ $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer
 
 [xml]$app = Get-Content -LiteralPath $appProject -Raw
 $versions = @($app.SelectNodes('/Project/PropertyGroup/Version'))
-if ($versions.Count -ne 1 -or $versions[0].InnerText -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-	throw 'The application project must define one three-part numeric version.'
+$fileVersions = @($app.SelectNodes('/Project/PropertyGroup/FileVersion'))
+if ($versions.Count -ne 1 -or $fileVersions.Count -ne 1) {
+	throw 'The application project must define exactly one Version and FileVersion element.'
 }
-$version = $versions[0].InnerText
+$version = $versions[0].InnerText.Trim()
+$fileVersion = $fileVersions[0].InnerText.Trim()
+& "$PSScriptRoot\check-release-version.ps1" -Tag "v$version" -Version $version -FileVersion $fileVersion
 [xml]$package = Get-Content -LiteralPath $manifest -Raw
-if ($package.Package.Identity.Version -ne "$version.0") {
-	throw "The MSIX manifest version must match the application version as $version.0."
+if ($package.Package.Identity.Version -ne $fileVersion) {
+	throw "The MSIX manifest version must match the application file version $fileVersion."
 }
 
 if ($Store) {

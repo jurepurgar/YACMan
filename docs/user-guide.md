@@ -9,12 +9,14 @@ YACMan is a Windows x64 application. Download an MSI or portable executable from
 After accepting the MIT license, the interactive MSI lets you choose **Install only for me** (`%LOCALAPPDATA%\Programs\YACMan`) or **Install for all users** (`Program Files\YACMan`). The latter requires administrator approval. Unattended installs default to the current user. For an unattended all-users install, run this command from an **elevated** PowerShell, replacing the example with the path to your downloaded MSI:
 
 ```powershell
-msiexec.exe /i .\YACMan-0.1.0-win-x64.msi /qn /norestart ALLUSERS=1
+msiexec.exe /i .\YACMan-1.0.0-win-x64.msi /qn /norestart ALLUSERS=1
 ```
 
 The MSI creates a Start menu shortcut and leaves user settings and connection files untouched on uninstall. Keep upgrades in the same scope; uninstall the old installation first when switching scopes.
 
 The portable executable extracts files under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured. The extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable.
+
+Use **Help > Online documentation** to open this guide, or **Help > About YACMan** to see the application version and license.
 
 ## Organize connections
 
