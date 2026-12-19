@@ -5,9 +5,16 @@ public static class ConnectionDocumentEditor
     public static ConnectionDocument EditFileSettings(ConnectionDocument document, SettingsOverrides overrides)
     {
         ArgumentNullException.ThrowIfNull(document);
+        return EditFile(document, document.Name, overrides);
+    }
+
+    public static ConnectionDocument EditFile(ConnectionDocument document, string name, SettingsOverrides overrides)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(overrides);
-        return ReferenceEquals(document.Overrides, overrides)
-            ? document : new(document.Id, document.Name, document.Groups, overrides, document.Profiles);
+        return document.Name == name && ReferenceEquals(document.Overrides, overrides)
+            ? document : new(document.Id, name, document.Groups, overrides, document.Profiles);
     }
 
     public static ConnectionDocument AddGroup(ConnectionDocument document, ConnectionGroup group, Guid? parentGroupId = null)

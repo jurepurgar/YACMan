@@ -18,12 +18,13 @@ public partial class MainForm
     private readonly ToolStripMenuItem addServerItem = new("Add &server...");
     private readonly ToolStripMenuItem editItem = new("&Edit...");
     private readonly ToolStripMenuItem profilesItem = new("Credential &profiles...");
+    private readonly ToolStripMenuItem closeTreeFileItem = new("&Close file");
     private readonly ToolStripMenuItem deleteItem = new("&Delete...");
 
     private void InitializeTreeCommands()
     {
         treeMenu.Items.AddRange([connectItem, powerShellItem, listSessionsItem, logoffSessionItem, reconnectItem, disconnectItem,
-            addGroupItem, addServerItem, editItem, profilesItem, deleteItem]);
+            addGroupItem, addServerItem, editItem, profilesItem, closeTreeFileItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
         powerShellItem.Click += PowerShellItem_Click;
@@ -35,6 +36,7 @@ public partial class MainForm
         addServerItem.Click += AddServer_Click;
         editItem.Click += EditTreeItem_Click;
         profilesItem.Click += FileProfiles_Click;
+        closeTreeFileItem.Click += CloseFileMenuItem_Click;
         deleteItem.Click += DeleteTreeItem_Click;
         connectionTree.ContextMenuStrip = treeMenu;
         connectionTree.MouseDown += ConnectionTree_MouseDown;
@@ -199,6 +201,7 @@ public partial class MainForm
         editItem.Visible = child is null;
         editItem.Text = "&Edit...";
         profilesItem.Visible = child is null && selection.GroupId is null;
+        closeTreeFileItem.Visible = child is null && selection.GroupId is null;
         deleteItem.Visible = child is null && selection.GroupId is not null;
     }
 
@@ -335,7 +338,7 @@ public partial class MainForm
                 return;
             }
 
-            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFileSettings(file.Document, dialog.ResultOverrides), dialog.NewSecrets));
+            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFile(file.Document, dialog.ItemName, dialog.ResultOverrides), dialog.NewSecrets));
             return;
         }
         ConnectionGroup group = file.Document.FindGroup(groupId);

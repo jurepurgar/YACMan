@@ -17,6 +17,45 @@ public sealed class ConnectionEditingTests : IDisposable
     public void Dispose() => Directory.Delete(directory, recursive: true);
 
     [Fact]
+    public void FileDisplayNameEditsPersistIndependentlyOfPathAndPreserveContents()
+    {
+        string path = Path.Combine(directory, "connections.json");
+        string copyPath = Path.Combine(directory, "another-path.json");
+        using SecretStore secrets = new([protector], protector);
+        WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
+        Guid fileId = Guid.NewGuid();
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", []);
+        CredentialProfile profile = new(Guid.NewGuid(), "Profile");
+        SettingsOverrides settings = new([new RdpConnectionSettings(3391)]);
+        ConnectionDocument original = new(fileId, "Original", [group], settings, [profile]);
+        storage.SaveConnection(path, new(original, []));
+        session.Open(path);
+        original = Assert.Single(session.Files).Document;
+
+        Assert.Same(original, ConnectionDocumentEditor.EditFile(original, original.Name, original.Overrides));
+        Assert.Throws<ArgumentException>(() => ConnectionDocumentEditor.EditFile(original, " ", original.Overrides));
+        ConnectionDocument renamed = ConnectionDocumentEditor.EditFile(original, "Display name", original.Overrides);
+        Assert.Equal(original.Id, renamed.Id);
+        Assert.Same(original.Overrides, renamed.Overrides);
+        Assert.Same(Assert.Single(original.Groups), Assert.Single(renamed.Groups));
+        Assert.Same(Assert.Single(original.Profiles), Assert.Single(renamed.Profiles));
+        session.UpdateDocument(renamed);
+        Assert.True(session.IsDirty(fileId));
+        Assert.Equal("Original", storage.LoadConnection(path).Document.Name);
+        Assert.Throws<InvalidOperationException>(() => session.Close(fileId));
+        session.Save(fileId);
+        Assert.False(session.IsDirty(fileId));
+        Assert.Equal("Display name", storage.LoadConnection(path).Document.Name);
+        session.SaveAs(fileId, copyPath);
+        Assert.Equal("Display name", storage.LoadConnection(copyPath).Document.Name);
+        session.Close(fileId);
+        Assert.Empty(session.Files);
+        Assert.True(File.Exists(copyPath));
+        session.Open(copyPath);
+        Assert.Equal("Display name", Assert.Single(session.Files).Document.Name);
+    }
+
+    [Fact]
     public void EditsRebuildOnlyAncestorsAndEnforceGroupKinds()
     {
         ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");

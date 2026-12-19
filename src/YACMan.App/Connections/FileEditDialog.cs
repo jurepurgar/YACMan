@@ -7,6 +7,7 @@ namespace YACMan.App.Connections;
 
 internal sealed class FileEditDialog : Form
 {
+    private readonly TextBox nameBox = new() { Dock = DockStyle.Fill };
     private readonly CredentialSettingsEditor credentials;
     private readonly RdpSettingsEditor rdp;
     private readonly SshSettingsEditor ssh;
@@ -20,18 +21,27 @@ internal sealed class FileEditDialog : Form
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original, secrets);
         ssh = new(context, original);
+        nameBox.Text = file.Name;
+        TableLayoutPanel identity = DialogLayout.Fields();
+        DialogLayout.AddRow(identity, "&Name:", nameBox);
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
         tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
-        DialogLayout.Initialize(this, tabs, null, Confirm_Click);
+        DialogLayout.Initialize(this, tabs, identity, Confirm_Click);
     }
 
+    public string ItemName => nameBox.Text.Trim();
     public SettingsOverrides ResultOverrides { get; private set; } = SettingsOverrides.Empty;
     public IReadOnlyList<ProtectedSecret> NewSecrets { get; private set; } = [];
 
     private void Confirm_Click(object? sender, EventArgs e)
     {
+        if (string.IsNullOrWhiteSpace(nameBox.Text))
+        {
+            MessageBox.Show(this, "Enter a name.", "Required information", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         try
         {
             SettingsOverrides sections = ssh.Apply(rdp.Apply(original, original.Credentials));
