@@ -16,9 +16,10 @@ namespace YACMan.App;
 
 public partial class MainForm : Form
 {
-    private const string ConnectionFileFilter = "YACMan connection files (*.json)|*.json|All files (*.*)|*.*";
+    private const string ConnectionFileFilter = "YACMan connection files (*.yacman)|*.yacman";
     private static readonly Icon ApplicationIcon = new(typeof(MainForm), "YACMan.ico");
     private readonly JsonFileStorage storage = new();
+    private readonly string[] startupFiles;
     private SecretStore? secrets;
     private WorkspaceSession? workspace;
     private readonly SessionManager sessionManager;
@@ -29,8 +30,13 @@ public partial class MainForm : Form
     private bool reorderingTree;
     private int? rememberedTreeWidth;
 
-    public MainForm()
+    public MainForm() : this([])
     {
+    }
+
+    internal MainForm(string[] startupFiles)
+    {
+        this.startupFiles = startupFiles;
         InitializeComponent();
         Icon = ApplicationIcon;
         sessionManager = new(sessionPanel);
@@ -221,6 +227,18 @@ public partial class MainForm : Form
             return;
         }
         RefreshTree();
+        foreach (string path in startupFiles)
+        {
+            RunFileAction(() =>
+            {
+                EnsureConnectionFileExtension(path);
+                string fullPath = Path.GetFullPath(path);
+                if (!workspace.Files.Any(file => string.Equals(file.Path, fullPath, StringComparison.OrdinalIgnoreCase)))
+                {
+                    workspace.Open(fullPath);
+                }
+            }, path);
+        }
         ReportWorkspaceIssues();
         await OfferReconnectAsync();
     }
@@ -363,7 +381,11 @@ public partial class MainForm : Form
             return;
         }
 
-        RunFileAction(() => workspace.Create(dialog.FileName), dialog.FileName);
+        RunFileAction(() =>
+        {
+            EnsureConnectionFileExtension(dialog.FileName);
+            workspace.Create(dialog.FileName);
+        }, dialog.FileName);
     }
 
     private void OpenFileMenuItem_Click(object? sender, EventArgs e)
@@ -373,13 +395,17 @@ public partial class MainForm : Form
             return;
         }
 
-        using OpenFileDialog dialog = new() { Filter = ConnectionFileFilter, DefaultExt = "json", CheckFileExists = true };
+        using OpenFileDialog dialog = new() { Filter = ConnectionFileFilter, DefaultExt = "yacman", CheckFileExists = true };
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
-        if (RunFileAction(() => workspace.Open(dialog.FileName), dialog.FileName))
+        if (RunFileAction(() =>
+        {
+            EnsureConnectionFileExtension(dialog.FileName);
+            workspace.Open(dialog.FileName);
+        }, dialog.FileName))
         {
             ReportMissingProfiles();
         }
@@ -417,10 +443,14 @@ public partial class MainForm : Form
 
         using SaveFileDialog destination = NewSaveDialog();
         destination.OverwritePrompt = false;
-        destination.FileName = Path.GetFileNameWithoutExtension(source.FileName) + ".json";
+        destination.FileName = Path.GetFileNameWithoutExtension(source.FileName) + ".yacman";
         if (destination.ShowDialog(this) == DialogResult.OK)
         {
-            RunFileAction(() => workspace.ImportNew(destination.FileName, result.Data), destination.FileName);
+            RunFileAction(() =>
+            {
+                EnsureConnectionFileExtension(destination.FileName);
+                workspace.ImportNew(destination.FileName, result.Data);
+            }, destination.FileName);
         }
     }
 
@@ -446,7 +476,11 @@ public partial class MainForm : Form
             return;
         }
 
-        RunFileAction(() => workspace.SaveAs(file.Document.Id, dialog.FileName));
+        RunFileAction(() =>
+        {
+            EnsureConnectionFileExtension(dialog.FileName);
+            workspace.SaveAs(file.Document.Id, dialog.FileName);
+        });
     }
 
     private void CloseFileMenuItem_Click(object? sender, EventArgs e)
@@ -523,9 +557,17 @@ public partial class MainForm : Form
     private static SaveFileDialog NewSaveDialog() => new()
     {
         Filter = ConnectionFileFilter,
-        DefaultExt = "json",
+        DefaultExt = "yacman",
         AddExtension = true
     };
+
+    private static void EnsureConnectionFileExtension(string path)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".yacman", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Select a YACMan connection file with the .yacman extension.");
+        }
+    }
 
     private bool RunFileAction(Action action, string? selectPath = null)
     {

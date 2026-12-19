@@ -12,7 +12,7 @@ After accepting the MIT license, the interactive MSI lets you choose **Install o
 msiexec.exe /i .\YACMan-1.0.0-win-x64.msi /qn /norestart ALLUSERS=1
 ```
 
-The MSI creates a Start menu shortcut and leaves user settings and connection files untouched on uninstall. Keep upgrades in the same scope; uninstall the old installation first when switching scopes.
+The MSI creates a Start menu shortcut and registers YACMan as an **Open with** choice for `.yacman` connection files. Choose YACMan as the default in Windows to open these files from File Explorer. The installer leaves user settings and connection files untouched on uninstall. Keep upgrades in the same scope; uninstall the old installation first when switching scopes.
 
 The portable executable extracts files under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured. The extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable.
 
@@ -20,17 +20,17 @@ Use **Help > Online documentation** to open this guide, or **Help > About YACMan
 
 ## Organize connections
 
-The application can create, open, save and close JSON connection files using the **File** menu. Right-click a file to add a group, edit its settings or manage file credential profiles. Right-click an empty group to add either a subgroup or a server; a group can contain subgroups or servers, but not both. Groups and servers also have edit and delete commands. File, group and server dialogs support whole-section RDP overrides and display the inherited source.
+The application can create, open, save and close `.yacman` connection files using the **File** menu. Right-click a file to add a group, edit its settings or manage file credential profiles. Right-click an empty group to add either a subgroup or a server; a group can contain subgroups or servers, but not both. Groups and servers also have edit and delete commands. File, group and server dialogs support whole-section RDP overrides and display the inherited source.
 
 Choose a preset color when adding or editing a group: red, orange, yellow, green, blue, purple, teal, cyan, pink, brown, olive or indigo. The color is saved with the connection file and does not apply to servers. Tree icons distinguish RDP from SSH, and a badge marks an established session. Existing files without a group color use the default color. Tree text is dimmed when the tree does not have focus, except in high-contrast mode.
 
-Unsaved files are marked with `*` and prompt for saving before close or exit. Exiting with active sessions requires confirmation. Previously open files are restored on startup; unavailable files are reported and retained. Per-user settings and session data are stored locally at `%LOCALAPPDATA%\YACMan\application.json`.
+Unsaved files are marked with `*` and prompt for saving before close or exit. Exiting with active sessions requires confirmation. Previously open files are restored on startup; unavailable files are reported and retained. Per-user settings and session data are stored locally under `%LOCALAPPDATA%\YACMan`.
 
 On a confirmed exit, connected server identities are remembered without changing connection files. At startup, choose which available servers to reconnect. Unavailable references are reported and retained. Servers added only in unsaved changes cannot be restored unless those changes are saved. Passwords are protected; live session data is not stored.
 
 ### Import RDCMan connections
 
-Use **File > Import RDCMan file** to preview a one-way import into a new JSON connection file. The source is never changed and existing destinations are not overwritten. Groups, servers, server comments, RDP connection settings and direct usernames/domains are imported; passwords are never imported and must be entered when needed. Referenced credential profiles become empty file-scoped placeholders and must be configured; other unsupported settings are reported for manual configuration. Servers directly under a file, or mixed with subgroups, are placed in an `Imported servers` group. RDCMan application-wide defaults are not available in the RDG file; YACMan defaults apply where settings are inherited. Review the preview before importing and check the resulting settings before connecting.
+Use **File > Import RDCMan file** to preview a one-way import into a new `.yacman` connection file. The source is never changed and existing destinations are not overwritten. Groups, servers, server comments, RDP connection settings and direct usernames/domains are imported; passwords are never imported and must be entered when needed. Referenced credential profiles become empty file-scoped placeholders and must be configured; other unsupported settings are reported for manual configuration. Servers directly under a file, or mixed with subgroups, are placed in an `Imported servers` group. RDCMan application-wide defaults are not available in the RDG file; YACMan defaults apply where settings are inherited. Review the preview before importing and check the resulting settings before connecting.
 
 ## Credentials
 

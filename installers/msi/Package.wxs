@@ -9,17 +9,23 @@
 	<UIRef Id="YACManScopeUI" />
 
 	<StandardDirectory Id="ProgramFiles64Folder">
-	  <Directory Id="INSTALLFOLDER" Name="YACMan">
+		<Directory Id="INSTALLFOLDER" Name="YACMan">
 		<Component Id="Application" Guid="{C1F203A1-7C03-4BDC-9E9B-4E1E2E9C07CD}">
-		  <File Id="ApplicationExe" Source="$(var.PublishedExe)" KeyPath="yes">
+			<File Id="ApplicationExe" Source="$(var.PublishedExe)" Name="YACMan.exe" KeyPath="yes">
 			<Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="YACMan" Advertise="yes"
-					  Description="YACMan connection manager" WorkingDirectory="INSTALLFOLDER" />
-		  </File>
+						Description="YACMan connection manager" WorkingDirectory="INSTALLFOLDER" />
+			</File>
 		</Component>
 		<Component Id="License" Guid="{16D1D59B-2244-402F-AE3A-0C4EE9EB40DE}">
-		  <File Source="$(var.LicenseFile)" Name="LICENSE.txt" KeyPath="yes" />
+			<File Source="$(var.LicenseFile)" Name="LICENSE.txt" KeyPath="yes" />
 		</Component>
-	  </Directory>
+		<Component Id="ConnectionFileAssociation" Guid="{6433C626-BD17-4CE8-AF18-8C612E939D6F}">
+			<RegistryValue Root="HKMU" Key="Software\Classes\YACMan.Connection" Value="YACMan connection file" Type="string" KeyPath="yes" />
+			<RegistryValue Root="HKMU" Key="Software\Classes\YACMan.Connection\DefaultIcon" Value="&quot;[INSTALLFOLDER]YACMan.exe&quot;,0" Type="string" />
+			<RegistryValue Root="HKMU" Key="Software\Classes\YACMan.Connection\shell\open\command" Value="&quot;[INSTALLFOLDER]YACMan.exe&quot; &quot;%1&quot;" Type="string" />
+			<RegistryValue Root="HKMU" Key="Software\Classes\.yacman\OpenWithProgids" Name="YACMan.Connection" Value="" Type="string" />
+		</Component>
+		</Directory>
 	</StandardDirectory>
 	<StandardDirectory Id="ProgramMenuFolder" />
   </Package>

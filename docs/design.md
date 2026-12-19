@@ -123,11 +123,11 @@ The shell:
 
 ### 5.5 Storage
 
-- Each connection document is stored as its own file; the app can have multiple documents open concurrently. Global defaults, profiles and protected global secrets are stored in the settings section of `%LOCALAPPDATA%\YACMan\application.json`.
+- Each connection document is stored as its own file; the app can have multiple documents open concurrently. Global defaults, profiles and protected global secrets are stored in the settings section of the application data under `%LOCALAPPDATA%\YACMan`.
 - Settings > Options controls server ordering within each group: name (the default) or connected status followed by name. Group order and the underlying connection files are unchanged; status ordering updates as sessions connect and disconnect. During an RDP reconnect, the server's tree status and position are retained until it succeeds or fails. The preference is saved with the global application settings.
 - The session section contains open-file paths, connected server IDs and the main window's normal bounds, maximized state and connection tree width. Application state is saved when global settings change and on confirmed shutdown. A canceled shutdown does not write a shutdown snapshot.
 - The app automatically reopens the connection files that were open in the previous session. Files that cannot be reopened are reported and retained in the remembered list unless explicitly removed. At startup the user can choose which available servers to reconnect; unresolved references are reported and retained. If the saved window position is inaccessible, it is repositioned on the primary screen. A window closed while minimized restores its previous normal or maximized state.
-- Connection files and global data use JSON, including explicit override state, profiles, protected secret records and absolute paths of open files.
+- Connection files use the `.yacman` extension. Connection and application data use JSON serialization and include explicit override state, profiles, protected secret records and absolute paths of open files.
 - Storage serializes connection groups, entries, profiles and settings models directly. File envelopes and protected secret records have separate representations; a settings-section converter preserves stable section identifiers. Model changes must not inadvertently alter the JSON contract.
 - Connection and application files carry numeric versions and currently use version 1. SSH host-key collections and group color are optional; absent host-key collections are empty and absent group color is neutral. During pre-production, additions remain in version 1. Once released, incompatible schema changes require a version increase and explicit migration steps so newer application versions can load older files and save them in the current format.
 - Newer unsupported files are refused for both load and overwrite. Unknown sections, fields, duplicate properties, malformed data and files of the wrong kind are rejected rather than overwritten or silently discarded. Writes use a temporary file in the same directory and then replace the destination.
@@ -201,7 +201,7 @@ The standalone terminal is an initial rendering prototype, used for SSH sessions
 
 ## 8. Open questions
 
-1. **File encryption.** Whether the entire JSON file can also be password-protected.
+1. **File encryption.** Whether an entire connection file can also be password-protected.
 2. **Secret portability.** How to help users re-enter credentials when DPAPI data cannot be decrypted on another account or machine.
 3. **Terminal compatibility.** Define the supported terminal features and verify SkiaSharp native dependencies, rendering and ConPTY on the supported Windows baseline.
 4. **SSH jump hosts.** Design SSH jump host settings separately from the RDP gateway section.

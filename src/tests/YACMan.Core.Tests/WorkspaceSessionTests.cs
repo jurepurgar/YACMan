@@ -19,6 +19,27 @@ public sealed class WorkspaceSessionTests : IDisposable
     private SecretStore NewStore() => new([protector], protector);
 
     [Fact]
+    public void ConnectionFileRoundTripsAndRestores()
+    {
+        string path = PathFor("connections.yacman");
+        string applicationPath = PathFor("application.json");
+        Guid fileId;
+        using (SecretStore secrets = NewStore())
+        {
+            WorkspaceSession session = WorkspaceSession.Load(applicationPath, storage, secrets);
+            session.Create(path);
+            fileId = Assert.Single(session.Files).Document.Id;
+            session.SaveApplication();
+        }
+
+        using SecretStore restoredSecrets = NewStore();
+        WorkspaceSession restored = WorkspaceSession.Load(applicationPath, storage, restoredSecrets);
+        Assert.Equal(fileId, Assert.Single(restored.Files).Document.Id);
+        Assert.Equal(path, Assert.Single(restored.Files).Path);
+        Assert.Empty(restored.Failures);
+    }
+
+    [Fact]
     public void MoveEntryWithinFilePreservesEntryAndTracksChanges()
     {
         using SecretStore secrets = NewStore();
