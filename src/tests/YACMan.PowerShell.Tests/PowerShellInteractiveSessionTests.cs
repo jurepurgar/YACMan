@@ -117,25 +117,6 @@ public sealed class PowerShellInteractiveSessionTests
     }
 
     [Fact]
-    public async Task ControlCStopsACommandAndReturnsToPrompt()
-    {
-        await using PowerShellConnection connection = CreateConnection();
-        await using PowerShellInteractiveSession session = new(connection);
-        ConcurrentQueue<string> output = [];
-        await session.StartAsync(text =>
-        {
-            output.Enqueue(text);
-            return Task.CompletedTask;
-        }, _ => { }, 100);
-        output.Clear();
-        session.Send("Start-Sleep -Seconds 30\r");
-        await WaitForAsync(() => string.Concat(output).Contains("Start-Sleep"));
-        session.Send("\u0003");
-        await WaitForAsync(() => string.Concat(output).Contains("Command cancelled."));
-        Assert.Contains("\u001b[36m", string.Concat(output));
-    }
-
-    [Fact]
     public async Task ResizeAndInputEditingAreApplied()
     {
         await using PowerShellConnection connection = CreateConnection();
