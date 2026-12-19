@@ -2,7 +2,7 @@
 
 **Yet Another Connection Manager** is a Windows application for keeping remote connections organized in one place. It brings RDP, SSH, PowerShell remoting, and Windows LAPS together in a simple, tree-based workspace for system administrators. If you use RDCMan, you'll feel right at home with the familiar server tree and session view.
 
-YACMan is in early development. Some features still need end-to-end testing; see the [detailed guide](docs/usage-and-development.md) for known limitations.
+YACMan is actively being developed, and new features are being added.
 
 ## Screenshots
 
@@ -43,15 +43,18 @@ YACMan was built with AI assistance. The software architecture was created by a 
 
 YACMan would not be here without this amazing software and the people behind it:
 
-- [Microsoft .NET](https://dotnet.microsoft.com/), the [Windows Remote Desktop client](https://learn.microsoft.com/windows-server/remote/remote-desktop-services/clients/remote-desktop-clients), and [PowerShell](https://github.com/PowerShell/PowerShell).
+- [Microsoft .NET](https://dotnet.microsoft.com/).
+- [PowerShell](https://github.com/PowerShell/PowerShell).
 - [SSH.NET](https://github.com/sshnet/SSH.NET) for SSH connections.
-- [XTerm.NET](https://www.nuget.org/packages/XTerm.NET) and [SkiaSharp](https://github.com/mono/SkiaSharp) for terminal emulation and rendering.
+- [XTerm.NET](https://www.nuget.org/packages/XTerm.NET) for terminal emulation.
+- [SkiaSharp](https://github.com/mono/SkiaSharp) for rendering.
 - [WiX Toolset](https://wixtoolset.org/) for building the MSI installer.
 
 ## More information
 
-- [Usage, limitations, and building from source](docs/usage-and-development.md)
-- [Design and development notes](docs/design.md)
+- [User guide: installation and usage](docs/user-guide.md)
+- [Development guide: building, packaging, and releases](docs/development.md)
+- [Design notes](docs/design.md)
 - [Report an issue or suggest an improvement](https://github.com/jurepurgar/YACMan/issues)
 
 YACMan is available under the [MIT License](LICENSE). It is not affiliated with or endorsed by Microsoft.

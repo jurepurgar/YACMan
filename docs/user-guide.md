@@ -1,0 +1,65 @@
+# User guide
+
+This guide explains how to install and use YACMan. For an introduction, see the [README](../README.md); for building and releasing YACMan, see the [development guide](development.md).
+
+## Install or run YACMan
+
+YACMan is a Windows x64 application. Download an MSI or portable executable from [GitHub Releases](https://github.com/jurepurgar/YACMan/releases) when a release is available. The executable includes .NET; a separate .NET runtime installation is not needed.
+
+After accepting the MIT license, the interactive MSI lets you choose **Install only for me** (`%LOCALAPPDATA%\Programs\YACMan`) or **Install for all users** (`Program Files\YACMan`). The latter requires administrator approval. Unattended installs default to the current user. For an unattended all-users install, run this command from an **elevated** PowerShell, replacing the example with the path to your downloaded MSI:
+
+```powershell
+msiexec.exe /i .\YACMan-0.1.0-win-x64.msi /qn /norestart ALLUSERS=1
+```
+
+The MSI creates a Start menu shortcut and leaves user settings and connection files untouched on uninstall. Keep upgrades in the same scope; uninstall the old installation first when switching scopes.
+
+The portable executable extracts files under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured. The extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable.
+
+## Organize connections
+
+The application can create, open, save and close JSON connection files using the **File** menu. Right-click a file to add a group, edit its settings or manage file credential profiles. Right-click an empty group to add either a subgroup or a server; a group can contain subgroups or servers, but not both. Groups and servers also have edit and delete commands. File, group and server dialogs support whole-section RDP overrides and display the inherited source.
+
+Choose a preset color when adding or editing a group: red, orange, yellow, green, blue, purple, teal, cyan, pink, brown, olive or indigo. The color is saved with the connection file and does not apply to servers. Tree icons distinguish RDP from SSH, and a badge marks an established session. Existing files without a group color use the default color. Tree text is dimmed when the tree does not have focus, except in high-contrast mode.
+
+Unsaved files are marked with `*` and prompt for saving before close or exit. Exiting with active sessions requires confirmation. Previously open files are restored on startup; unavailable files are reported and retained. Per-user settings and session data are stored locally at `%LOCALAPPDATA%\YACMan\application.json`.
+
+On a confirmed exit, connected server identities are remembered without changing connection files. At startup, choose which available servers to reconnect. Unavailable references are reported and retained. Servers added only in unsaved changes cannot be restored unless those changes are saved. Passwords are protected; live session data is not stored.
+
+### Import RDCMan connections
+
+Use **File > Import RDCMan file** to preview a one-way import into a new JSON connection file. The source is never changed and existing destinations are not overwritten. Groups, servers, server comments, RDP connection settings and direct usernames/domains are imported; passwords are never imported and must be entered when needed. Referenced credential profiles become empty file-scoped placeholders and must be configured; other unsupported settings are reported for manual configuration. Servers directly under a file, or mixed with subgroups, are placed in an `Imported servers` group. RDCMan application-wide defaults are not available in the RDG file; YACMan defaults apply where settings are inherited. Review the preview before importing and check the resulting settings before connecting.
+
+## Credentials
+
+Configure global credentials and RDP defaults using **Settings > Default connection settings**, and manage global profiles from **Settings**. Files, groups and servers can inherit credentials or override them with a profile, direct credentials, LAPS settings or no credentials. Editing a profile affects its consumers; deletion is blocked while referenced by global settings or an open file, and the warning lists the explicit reference locations. Global default and profile changes are saved immediately; file profile changes require saving the file. Closed or unavailable files are not checked when deleting a global profile. Passwords can be saved using a registered protector (DPAPI is currently registered) or left unsaved. LAPS passwords are retrieved with the Windows LAPS PowerShell module (the machine must be domain joined; the LAPS domain setting is optional and defaults to the machine's domain).
+
+The credentials editor shows a read-only summary for inherited or selected profiles, without displaying passwords. DPAPI saves passwords encrypted for the current Windows user in the appropriate connection file or global settings. With **Ask when needed**, the password is not saved; it is requested on first use and cached in memory, encrypted with DPAPI, for the application session.
+
+## SSH connections
+
+SSH connections support password or private-key-file authentication and host-key approval; SSH agents and keyboard-interactive authentication are not yet supported. Verify the host-key fingerprint before accepting an unfamiliar or changed key.
+
+For SSH key authentication, select **SSH private key file** in direct credentials or a credential profile, enter the SSH username and choose an existing key file. The key itself remains in that file and must already be authorized on the server. If it is encrypted, check **Private key has a passphrase** and choose whether to save the passphrase with a protector or ask when needed. Key file paths may need updating on another machine; DPAPI-saved passphrases may also need to be re-entered. SSH key credentials cannot be used for RDP, LAPS or PowerShell.
+
+## RDP connections
+
+Right-click an RDP server in the tree and choose **Connect**, or double-click it to connect. Multiple servers can be connected at the same time. Select a connected server in the tree to view its session while the others remain connected, and right-click its server and choose **Disconnect** to end it. Disconnect active servers before deleting them or their group, or closing their connection file. The client resolves inherited connection, local resource and supported security settings and credentials. Unsaved passwords, unavailable protectors and decryption failures prompt for a password; entered passwords are cached only for the application session. LAPS credentials are retrieved when connecting; the lookup account is the current Windows account or a configured account, used for both lookup and decryption, and retrieved passwords are not cached. RDP gateway settings are passed to the Windows client. Web account sign-in and credential protection modes are not supported and stop the connection with an error. When no credentials are configured, authentication is handled by the Windows RDP client.
+
+For a connected RDP server, right-click it and choose **Reconnect** to disconnect and establish a new connection to the same server. This can sign back into a locked session using the configured credentials, subject to server policy and authentication requirements. Credentials and settings are resolved again; LAPS is queried again, and a password may be requested if needed. If no credentials are configured, the Windows RDP client handles authentication. Reconnect does not log off the remote session, and SSH sessions are unaffected.
+
+### RDP settings
+
+Global RDP settings show the application's effective defaults. Changes take effect when the dialog is accepted; Cancel discards them. If a global section has never been saved, its built-in default applies automatically. Existing file, group and server overrides continue to take precedence.
+
+The built-in RDP defaults use port 3389, no gateway, local sound playback, no audio recording, Windows keys in full-screen mode only, and clipboard redirection enabled. Smart cards, ports, location, printers and drive redirection default to off. Server authentication warns if verification fails, CredSSP support is enabled, and web account and credential protection modes are off. These defaults are applied even to existing connections without saved sections; previously, local resources and server authentication were left to the client. Actual client defaults can vary by version and policy.
+
+Local-resource settings configure sound, keyboard, clipboard, smart cards, WebAuthn, ports, location, printers and drives before connecting. Selected drives are comma-separated names such as `C:, D:`; unavailable drives stop the connection. All includes drives attached later; Selected and None do not. When WebAuthn is checked, the app requests the Windows WebAuthn virtual-channel plug-in; if the plug-in is unavailable, a warning is shown and the connection continues. If the client rejects the setting, the connection fails with an error. Unchecked leaves the client's default unchanged and does not guarantee redirection is disabled. Server policy and connection confirmation can restrict redirection.
+
+The initial remote desktop resolution matches the session area. After logon, the app requests a new resolution when the session area changes. Dynamic resolution depends on remote host support and policy; smart sizing remains enabled to scale the existing desktop if an update is not applied. Errors returned by the client are reported, but acceptance of a request does not guarantee that the server changed its resolution. The app enables per-monitor DPI awareness.
+
+## PowerShell remoting
+
+RDP server entries offer **List sessions...** and **Log off RDP session...** through PowerShell remoting. Both resolve the inherited credentials and PowerShell settings from the server. List sessions runs `quser.exe` and displays its text in the generic output dialog. Logoff requires configured credentials, asks for confirmation, and finds exactly one active RDP session matching the configured login username before invoking `logoff.exe`. No session ID is entered. If no matching session or multiple matching sessions exist, the operation stops and reports the ambiguity. It has no output on success. The remoting endpoint must be configured and reachable, and the credential must be authorized for the operation.
+
+RDP entries also offer **New PowerShell session...**. Multiple independent PowerShell remoting sessions can be opened beneath the server and share the terminal component. Each session resolves the server's inherited credentials and PowerShell settings, keeps its own remote runspace state, and supports line-oriented command input, the remote `prompt` function, output, errors, warnings, local echo, cursor movement, Home/End, command history, Ctrl+C, `cls` and `exit`. Disconnecting a PowerShell child does not affect RDP or the other PowerShell children. Sessions are not restored after exit. PowerShell remoting uses PSRP over WS-Management rather than a terminal byte stream. Normal PowerShell output, warnings, errors and `Clear-Host` are supported, as are verbose, debug, information and progress messages. Native interactive console applications, PSReadLine integration and full-screen cursor applications are not yet supported. The server's remoting settings allow an entry override for HTTP/HTTPS, port and configuration name; defaults are HTTP, port 5985 and `Microsoft.PowerShell`. Set the port explicitly when changing transport (typically 5986 for HTTPS).
