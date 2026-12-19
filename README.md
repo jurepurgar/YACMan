@@ -21,7 +21,7 @@ YACMan is in early development. Some features still need end-to-end testing; see
 
 ## Get started
 
-YACMan is for **64-bit Windows**. It targets Windows 10 1809 and Windows Server 2019 or newer. Windows LAPS additionally requires a domain-joined computer, the Windows LAPS PowerShell module, and permission to retrieve the password.
+YACMan is a native **Windows x64 application** and is designed to run on 64-bit Windows.
 
 1. Visit [GitHub Releases](https://github.com/jurepurgar/YACMan/releases) and download a release when available.
 2. Choose the **MSI** to install YACMan, or download **YACMan.exe** to run it without an installer. The executable includes .NET, so a separate .NET runtime installation is not needed.
@@ -31,9 +31,13 @@ YACMan is for **64-bit Windows**. It targets Windows 10 1809 and Windows Server 
 ## How it works
 
 - **RDP:** YACMan hosts the Remote Desktop client built into Windows. Available features depend on the Windows client, server, and policy.
-- **SSH:** [SSH.NET](https://github.com/sshnet/SSH.NET) provides the connection, with password or private-key-file authentication. YACMan asks you to verify unfamiliar or changed host keys; check the fingerprint before accepting it.
-- **PowerShell:** The [PowerShell SDK](https://github.com/PowerShell/PowerShell) connects to configured Windows remoting endpoints. Its interactive sessions are not full terminal sessions; native interactive console apps and PSReadLine are not yet supported.
-- **Credentials:** Saved passwords, SSH key passphrases, and gateway tokens are protected using Windows DPAPI for the current Windows user. They may need to be entered again on another account or computer. You can instead choose to enter a secret when needed; it is cached only for the application session. SSH private keys remain in their files. LAPS passwords are retrieved as needed and are not saved or cached by YACMan. Connection details and usernames are not encrypted as a whole, so protect your connection files and Windows account as well.
+- **SSH:** YACMan supports password or private-key-file authentication. It asks you to verify unfamiliar or changed host keys; check the fingerprint before accepting it.
+- **PowerShell:** YACMan connects to configured Windows remoting endpoints. Interactive sessions are not full terminal sessions; native interactive console apps and PSReadLine are not yet supported.
+- **Credentials:** Saved passwords, SSH key passphrases, and gateway tokens are protected using Windows DPAPI for the current Windows user. They may need to be entered again on another account or computer. You can instead choose to enter a secret when needed and it is cached only for the application session. SSH private keys remain in their files. LAPS passwords are retrieved as needed and are not saved or cached by YACMan. Connection details and usernames are not encrypted as a whole, so protect your connection files and Windows account as well.
+
+## AI-assisted development
+
+YACMan was built with AI assistance. The software architecture was created by a human, and all code was reviewed by a human.
 
 ## Acknowledgements
 
