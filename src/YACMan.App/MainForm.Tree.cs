@@ -2,6 +2,7 @@ using System.ComponentModel;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
 using YACMan.Core.ConnectionTree;
+using YACMan.Core.Storage;
 
 namespace YACMan.App;
 
@@ -39,10 +40,91 @@ public partial class MainForm
         closeTreeFileItem.Click += CloseFileMenuItem_Click;
         deleteItem.Click += DeleteTreeItem_Click;
         connectionTree.ContextMenuStrip = treeMenu;
+        connectionTree.AllowDrop = true;
+        connectionTree.ItemDrag += ConnectionTree_ItemDrag;
+        connectionTree.DragEnter += ConnectionTree_DragOver;
+        connectionTree.DragOver += ConnectionTree_DragOver;
+        connectionTree.DragDrop += ConnectionTree_DragDrop;
         connectionTree.MouseDown += ConnectionTree_MouseDown;
         connectionTree.NodeMouseDoubleClick += ConnectionTree_NodeMouseDoubleClick;
         connectionTree.SystemColorsChanged += ConnectionTree_SystemColorsChanged;
         connectionTree.Disposed += ConnectionTree_Disposed;
+    }
+
+    private void ConnectionTree_ItemDrag(object? sender, ItemDragEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left && e.Item is TreeNode { Tag: TreeSelection { GroupId: not null, EntryId: not null } } node)
+        {
+            connectionTree.DoDragDrop(node, DragDropEffects.Move);
+        }
+    }
+
+    private bool TryGetMove(DragEventArgs e, out TreeSelection source, out TreeSelection destination)
+    {
+        source = null!;
+        destination = null!;
+        if (workspace is null || (e.AllowedEffect & DragDropEffects.Move) == 0 ||
+            e.Data?.GetData(typeof(TreeNode)) is not TreeNode { Tag: TreeSelection { GroupId: not null, EntryId: not null } from } node ||
+            node.TreeView != connectionTree ||
+            connectionTree.GetNodeAt(connectionTree.PointToClient(new Point(e.X, e.Y)))?.Tag is not TreeSelection { GroupId: { } groupId, EntryId: null } to ||
+            (from.FileId == to.FileId && from.GroupId == to.GroupId))
+        {
+            return false;
+        }
+        RestoredConnectionFile? file = workspace.Files.FirstOrDefault(item => item.Document.Id == to.FileId);
+        if (file is null || file.Document.FindGroup(groupId).Groups.Count != 0)
+        {
+            return false;
+        }
+        source = from;
+        destination = to;
+        return true;
+    }
+
+    private void ConnectionTree_DragOver(object? sender, DragEventArgs e)
+    {
+        e.Effect = TryGetMove(e, out _, out _) ? DragDropEffects.Move : DragDropEffects.None;
+    }
+
+    private void ConnectionTree_DragDrop(object? sender, DragEventArgs e)
+    {
+        if (workspace is null || !TryGetMove(e, out TreeSelection source, out TreeSelection destination))
+        {
+            return;
+        }
+        TreeSelection moved = new(destination.FileId, destination.GroupId, source.EntryId);
+        if (!sessionManager.CanMove(source, moved) || pendingPowerShellOperations.Contains(source) ||
+            powerShellSessions.ContainsKey(moved) ||
+            (powerShellSessions.TryGetValue(source, out List<PowerShellSessionState>? sessions) &&
+                sessions.Any(state => state.CleanupPending || (!state.Connected && state.Error is null))))
+        {
+            MessageBox.Show(this, "Wait for the connection or operation to finish before moving this server.",
+                "Operation in progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        SessionNodeSelection? selectedChild = connectionTree.SelectedNode?.Tag as SessionNodeSelection;
+        if (RunFileAction(() =>
+        {
+            workspace.MoveEntry(source.FileId, source.GroupId!.Value, source.EntryId!.Value,
+                destination.FileId, destination.GroupId!.Value);
+            sessionManager.Move(source, moved);
+            if (powerShellSessions.Remove(source, out List<PowerShellSessionState>? activeSessions))
+            {
+                foreach (PowerShellSessionState state in activeSessions)
+                {
+                    state.Server = moved;
+                }
+                powerShellSessions.Add(moved, activeSessions);
+            }
+        }))
+        {
+            RefreshTree(moved);
+            if (selectedChild?.Server == source && FindEntryNode(moved) is { } node)
+            {
+                connectionTree.SelectedNode = node.Nodes.Cast<TreeNode>().FirstOrDefault(child =>
+                    child.Tag is SessionNodeSelection selection && selection.PowerShellId == selectedChild.PowerShellId) ?? node;
+            }
+        }
     }
 
     private void ConnectionTree_SystemColorsChanged(object? sender, EventArgs e)

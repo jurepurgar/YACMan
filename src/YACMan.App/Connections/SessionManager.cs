@@ -65,6 +65,26 @@ internal sealed class SessionManager
     public bool CanReconnect(TreeSelection selection) => GetSession(selection) is { View: RdpSessionView, Connected: true, CleanupPending: false, CleanupFailed: false }
         && !IsOperationInProgress(selection);
 
+    public bool CanMove(TreeSelection source, TreeSelection destination) =>
+        !connections.ContainsKey(destination) && !IsOperationInProgress(source) &&
+        GetSession(source) is not { CleanupPending: true };
+
+    public void Move(TreeSelection source, TreeSelection destination)
+    {
+        if (connections.Remove(source, out ConnectionState? state))
+        {
+            if (state.Session is { } session)
+            {
+                session.Selection = destination;
+            }
+            connections.Add(destination, state);
+        }
+        if (selectedSelection == source)
+        {
+            selectedSelection = destination;
+        }
+    }
+
     public void UpdateDisplayName(TreeSelection selection, string name)
     {
         if (GetSession(selection) is { } state)
@@ -696,7 +716,7 @@ internal sealed class SessionManager
 
     private sealed class SessionState(TreeSelection selection, Control view, string displayName)
     {
-        public TreeSelection Selection { get; } = selection;
+        public TreeSelection Selection { get; set; } = selection;
         public Control View { get; } = view;
         public SshSession? Ssh { get; set; }
         public Task? SshCleanupTask { get; set; }

@@ -1,4 +1,5 @@
 using YACMan.Abstractions.Secrets;
+using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
@@ -16,6 +17,139 @@ public sealed class WorkspaceSessionTests : IDisposable
     public void Dispose() => Directory.Delete(directory, recursive: true);
     private string PathFor(string name) => Path.Combine(directory, name);
     private SecretStore NewStore() => new([protector], protector);
+
+    [Fact]
+    public void MoveEntryWithinFilePreservesEntryAndTracksChanges()
+    {
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Ssh, "host", notes: "notes");
+        ConnectionGroup source = new(Guid.NewGuid(), "Source", [entry]);
+        ConnectionGroup destination = new(Guid.NewGuid(), "Destination", []);
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [source, destination]);
+        storage.SaveConnection(PathFor("file.json"), new(document, []));
+        session.Open(PathFor("file.json"));
+        session.MoveEntry(document.Id, source.Id, entry.Id, document.Id, source.Id);
+        Assert.False(session.IsDirty(document.Id));
+
+        session.MoveEntry(document.Id, source.Id, entry.Id, document.Id, destination.Id);
+        ConnectionDocument updated = Assert.Single(session.Files).Document;
+        Assert.Empty(updated.FindGroup(source.Id).Entries);
+        Assert.Equal("notes", Assert.Single(updated.FindGroup(destination.Id).Entries).Notes);
+        Assert.True(session.IsDirty(document.Id));
+        session.Save(document.Id);
+        Assert.Equal(entry.Id, Assert.Single(storage.LoadConnection(PathFor("file.json")).Document.FindGroup(destination.Id).Entries).Id);
+    }
+
+    [Fact]
+    public void CrossFileMovePreservesEntryAndInheritsDestinationSettings()
+    {
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        Guid sourceId = Guid.NewGuid();
+        Guid destinationId = Guid.NewGuid();
+        ProfileReference globalProfile = new(Guid.NewGuid());
+        RdpGatewaySettings gateway = new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.Profile, globalProfile);
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host",
+            new([gateway], new(globalProfile)), "notes");
+        ConnectionGroup source = new(Guid.NewGuid(), "Source", [entry], new([new RdpConnectionSettings(3391)]));
+        ConnectionGroup destination = new(Guid.NewGuid(), "Destination", [], new([new RdpConnectionSettings(3392)]));
+        storage.SaveConnection(PathFor("source.json"), new(new ConnectionDocument(sourceId, "Source", [source]), []));
+        storage.SaveConnection(PathFor("destination.json"), new(new ConnectionDocument(destinationId, "Destination", [destination]), []));
+        session.Open(PathFor("source.json"));
+        session.Open(PathFor("destination.json"));
+        ConnectionEntry original = session.Files[0].Document.FindEntry(entry.Id);
+
+        session.MoveEntry(sourceId, source.Id, entry.Id, destinationId, destination.Id);
+        Assert.True(session.IsDirty(sourceId));
+        Assert.True(session.IsDirty(destinationId));
+        Assert.Empty(session.Files[0].Document.FindGroup(source.Id).Entries);
+        Assert.Same(original, session.Files[1].Document.FindEntry(entry.Id));
+        Assert.Equal(3392, session.Workspace.ResolveSection<RdpConnectionSettings>(destinationId, entry.Id)!.Value.Port);
+        Assert.Empty(session.Files[1].Document.Profiles);
+        Assert.Empty(secrets.Snapshot());
+        session.Save(destinationId);
+        session.Save(sourceId);
+        ConnectionEntry saved = storage.LoadConnection(PathFor("destination.json")).Document.FindEntry(entry.Id);
+        Assert.Equal(globalProfile, saved.Overrides.Credentials!.Reference);
+        Assert.Equal(globalProfile, saved.Overrides.GetSection<RdpGatewaySettings>()!.Profile);
+        Assert.Equal("notes", saved.Notes);
+        Assert.Empty(storage.LoadConnection(PathFor("source.json")).Document.FindGroup(source.Id).Entries);
+    }
+
+    [Theory]
+    [InlineData("direct")]
+    [InlineData("profile")]
+    [InlineData("gateway-direct")]
+    [InlineData("gateway-profile")]
+    public void CrossFileMoveRejectsExplicitFileScopedCredentials(string kind)
+    {
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        Guid sourceId = Guid.NewGuid();
+        Guid destinationId = Guid.NewGuid();
+        SecretReference secret = new(Guid.NewGuid(), sourceId);
+        ProfileReference profile = new(Guid.NewGuid(), sourceId);
+        ProfileSelection? credentials = kind switch
+        {
+            "direct" => new(null, secret),
+            "profile" => new(profile),
+            _ => null
+        };
+        RdpGatewaySettings? gateway = kind switch
+        {
+            "gateway-direct" => new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.DirectPassword, directSecret: secret),
+            "gateway-profile" => new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.Profile, profile),
+            _ => null
+        };
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host",
+            new(gateway is null ? [] : [gateway], credentials));
+        ConnectionGroup source = new(Guid.NewGuid(), "Source", [entry]);
+        ConnectionGroup destination = new(Guid.NewGuid(), "Destination", []);
+        storage.SaveConnection(PathFor("source.json"), new(new ConnectionDocument(sourceId, "Source", [source]), []));
+        storage.SaveConnection(PathFor("destination.json"), new(new ConnectionDocument(destinationId, "Destination", [destination]), []));
+        session.Open(PathFor("source.json"));
+        session.Open(PathFor("destination.json"));
+        ConnectionDocument beforeSource = session.Files[0].Document;
+        ConnectionDocument beforeDestination = session.Files[1].Document;
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => session.MoveEntry(sourceId, source.Id, entry.Id, destinationId, destination.Id));
+        Assert.Contains("file-scoped", error.Message);
+        Assert.Same(beforeSource, session.Files[0].Document);
+        Assert.Same(beforeDestination, session.Files[1].Document);
+        Assert.False(session.IsDirty(sourceId));
+        Assert.False(session.IsDirty(destinationId));
+        Assert.Empty(secrets.Snapshot());
+    }
+
+    [Fact]
+    public void InvalidMovesLeaveBothDocumentsAndSecretsUnchanged()
+    {
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        Guid sourceId = Guid.NewGuid();
+        Guid destinationId = Guid.NewGuid();
+        SecretReference missing = new(Guid.NewGuid(), sourceId);
+        ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host", new(credentials: new(null, missing)));
+        ConnectionGroup source = new(Guid.NewGuid(), "Source", [entry]);
+        ConnectionGroup leaf = new(Guid.NewGuid(), "Leaf", []);
+        ConnectionGroup branch = new(Guid.NewGuid(), "Branch", [], groups: [leaf]);
+        storage.SaveConnection(PathFor("source.json"), new(new ConnectionDocument(sourceId, "Source", [source]), []));
+        storage.SaveConnection(PathFor("destination.json"), new(new ConnectionDocument(destinationId, "Destination", [branch]), []));
+        session.Open(PathFor("source.json"));
+        session.Open(PathFor("destination.json"));
+        ConnectionDocument beforeSource = session.Files[0].Document;
+        ConnectionDocument beforeDestination = session.Files[1].Document;
+
+        Assert.Throws<InvalidOperationException>(() => session.MoveEntry(sourceId, source.Id, entry.Id, destinationId, branch.Id));
+        Assert.Throws<InvalidOperationException>(() => session.MoveEntry(sourceId, source.Id, entry.Id, destinationId, leaf.Id));
+        Assert.Same(beforeSource, session.Files[0].Document);
+        Assert.Same(beforeDestination, session.Files[1].Document);
+        Assert.False(session.IsDirty(sourceId));
+        Assert.False(session.IsDirty(destinationId));
+        Assert.Empty(secrets.Snapshot());
+    }
 
     [Fact]
     public void ImportNewCreatesOpensAndRestoresWithoutOverwriting()

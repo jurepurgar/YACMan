@@ -17,7 +17,7 @@ public partial class MainForm
 
     private sealed class PowerShellSessionState(TreeSelection server, Guid id, int number, TerminalControl terminal)
     {
-        public TreeSelection Server { get; } = server;
+        public TreeSelection Server { get; set; } = server;
         public Guid Id { get; } = id;
         public int Number { get; } = number;
         public TerminalControl Terminal { get; } = terminal;

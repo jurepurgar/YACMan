@@ -88,6 +88,43 @@ public sealed class WorkspaceSession
         dirtyFiles.Add(document.Id);
     }
 
+    public void MoveEntry(Guid sourceFileId, Guid sourceGroupId, Guid entryId, Guid destinationFileId, Guid destinationGroupId)
+    {
+        RestoredConnectionFile source = Find(sourceFileId);
+        RestoredConnectionFile destination = Find(destinationFileId);
+        ConnectionGroup sourceGroup = source.Document.FindGroup(sourceGroupId);
+        ConnectionEntry entry = sourceGroup.Entries.FirstOrDefault(item => item.Id == entryId)
+            ?? throw new InvalidOperationException("The server is no longer in the source group.");
+        ConnectionGroup destinationGroup = destination.Document.FindGroup(destinationGroupId);
+        if (destinationGroup.Groups.Count != 0)
+        {
+            throw new InvalidOperationException("Servers cannot be moved into a group containing subgroups.");
+        }
+        if (sourceFileId == destinationFileId && sourceGroupId == destinationGroupId)
+        {
+            return;
+        }
+
+        ConnectionDocument removed = ConnectionDocumentEditor.DeleteEntry(source.Document, sourceGroupId, entryId);
+        if (sourceFileId == destinationFileId)
+        {
+            UpdateDocument(ConnectionDocumentEditor.AddEntry(removed, destinationGroupId, entry));
+            return;
+        }
+
+        SettingsOverrides overrides = entry.Overrides;
+        if (DirectReferences(overrides).Any(reference => reference.FileId is not null) ||
+            overrides.Credentials?.Reference?.FileId is not null ||
+            overrides.Sections.SelectMany(section => section.ProfileReferences).Any(reference => reference.FileId is not null))
+        {
+            throw new InvalidOperationException("This server uses file-scoped credentials or profiles. Change them to inherited or global credentials before moving it to another file.");
+        }
+
+        ConnectionDocument target = ConnectionDocumentEditor.AddEntry(destination.Document, destinationGroupId, entry);
+        UpdateDocument(target);
+        UpdateDocument(removed);
+    }
+
     public static WorkspaceSession Load(string globalPath, JsonFileStorage storage, SecretStore secrets)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(globalPath);
