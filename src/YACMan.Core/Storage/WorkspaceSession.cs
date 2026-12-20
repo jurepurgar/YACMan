@@ -15,6 +15,7 @@ public sealed class WorkspaceSession
     private readonly List<FileRestoreFailure> failures = [];
     private readonly HashSet<Guid> dirtyFiles = [];
     private readonly Dictionary<Guid, HashSet<SecretReference>> directSecrets = [];
+    private readonly Dictionary<Guid, (Guid FileId, Guid GroupId, ConnectionEntry Entry)> temporaryEntries = [];
     private GlobalData global;
     private SessionData sessionData;
 
@@ -30,7 +31,22 @@ public sealed class WorkspaceSession
 
     public IReadOnlyList<RestoredConnectionFile> Files => files.AsReadOnly();
     public IReadOnlyList<FileRestoreFailure> Failures => failures.AsReadOnly();
-    public ConnectionWorkspace Workspace => new(files.Select(file => file.Document), global.Defaults, global.Profiles);
+    public ConnectionWorkspace Workspace
+    {
+        get
+        {
+            ConnectionDocument[] documents = files.Select(file =>
+            {
+                ConnectionDocument document = file.Document;
+                foreach (var temporary in temporaryEntries.Values.Where(item => item.FileId == document.Id))
+                {
+                    document = ConnectionDocumentEditor.AddEntry(document, temporary.GroupId, temporary.Entry);
+                }
+                return document;
+            }).ToArray();
+            return new(documents, global.Defaults, global.Profiles);
+        }
+    }
     public SessionData Session => sessionData;
     public ServerSortOrder ServerSortOrder => global.ServerSortOrder;
     public Func<SessionData>? CaptureSession { get; set; }
@@ -46,6 +62,13 @@ public sealed class WorkspaceSession
         ArgumentNullException.ThrowIfNull(document);
         ProtectedSecret[] additions = newSecrets is null ? [] : [.. newSecrets];
         RestoredConnectionFile current = Find(document.Id);
+        foreach (var temporary in temporaryEntries.Values.Where(item => item.FileId == document.Id))
+        {
+            if (!document.GroupsById.TryGetValue(temporary.GroupId, out ConnectionGroup? group) || group.Groups.Count != 0)
+            {
+                throw new InvalidOperationException("A group containing a temporary server cannot be removed or changed to contain subgroups.");
+            }
+        }
         if (ReferenceEquals(current.Document, document))
         {
             if (additions.Length != 0)
@@ -86,6 +109,32 @@ public sealed class WorkspaceSession
         files[files.IndexOf(current)] = new(current.Path, document, current.HostKeys);
         directSecrets[document.Id] = affected;
         dirtyFiles.Add(document.Id);
+    }
+
+    public void AddTemporaryEntry(Guid fileId, Guid groupId, ConnectionEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        RestoredConnectionFile file = Find(fileId);
+        if (file.Document.FindGroup(groupId).Groups.Count != 0)
+        {
+            throw new InvalidOperationException("Temporary servers can only be added to a group without subgroups.");
+        }
+        if (temporaryEntries.ContainsKey(entry.Id) || files.Any(item => item.Document.Id == entry.Id ||
+            item.Document.GroupsById.ContainsKey(entry.Id) || item.Document.EntriesById.ContainsKey(entry.Id)))
+        {
+            throw new ArgumentException("The temporary entry ID is already in use.", nameof(entry));
+        }
+        _ = ConnectionDocumentEditor.AddEntry(file.Document, groupId, entry);
+        temporaryEntries.Add(entry.Id, (fileId, groupId, entry));
+    }
+
+    public IReadOnlyList<ConnectionEntry> TemporaryEntries(Guid fileId, Guid groupId) => temporaryEntries.Values
+        .Where(item => item.FileId == fileId && item.GroupId == groupId)
+        .Select(item => item.Entry).ToArray();
+
+    public bool RemoveTemporaryEntry(Guid fileId, Guid entryId)
+    {
+        return temporaryEntries.TryGetValue(entryId, out var item) && item.FileId == fileId && temporaryEntries.Remove(entryId);
     }
 
     public void MoveEntry(Guid sourceFileId, Guid sourceGroupId, Guid entryId, Guid destinationFileId, Guid destinationGroupId)
@@ -273,6 +322,10 @@ public sealed class WorkspaceSession
         foreach (ProtectedSecret secret in FileSecrets(fileId))
         {
             secrets.Remove(secret.Reference);
+        }
+        foreach (Guid entryId in temporaryEntries.Where(item => item.Value.FileId == fileId).Select(item => item.Key).ToArray())
+        {
+            temporaryEntries.Remove(entryId);
         }
 
         files.Remove(file);

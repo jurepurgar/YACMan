@@ -14,6 +14,10 @@ public partial class MainForm
         }
         object? previous = connectionTree.SelectedNode?.Tag;
         bool selectedChild = node.TreeView == connectionTree && previous is SessionNodeSelection child && child.Server == server;
+        if (GetConnectionEntry(server) is { } entry)
+        {
+            UpdateEntryIcon(server, entry, node);
+        }
         List<PowerShellSessionState> sessions = powerShellSessions.GetValueOrDefault(server) ?? [];
         List<(SessionNodeSelection Selection, string Text, string Icon)> desired = [];
         desired.AddRange(sessions.Select(item => (new SessionNodeSelection(server, item.Id),

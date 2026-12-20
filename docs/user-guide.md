@@ -22,6 +22,8 @@ Use **Help > Online documentation** to open this guide, or **Help > About YACMan
 
 The application can create, open, save and close `.yacman` connection files using the **File** menu. Right-click a file to add a group, edit its settings or manage file credential profiles. Right-click an empty group to add either a subgroup or a server; a group can contain subgroups or servers, but not both. Groups and servers also have edit and delete commands. File, group and server dialogs support whole-section RDP overrides and display the inherited source.
 
+Right-click a group without subgroups and choose **Quick Connect** to connect using only a protocol (RDP, SSH or PowerShell) and computer name. The temporary tree entry has no settings overrides, so its settings and credentials resolve exactly like a normal entry in that group. It is never saved or restored and is removed when disconnected or when YACMan closes; failed temporary entries can be removed from their context menu.
+
 When adding or editing a server, the host follows changes to the display name as long as both fields match. A different host is left unchanged; making the fields match again resumes following the display name.
 
 Choose a preset color when adding or editing a group: red, orange, yellow, green, blue, purple, teal, cyan, pink, brown, olive or indigo. The color is saved with the connection file and does not apply to servers. Tree icons distinguish RDP from SSH and change color as soon as a session starts connecting; the color does not mean the connection has succeeded. In high-contrast mode, icons use system colors instead. Existing files without a group color use the default color. Tree text is dimmed when the tree does not have focus, except in high-contrast mode.

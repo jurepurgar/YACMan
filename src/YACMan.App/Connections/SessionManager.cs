@@ -135,10 +135,12 @@ internal sealed class SessionManager
         return resolved;
     }
 
-    public SessionData Capture(WindowPlacement mainWindow, int treeWidth)
+    public SessionData Capture(WindowPlacement mainWindow, int treeWidth, IEnumerable<TreeSelection>? temporarySelections = null)
     {
+        HashSet<TreeSelection> temporary = temporarySelections is null ? [] : [.. temporarySelections];
         IEnumerable<RememberedConnection> retained = rememberedResolved ? unavailableConnections : remembered.Connections;
-        RememberedConnection[] connected = [.. Sessions.Where(state => state.Connected && state.Selection.EntryId is not null)
+        RememberedConnection[] connected = [.. Sessions.Where(state => state.Connected && state.Selection.EntryId is not null &&
+                !temporary.Contains(state.Selection))
             .Select(state => new RememberedConnection(state.Selection.FileId, state.Selection.EntryId!.Value))
             .Concat(retained).Distinct()];
         return new(connected, mainWindow, treeWidth);

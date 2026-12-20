@@ -147,7 +147,7 @@ public partial class MainForm : Form
             WorkspaceSession loaded = WorkspaceSession.Load(path, storage, secrets);
             SessionData session = loaded.Session;
             sessionManager.LoadRemembered(session);
-            loaded.CaptureSession = () => sessionManager.Capture(CaptureWindowPlacement(), workspaceSplit.SplitterDistance);
+            loaded.CaptureSession = () => sessionManager.Capture(CaptureWindowPlacement(), workspaceSplit.SplitterDistance, quickConnectEntries.Keys);
             rememberedTreeWidth = session.TreeWidth;
             if (session.MainWindow is { } placement)
             {
@@ -501,6 +501,7 @@ public partial class MainForm : Form
             }
             if (ConfirmSaveChanges(file))
             {
+                RemoveQuickConnectEntries(file.Document.Id);
                 RunFileAction(() => workspace.Close(file.Document.Id, discardChanges: true));
             }
         }
@@ -663,16 +664,19 @@ public partial class MainForm : Form
         {
             node.Nodes.Add(CreateGroupNode(file, child, groupPath));
         }
-        foreach (ConnectionEntry entry in ServerOrdering.Order(group.Entries, workspace!.ServerSortOrder,
-            entry => sessionManager.IsConnectedForTree(new(fileId, group.Id, entry.Id))))
+        IEnumerable<ConnectionEntry> entries = group.Entries.Concat(workspace!.TemporaryEntries(fileId, group.Id));
+        foreach (ConnectionEntry entry in ServerOrdering.Order(entries, workspace.ServerSortOrder,
+            item => IsEntryActiveForTree(new(fileId, group.Id, item.Id))))
         {
             TreeSelection entrySelection = new(fileId, group.Id, entry.Id);
-            bool active = sessionManager.IsActiveForTree(entrySelection);
+            bool active = IsEntryActiveForTree(entrySelection);
             bool hasError = sessionManager.HasError(entrySelection);
+            bool temporary = quickConnectEntries.ContainsKey(entrySelection);
             sessionManager.UpdateDisplayName(entrySelection, $"{entry.Name} ({groupPath})");
             string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, active);
-            TreeNode entryNode = new(entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon,
-                ToolTipText = hasError ? "Connection error. Select this server for details." : "" };
+            TreeNode entryNode = new(temporary ? $"{entry.Name} (quick)" : entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon,
+                ToolTipText = temporary ? "Temporary Quick Connect entry. It is not saved and is removed when disconnected." :
+                    hasError ? "Connection error. Select this server for details." : "" };
             SyncSessionNodes(entrySelection, entryNode);
             node.Nodes.Add(entryNode);
         }
@@ -728,6 +732,12 @@ public partial class MainForm : Form
         if (connectionTree.SelectedNode is not { Tag: TreeSelection { EntryId: not null } selection } node)
         {
             MessageBox.Show(this, "Select a server in the connection tree.", "Connection", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        if (quickConnectEntries.TryGetValue(selection, out QuickConnectProtocol protocol) && protocol == QuickConnectProtocol.PowerShell)
+        {
+            await StartPowerShellAsync(selection);
             return;
         }
 

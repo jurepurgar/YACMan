@@ -529,6 +529,37 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(future, File.ReadAllText(path));
     }
 
+    [Fact]
+    public void TemporaryEntryUsesInheritedSettingsWithoutDirtyingOrSavingFile()
+    {
+        string path = PathFor("temporary.yacman");
+        Guid fileId = Guid.NewGuid();
+        Guid groupId = Guid.NewGuid();
+        CredentialProfile profile = new(Guid.NewGuid(), "Group credentials");
+        ConnectionGroup group = new(groupId, "Servers", [],
+            new([new RdpConnectionSettings(3391)], new(new ProfileReference(profile.Id, fileId))));
+        ConnectionDocument document = new(fileId, "File", [group], profiles: [profile]);
+        storage.SaveConnection(path, new(document, []));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(PathFor("global.json"), storage, secrets);
+        session.Open(path);
+        ConnectionEntry temporary = new(Guid.NewGuid(), "Temporary", ConnectionType.Rdp, "host");
+
+        session.AddTemporaryEntry(fileId, groupId, temporary);
+
+        ConnectionEntry resolvedEntry = session.Workspace.Files.Single().FindEntry(temporary.Id);
+        Assert.Same(temporary, resolvedEntry);
+        Assert.Equal(3391, session.Workspace.ResolveSection<RdpConnectionSettings>(fileId, temporary.Id)!.Value.Port);
+        Assert.Equal(profile.Id, session.Workspace.ResolveProfile(fileId, temporary.Id)!.Id);
+        Assert.Same(temporary, Assert.Single(session.TemporaryEntries(fileId, groupId)));
+        Assert.False(session.IsDirty(fileId));
+        session.Save(fileId);
+        Assert.Empty(storage.LoadConnection(path).Document.FindGroup(groupId).Entries);
+        Assert.True(session.RemoveTemporaryEntry(fileId, temporary.Id));
+        Assert.False(session.RemoveTemporaryEntry(fileId, temporary.Id));
+        Assert.Throws<KeyNotFoundException>(() => session.Workspace.Files.Single().FindEntry(temporary.Id));
+    }
+
     private sealed class TestProtector : ISecretProtector
     {
         public string Id => "test";

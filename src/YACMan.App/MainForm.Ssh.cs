@@ -115,6 +115,7 @@ public partial class MainForm
         }
         SyncSessionNodes(state.Server, serverNode);
         ShowSelectedSession();
+        TryRemoveQuickConnectEntry(state.Server);
     }
 
     private SshChildSessionState? FindSshChild(SessionNodeSelection selection) =>

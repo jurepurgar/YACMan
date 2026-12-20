@@ -18,6 +18,9 @@ public partial class MainForm
     private readonly ToolStripMenuItem logoffSessionItem = new("Log &off RDP session...");
     private readonly ToolStripMenuItem addGroupItem = new("Add &group...");
     private readonly ToolStripMenuItem addServerItem = new("Add &server...");
+    private readonly ToolStripMenuItem quickConnectItem = new("Quick &Connect...");
+    private readonly ToolStripMenuItem removeQuickConnectItem = new("Remove temporary connection");
+    private readonly Dictionary<TreeSelection, QuickConnectProtocol> quickConnectEntries = [];
     private readonly ToolStripMenuItem editItem = new("&Edit...");
     private readonly ToolStripMenuItem profilesItem = new("Credential &profiles...");
     private readonly ToolStripMenuItem closeTreeFileItem = new("&Close file");
@@ -26,7 +29,7 @@ public partial class MainForm
     private void InitializeTreeCommands()
     {
         treeMenu.Items.AddRange([connectItem, powerShellItem, sshSessionItem, listSessionsItem, logoffSessionItem, reconnectItem, disconnectItem,
-            addGroupItem, addServerItem, editItem, profilesItem, closeTreeFileItem, deleteItem]);
+            addGroupItem, addServerItem, quickConnectItem, removeQuickConnectItem, editItem, profilesItem, closeTreeFileItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
         powerShellItem.Click += PowerShellItem_Click;
@@ -37,6 +40,8 @@ public partial class MainForm
         disconnectItem.Click += DisconnectItem_Click;
         addGroupItem.Click += AddGroup_Click;
         addServerItem.Click += AddServer_Click;
+        quickConnectItem.Click += QuickConnectItem_Click;
+        removeQuickConnectItem.Click += RemoveQuickConnectItem_Click;
         editItem.Click += EditTreeItem_Click;
         profilesItem.Click += FileProfiles_Click;
         closeTreeFileItem.Click += CloseFileMenuItem_Click;
@@ -55,7 +60,8 @@ public partial class MainForm
 
     private void ConnectionTree_ItemDrag(object? sender, ItemDragEventArgs e)
     {
-        if (e.Button == MouseButtons.Left && e.Item is TreeNode { Tag: TreeSelection { GroupId: not null, EntryId: not null } } node)
+        if (e.Button == MouseButtons.Left && e.Item is TreeNode { Tag: TreeSelection { GroupId: not null, EntryId: not null } selection } node &&
+            !quickConnectEntries.ContainsKey(selection))
         {
             connectionTree.DoDragDrop(node, DragDropEffects.Move);
         }
@@ -67,7 +73,7 @@ public partial class MainForm
         destination = null!;
         if (workspace is null || (e.AllowedEffect & DragDropEffects.Move) == 0 ||
             e.Data?.GetData(typeof(TreeNode)) is not TreeNode { Tag: TreeSelection { GroupId: not null, EntryId: not null } from } node ||
-            node.TreeView != connectionTree ||
+            node.TreeView != connectionTree || quickConnectEntries.ContainsKey(from) ||
             connectionTree.GetNodeAt(connectionTree.PointToClient(new Point(e.X, e.Y)))?.Tag is not TreeSelection { GroupId: { } groupId, EntryId: null } to ||
             (from.FileId == to.FileId && from.GroupId == to.GroupId))
         {
@@ -184,18 +190,22 @@ public partial class MainForm
             return;
         }
 
-        ConnectionDocument? document = workspace?.Files.FirstOrDefault(file => file.Document.Id == selection.FileId)?.Document;
-        if (document is null || selection.EntryId is not { } entryId || FindEntryNode(selection) is not { } node)
+        ConnectionDocument? document = workspace?.Workspace.Files.FirstOrDefault(file => file.Id == selection.FileId);
+        if (document is null || selection.GroupId is not { } groupId || selection.EntryId is null ||
+            FindEntryNode(selection) is not { } node || GetConnectionEntry(selection) is not { } entry)
         {
             return;
         }
 
-        ConnectionEntry entry = document.FindEntry(entryId);
         UpdateEntryIcon(selection, entry, node);
         SyncSessionNodes(selection, node);
-        if (workspace?.ServerSortOrder == ServerSortOrder.Status && selection.GroupId is { } groupId)
+        if (workspace?.ServerSortOrder == ServerSortOrder.Status)
         {
             UpdateEntryPosition(selection, document.FindGroup(groupId), node);
+        }
+        if (!sessionManager.HasSession(selection) && !sessionManager.IsOperationInProgress(selection) && !sessionManager.HasError(selection))
+        {
+            TryRemoveQuickConnectEntry(selection);
         }
         ShowSelectedSession();
     }
@@ -203,9 +213,11 @@ public partial class MainForm
     private void UpdateEntryIcon(TreeSelection selection, ConnectionEntry entry, TreeNode node)
     {
         bool hasError = sessionManager.HasError(selection);
-        string key = TreeIcons.EntryKey(entry.ConnectionType, sessionManager.IsActiveForTree(selection));
+        string key = TreeIcons.EntryKey(entry.ConnectionType, IsEntryActiveForTree(selection));
         node.ImageKey = node.SelectedImageKey = key;
-        node.ToolTipText = hasError ? "Connection error. Select this server for details." : "";
+        node.ToolTipText = quickConnectEntries.ContainsKey(selection)
+            ? "Temporary Quick Connect entry. It is not saved and is removed when disconnected."
+            : hasError ? "Connection error. Select this server for details." : "";
     }
 
     private void UpdateEntryPosition(TreeSelection selection, ConnectionGroup group, TreeNode node)
@@ -215,8 +227,9 @@ public partial class MainForm
             return;
         }
 
-        int index = ServerOrdering.Order(group.Entries, ServerSortOrder.Status,
-            item => sessionManager.IsConnectedForTree(new(selection.FileId, group.Id, item.Id)))
+        IEnumerable<ConnectionEntry> entries = group.Entries.Concat(workspace!.TemporaryEntries(selection.FileId, group.Id));
+        int index = ServerOrdering.Order(entries, ServerSortOrder.Status,
+            item => IsEntryActiveForTree(new(selection.FileId, group.Id, item.Id)))
             .Select((item, position) => (item.Id, position)).First(item => item.Id == selection.EntryId).position;
         if (node.Index == index)
         {
@@ -266,12 +279,14 @@ public partial class MainForm
         }
         bool isEntry = selection.EntryId is not null;
         bool isServerNode = isEntry && child is null;
+        bool isQuickConnect = quickConnectEntries.TryGetValue(selection, out QuickConnectProtocol protocol);
+        bool isQuickPowerShell = isQuickConnect && protocol == QuickConnectProtocol.PowerShell;
         bool hasSession = sessionManager.HasSession(selection);
-        ConnectionType? type = isEntry ? SelectedFile()?.Document.FindEntry(selection.EntryId!.Value).ConnectionType : null;
+        ConnectionType? type = isEntry ? GetConnectionEntry(selection)?.ConnectionType : null;
         bool isRdp = type == ConnectionType.Rdp;
         connectItem.Visible = isServerNode;
-        connectItem.Text = isRdp ? "&Connect to RDP" : "&Connect";
-        bool remotingAvailable = isServerNode && isRdp && workspace is not null && secrets is not null;
+        connectItem.Text = isQuickPowerShell ? "Connect to &PowerShell" : isRdp ? "&Connect to RDP" : "&Connect";
+        bool remotingAvailable = isServerNode && isRdp && workspace is not null && secrets is not null && !isQuickPowerShell;
         powerShellItem.Visible = remotingAvailable;
         powerShellItem.Enabled = remotingAvailable;
         bool sshSessionAvailable = isServerNode && type == ConnectionType.Ssh;
@@ -282,30 +297,72 @@ public partial class MainForm
         logoffSessionItem.Visible = remotingAvailable;
         logoffSessionItem.Enabled = listSessionsItem.Enabled;
         disconnectItem.Visible = isEntry;
-        disconnectItem.Text = isServerNode && isRdp ? "&Disconnect RDP" : "&Disconnect";
-        reconnectItem.Visible = isServerNode && sessionManager.HasRdpSession(selection);
-        connectItem.Enabled = isServerNode && workspace is not null && secrets is not null && !sessionManager.IsOperationInProgress(selection) && !hasSession;
+        disconnectItem.Text = isQuickPowerShell ? "Disconnect PowerShell" : isServerNode && isRdp ? "&Disconnect RDP" : "&Disconnect";
+        reconnectItem.Visible = isServerNode && !isQuickConnect && sessionManager.HasRdpSession(selection);
+        bool quickPowerShellActive = isQuickPowerShell && powerShellSessions.GetValueOrDefault(selection)?.Any(state =>
+            !state.CleanupPending && (state.Connected || state.Error is null)) == true;
+        connectItem.Enabled = isServerNode && workspace is not null && secrets is not null &&
+            !sessionManager.IsOperationInProgress(selection) && !hasSession && !quickPowerShellActive;
         reconnectItem.Enabled = workspace is not null && secrets is not null && sessionManager.CanReconnect(selection);
         PowerShellSessionState? selectedPowerShell = child is null ? null : FindPowerShellState(child);
         SshChildSessionState? selectedSsh = child is null ? null : FindSshChild(child);
         bool canDisconnectPowerShell = selectedPowerShell is { CleanupPending: false } &&
             (selectedPowerShell.Connected || selectedPowerShell.Error is not null);
         bool canDisconnectSsh = selectedSsh is { Connecting: false, Removing: false } && !selectedSsh.Manager.HasPendingCleanup;
-        disconnectItem.Enabled = child is null ? sessionManager.CanDisconnect(selection) : canDisconnectPowerShell || canDisconnectSsh;
+        bool canDisconnectQuickPowerShell = child is null && isQuickPowerShell && powerShellSessions.GetValueOrDefault(selection)?.Any(state =>
+            !state.CleanupPending && (state.Connected || state.Error is not null)) == true;
+        disconnectItem.Enabled = child is null
+            ? canDisconnectQuickPowerShell || sessionManager.CanDisconnect(selection)
+            : canDisconnectPowerShell || canDisconnectSsh;
         bool isGroup = selection.GroupId is not null && !isEntry;
         ConnectionGroup? group = isGroup ? SelectedFile()?.Document.FindGroup(selection.GroupId!.Value) : null;
         addGroupItem.Visible = child is null && (selection.GroupId is null || isGroup);
-        addGroupItem.Enabled = group is null || group.Entries.Count == 0;
+        addGroupItem.Enabled = group is null || (group.Entries.Count == 0 && workspace!.TemporaryEntries(selection.FileId, group.Id).Count == 0);
         addServerItem.Visible = child is null && isGroup;
         addServerItem.Enabled = group is not null && group.Groups.Count == 0;
-        editItem.Visible = child is null;
+        quickConnectItem.Visible = child is null && isGroup;
+        quickConnectItem.Enabled = group is not null && group.Groups.Count == 0 && workspace is not null && secrets is not null;
+        removeQuickConnectItem.Visible = child is null && isQuickConnect;
+        removeQuickConnectItem.Enabled = child is null && isQuickConnect && CanRemoveQuickConnect(selection);
+        editItem.Visible = child is null && !isQuickConnect;
         editItem.Text = "&Edit...";
         profilesItem.Visible = child is null && selection.GroupId is null;
         closeTreeFileItem.Visible = child is null && selection.GroupId is null;
-        deleteItem.Visible = child is null && selection.GroupId is not null;
+        deleteItem.Visible = child is null && selection.GroupId is not null && !isQuickConnect;
     }
 
     private async void ConnectItem_Click(object? sender, EventArgs e) => await ConnectSelectedAsync();
+
+    private async void QuickConnectItem_Click(object? sender, EventArgs e)
+    {
+        if (workspace is null || secrets is null || SelectedFile() is not { } file ||
+            connectionTree.SelectedNode?.Tag is not TreeSelection { GroupId: { } groupId, EntryId: null })
+        {
+            return;
+        }
+
+        using QuickConnectDialog dialog = new();
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        ConnectionType type = dialog.Protocol == QuickConnectProtocol.Ssh ? ConnectionType.Ssh : ConnectionType.Rdp;
+        ConnectionEntry entry = new(Guid.NewGuid(), dialog.Host, type, dialog.Host);
+        TreeSelection selection = new(file.Document.Id, groupId, entry.Id);
+        workspace.AddTemporaryEntry(file.Document.Id, groupId, entry);
+        quickConnectEntries.Add(selection, dialog.Protocol);
+        RefreshTree(selection);
+        await ConnectSelectedAsync();
+    }
+
+    private void RemoveQuickConnectItem_Click(object? sender, EventArgs e)
+    {
+        if (connectionTree.SelectedNode?.Tag is TreeSelection selection && CanRemoveQuickConnect(selection))
+        {
+            RemoveQuickConnectEntry(selection);
+        }
+    }
 
     private async void PowerShellItem_Click(object? sender, EventArgs e)
     {
@@ -369,9 +426,23 @@ public partial class MainForm
                     "SSH cleanup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
-        else if (connectionTree.SelectedNode?.Tag is TreeSelection selection)
+        else if (connectionTree.SelectedNode?.Tag is TreeSelection selection &&
+            quickConnectEntries.GetValueOrDefault(selection) == QuickConnectProtocol.PowerShell &&
+            powerShellSessions.GetValueOrDefault(selection)?.FirstOrDefault(state => !state.CleanupPending &&
+                (state.Connected || state.Error is not null)) is { } powerShell)
         {
-            sessionManager.Disconnect(selection);
+            try
+            {
+                await DisconnectPowerShellAsync(powerShell);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "PowerShell cleanup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+        else if (connectionTree.SelectedNode?.Tag is TreeSelection rootSelection)
+        {
+            sessionManager.Disconnect(rootSelection);
         }
     }
 
@@ -384,6 +455,57 @@ public partial class MainForm
 
         connectionTree.SelectedNode = node;
         await ConnectSelectedAsync();
+    }
+
+    private ConnectionEntry? GetConnectionEntry(TreeSelection selection)
+    {
+        if (workspace is null || selection.EntryId is not { } entryId)
+        {
+            return null;
+        }
+        ConnectionDocument? document = workspace.Workspace.Files.FirstOrDefault(file => file.Id == selection.FileId);
+        return document?.FindEntry(entryId);
+    }
+
+    private bool IsEntryActiveForTree(TreeSelection selection) => sessionManager.IsActiveForTree(selection) ||
+        (quickConnectEntries.GetValueOrDefault(selection) == QuickConnectProtocol.PowerShell &&
+            powerShellSessions.GetValueOrDefault(selection)?.Any(state => state.Connected || (!state.CleanupPending && state.Error is null)) == true);
+
+    private bool CanRemoveQuickConnect(TreeSelection selection) => quickConnectEntries.ContainsKey(selection) &&
+        !sessionManager.HasSession(selection) && !sessionManager.IsOperationInProgress(selection) &&
+        !powerShellSessions.ContainsKey(selection) && !sshChildSessions.ContainsKey(selection);
+
+    private void TryRemoveQuickConnectEntry(TreeSelection selection)
+    {
+        if (quickConnectEntries.ContainsKey(selection) && CanRemoveQuickConnect(selection) && !sessionManager.HasError(selection))
+        {
+            RemoveQuickConnectEntry(selection);
+        }
+    }
+
+    private void RemoveQuickConnectEntry(TreeSelection selection, bool refresh = true)
+    {
+        if (!quickConnectEntries.ContainsKey(selection) || workspace is null || selection.EntryId is not { } entryId)
+        {
+            return;
+        }
+        if (!workspace.RemoveTemporaryEntry(selection.FileId, entryId))
+        {
+            throw new InvalidOperationException("The temporary connection is no longer available in the workspace.");
+        }
+        quickConnectEntries.Remove(selection);
+        if (refresh)
+        {
+            RefreshTree(new(selection.FileId, selection.GroupId, null));
+        }
+    }
+
+    private void RemoveQuickConnectEntries(Guid fileId)
+    {
+        foreach (TreeSelection selection in quickConnectEntries.Keys.Where(item => item.FileId == fileId).ToArray())
+        {
+            RemoveQuickConnectEntry(selection, refresh: false);
+        }
     }
 
     private void FileProfiles_Click(object? sender, EventArgs e)
@@ -516,7 +638,7 @@ public partial class MainForm
     {
         HashSet<Guid> groupIds = [.. DescendantGroups(group).Select(item => item.Id)];
         return sessionManager.Selections.Concat(sessionManager.PendingOperations).Concat(powerShellSessions.Keys)
-            .Concat(sshChildSessions.Keys).Concat(pendingPowerShellOperations)
+            .Concat(sshChildSessions.Keys).Concat(pendingPowerShellOperations).Concat(quickConnectEntries.Keys)
             .Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
                 (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }
