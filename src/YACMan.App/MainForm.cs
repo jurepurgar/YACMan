@@ -23,6 +23,7 @@ public partial class MainForm : Form
     private readonly string[] startupFiles;
     private SecretStore? secrets;
     private WorkspaceSession? workspace;
+    private ProfileEditingService? profileEditing;
     private readonly SessionManager sessionManager;
     private readonly UpdateService updateService;
     private TreeIcons? treeIcons;
@@ -119,23 +120,23 @@ public partial class MainForm : Form
 
     private void GlobalProfiles_Click(object? sender, EventArgs e)
     {
-        if (workspace is null || secrets is null)
+        if (workspace is null || profileEditing is null)
         {
             return;
         }
 
-        using CredentialProfilesDialog dialog = new(workspace, secrets, null);
+        using CredentialProfilesDialog dialog = new(workspace, profileEditing, null);
         dialog.ShowDialog(this);
     }
 
     private void DefaultConnectionSettings_Click(object? sender, EventArgs e)
     {
-        if (workspace is null || secrets is null)
+        if (workspace is null || profileEditing is null)
         {
             return;
         }
 
-        using DefaultConnectionSettingsDialog dialog = new(workspace.Workspace, secrets, NavigateToSettingsSource);
+        using DefaultConnectionSettingsDialog dialog = new(profileEditing);
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
             RunFileAction(() => workspace.UpdateGlobalSettings(dialog.ResultOverrides, dialog.NewSecrets));
@@ -144,14 +145,14 @@ public partial class MainForm : Form
 
     private void NavigateToSettingsSource(SettingsSource source)
     {
-        if (workspace is null || secrets is null)
+        if (workspace is null || profileEditing is null)
         {
             return;
         }
 
         if (source.Kind == SettingsSourceKind.Global)
         {
-            using DefaultConnectionSettingsDialog dialog = new(workspace.Workspace, secrets, NavigateToSettingsSource);
+            using DefaultConnectionSettingsDialog dialog = new(profileEditing);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 RunFileAction(() => workspace.UpdateGlobalSettings(dialog.ResultOverrides, dialog.NewSecrets));
@@ -169,10 +170,10 @@ public partial class MainForm : Form
 
         if (source.Kind == SettingsSourceKind.File)
         {
-            using FileEditDialog dialog = new(workspace.Workspace, file.Document, secrets, NavigateToSettingsSource);
+            using FileEditDialog dialog = new(profileEditing, file.Document);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
-                RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFile(file.Document, dialog.ItemName, dialog.ResultOverrides), dialog.NewSecrets));
+                RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFile(profileEditing.CurrentDocument(file.Document.Id), dialog.ItemName, dialog.ResultOverrides), dialog.NewSecrets));
             }
             return;
         }
@@ -185,10 +186,10 @@ public partial class MainForm : Form
         if (FindGroup(file.Document.Groups, nodeId) is { } group)
         {
             Guid? parentGroupId = FindParentGroupId(file.Document, nodeId);
-            using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, group, parentGroupId, NavigateToSettingsSource);
+            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, group, parentGroupId);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
-                RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(file.Document, nodeId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecrets));
+                RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(profileEditing.CurrentDocument(file.Document.Id), nodeId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecrets));
             }
             return;
         }
@@ -203,10 +204,10 @@ public partial class MainForm : Form
                 {
                     return;
                 }
-                using ConnectionEditDialog dialog = new(workspace.Workspace, file.Document.Id, groupId, secrets, entry, NavigateToSettingsSource);
+                using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId, entry);
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
-                    RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditEntry(file.Document, groupId, nodeId,
+                    RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditEntry(profileEditing.CurrentDocument(file.Document.Id), groupId, nodeId,
                         dialog.ItemName, dialog.Host, dialog.ResultOverrides), dialog.NewSecrets));
                 }
                 return;
@@ -316,6 +317,8 @@ public partial class MainForm : Form
                 RestoreWindowPlacement(placement);
             }
             workspace = loaded;
+            profileEditing = new(loaded, secrets, NavigateToSettingsSource);
+            profileEditing.ProfileChanged += _ => RunFileAction(() => { });
         }
         catch (Exception ex) when (IsFileOperationError(ex))
         {

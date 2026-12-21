@@ -510,32 +510,32 @@ public partial class MainForm
 
     private void FileProfiles_Click(object? sender, EventArgs e)
     {
-        if (workspace is null || secrets is null || SelectedFile() is not { } file)
+        if (workspace is null || profileEditing is null || SelectedFile() is not { } file)
         {
             return;
         }
 
-        using CredentialProfilesDialog dialog = new(workspace, secrets, file.Document.Id);
+        using CredentialProfilesDialog dialog = new(workspace, profileEditing, file.Document.Id);
         dialog.ShowDialog(this);
         RefreshTree(new(file.Document.Id, null, null));
     }
 
     private void AddGroup_Click(object? sender, EventArgs e)
     {
-        if (workspace is null || secrets is null || SelectedFile() is not { } file ||
+        if (workspace is null || profileEditing is null || SelectedFile() is not { } file ||
             connectionTree.SelectedNode?.Tag is not TreeSelection { EntryId: null } selection)
         {
             return;
         }
 
-        using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, parentGroupId: selection.GroupId, navigateSource: NavigateToSettingsSource);
+        using GroupEditDialog dialog = new(profileEditing, file.Document.Id, parentGroupId: selection.GroupId);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
         ConnectionGroup group = new(Guid.NewGuid(), dialog.ItemName, [], dialog.ResultOverrides, dialog.Color);
-        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddGroup(file.Document, group, selection.GroupId), dialog.NewSecrets)))
+        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddGroup(profileEditing.CurrentDocument(file.Document.Id), group, selection.GroupId), dialog.NewSecrets)))
         {
             RefreshTree(new(file.Document.Id, group.Id, null));
         }
@@ -543,19 +543,19 @@ public partial class MainForm
 
     private void AddServer_Click(object? sender, EventArgs e)
     {
-        if (workspace is null || secrets is null || SelectedFile() is not { } file || connectionTree.SelectedNode?.Tag is not TreeSelection { GroupId: { } groupId })
+        if (workspace is null || profileEditing is null || SelectedFile() is not { } file || connectionTree.SelectedNode?.Tag is not TreeSelection { GroupId: { } groupId })
         {
             return;
         }
 
-        using ConnectionEditDialog dialog = new(workspace.Workspace, file.Document.Id, groupId, secrets, navigateSource: NavigateToSettingsSource);
+        using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
         ConnectionEntry entry = new(Guid.NewGuid(), dialog.ItemName, dialog.ConnectionType, dialog.Host, dialog.ResultOverrides);
-        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddEntry(file.Document, groupId, entry), dialog.NewSecrets)))
+        if (RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.AddEntry(profileEditing.CurrentDocument(file.Document.Id), groupId, entry), dialog.NewSecrets)))
         {
             RefreshTree(new(file.Document.Id, groupId, entry.Id));
         }
@@ -563,42 +563,42 @@ public partial class MainForm
 
     private void EditTreeItem_Click(object? sender, EventArgs e)
     {
-        if (workspace is null || secrets is null || SelectedFile() is not { } file || connectionTree.SelectedNode?.Tag is not TreeSelection selection)
+        if (workspace is null || profileEditing is null || SelectedFile() is not { } file || connectionTree.SelectedNode?.Tag is not TreeSelection selection)
         {
             return;
         }
 
         if (selection.GroupId is not { } groupId)
         {
-            using FileEditDialog dialog = new(workspace.Workspace, file.Document, secrets, NavigateToSettingsSource);
+            using FileEditDialog dialog = new(profileEditing, file.Document);
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
             }
 
-            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFile(file.Document, dialog.ItemName, dialog.ResultOverrides), dialog.NewSecrets));
+            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFile(profileEditing.CurrentDocument(file.Document.Id), dialog.ItemName, dialog.ResultOverrides), dialog.NewSecrets));
             return;
         }
         ConnectionGroup group = file.Document.FindGroup(groupId);
         if (selection.EntryId is not { } entryId)
         {
-            using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, group, file.Document.GetParentGroupId(groupId), NavigateToSettingsSource);
+            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, group, file.Document.GetParentGroupId(groupId));
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
             }
 
-            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(file.Document, groupId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecrets));
+            RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(profileEditing.CurrentDocument(file.Document.Id), groupId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecrets));
             return;
         }
         ConnectionEntry entry = group.Entries.First(item => item.Id == entryId);
-        using ConnectionEditDialog editor = new(workspace.Workspace, file.Document.Id, groupId, secrets, entry, NavigateToSettingsSource);
+        using ConnectionEditDialog editor = new(profileEditing, file.Document.Id, groupId, entry);
         if (editor.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
-        RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditEntry(file.Document, groupId, entryId,
+        RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditEntry(profileEditing.CurrentDocument(file.Document.Id), groupId, entryId,
             editor.ItemName, editor.Host, editor.ResultOverrides), editor.NewSecrets));
     }
 

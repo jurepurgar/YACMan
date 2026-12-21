@@ -79,6 +79,30 @@ public sealed class CredentialProfileManagementTests : IDisposable
     }
 
     [Fact]
+    public void FileProfileEditSurvivesSubsequentSettingsEditAndSave()
+    {
+        string path = Path.Combine(directory, "file.json");
+        using SecretStore secrets = new([protector], protector);
+        WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
+        session.Create(path);
+        ConnectionDocument original = Assert.Single(session.Files).Document;
+        Guid profileId = Guid.NewGuid();
+        SecretReference secret = new(Guid.NewGuid(), original.Id);
+        session.SaveProfile(original.Id, new(profileId, "Original", secret), new(secret, SecretKind.UsernamePassword, "Original"));
+        session.Save(original.Id);
+
+        session.SaveProfile(original.Id, new(profileId, "Renamed", secret));
+        ConnectionDocument current = Assert.Single(session.Files).Document;
+        session.UpdateDocument(ConnectionDocumentEditor.EditFile(current, "Edited file", new(credentials: new(new(profileId, original.Id)))));
+        session.Save(original.Id);
+
+        ConnectionDocument saved = storage.LoadConnection(path).Document;
+        Assert.Equal("Edited file", saved.Name);
+        Assert.Equal("Renamed", Assert.Single(saved.Profiles).Name);
+        Assert.Equal(new ProfileReference(profileId, original.Id), saved.Overrides.Credentials!.Reference);
+    }
+
+    [Fact]
     public void GlobalSaveFailureDoesNotRegisterNewSecretOrAlterProfile()
     {
         string path = Path.Combine(directory, "global.json");

@@ -1,3 +1,4 @@
+using YACMan.App.Credentials;
 using YACMan.Core.ConnectionTree;
 
 namespace YACMan.App;
@@ -5,11 +6,13 @@ namespace YACMan.App;
 internal enum SettingsEditingLevel { Global, File, Group, Connection }
 
 internal sealed record SettingsEditingContext(ConnectionWorkspace Workspace, Guid FileId, SettingsEditingLevel Level, Guid? ParentId,
-    Action<SettingsSource>? NavigateSource = null)
+    ProfileEditingService? Service = null)
 {
+    public ConnectionWorkspace CurrentWorkspace => Service?.Workspace ?? Workspace;
+
     public void OpenSource(SettingsSource source)
     {
-        NavigateSource?.Invoke(source);
+        Service?.OpenSource(source);
     }
 
     public string SourceLinkText(SettingsSource source)
@@ -26,15 +29,15 @@ internal sealed record SettingsEditingContext(ConnectionWorkspace Workspace, Gui
     public ResolvedSetting<ProfileSelection>? InheritedCredentials => Level switch
     {
         SettingsEditingLevel.Global => null,
-        SettingsEditingLevel.File => Workspace.GlobalDefaults.Credentials is { } global ? new(global, new(SettingsSourceKind.Global)) : null,
-        _ => Workspace.ResolveCredentials(FileId, ParentId)
+        SettingsEditingLevel.File => CurrentWorkspace.GlobalDefaults.Credentials is { } global ? new(global, new(SettingsSourceKind.Global)) : null,
+        _ => CurrentWorkspace.ResolveCredentials(FileId, ParentId)
     };
 
     public ResolvedSetting<T>? InheritedSection<T>() where T : SettingsSection => Level switch
     {
         SettingsEditingLevel.Global => null,
-        SettingsEditingLevel.File => Workspace.GlobalDefaults.GetSection<T>() is { } global ? new(global, new(SettingsSourceKind.Global)) : null,
-        _ => Workspace.ResolveSection<T>(FileId, ParentId)
+        SettingsEditingLevel.File => CurrentWorkspace.GlobalDefaults.GetSection<T>() is { } global ? new(global, new(SettingsSourceKind.Global)) : null,
+        _ => CurrentWorkspace.ResolveSection<T>(FileId, ParentId)
     };
 
     public ResolvedSetting<T> InheritedSection<T>(T protocolDefault) where T : SettingsSection =>

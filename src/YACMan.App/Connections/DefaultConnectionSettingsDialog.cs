@@ -12,14 +12,13 @@ internal sealed class DefaultConnectionSettingsDialog : Form
     private readonly SshSettingsEditor ssh;
     private readonly SettingsOverrides original;
 
-    public DefaultConnectionSettingsDialog(ConnectionWorkspace workspace, SecretStore secrets,
-        Action<SettingsSource>? navigateSource = null)
+    public DefaultConnectionSettingsDialog(ProfileEditingService service)
     {
         Text = "Default connection settings";
-        original = workspace.GlobalDefaults;
-        SettingsEditingContext context = new(workspace, Guid.Empty, SettingsEditingLevel.Global, null, navigateSource);
-        credentials = new(context, original.Credentials, secrets);
-        rdp = new(context, original, secrets);
+        original = service.Workspace.GlobalDefaults;
+        SettingsEditingContext context = new(service.Workspace, Guid.Empty, SettingsEditingLevel.Global, null, service);
+        credentials = new(context, original.Credentials, service.Secrets);
+        rdp = new(context, original, service.Secrets);
         ssh = new(context, original);
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));

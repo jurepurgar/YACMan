@@ -2,7 +2,6 @@ using System.Security;
 using System.Text.Json;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
-using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
 
 namespace YACMan.App.Credentials;
@@ -10,16 +9,16 @@ namespace YACMan.App.Credentials;
 internal sealed class CredentialProfilesDialog : Form
 {
     private readonly WorkspaceSession session;
-    private readonly SecretStore secrets;
+    private readonly ProfileEditingService profileEditing;
     private readonly Guid? fileId;
     private readonly ListBox profiles = new() { Dock = DockStyle.Fill, DisplayMember = nameof(CredentialProfile.Name) };
     private readonly Button edit = new() { Text = "Edit...", AutoSize = true };
     private readonly Button delete = new() { Text = "Delete...", AutoSize = true };
 
-    public CredentialProfilesDialog(WorkspaceSession session, SecretStore secrets, Guid? fileId)
+    public CredentialProfilesDialog(WorkspaceSession session, ProfileEditingService profileEditing, Guid? fileId)
     {
         this.session = session;
-        this.secrets = secrets;
+        this.profileEditing = profileEditing;
         this.fileId = fileId;
         Text = fileId is null ? "Global credential profiles" : "File credential profiles";
         StartPosition = FormStartPosition.CenterParent;
@@ -68,20 +67,11 @@ internal sealed class CredentialProfilesDialog : Form
 
     private void EditProfile(CredentialProfile? profile)
     {
-        using CredentialProfileEditDialog dialog = new(session.Workspace, secrets, fileId, profile);
-        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Result is not { } result)
+        Guid? edited = profile is null ? profileEditing.AddProfile(this, fileId)
+            : profileEditing.EditProfile(this, new(profile.Id, fileId));
+        if (edited is { } id)
         {
-            return;
-        }
-
-        try
-        {
-            session.SaveProfile(fileId, result, dialog.NewSecret);
-            Reload(result.Id);
-        }
-        catch (Exception ex) when (IsOperationError(ex))
-        {
-            MessageBox.Show(this, ex.Message, "Profile could not be saved", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Reload(id);
         }
     }
 

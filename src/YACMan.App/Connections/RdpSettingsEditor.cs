@@ -142,7 +142,7 @@ internal sealed class RdpSettingsEditor : TabControl
             T? value = inherit.Checked ? inherited?.Value : draft ?? inherited?.Value;
             source.Text = inherit.Checked ? "" : "Source: this item";
             sourceLink.Text = inherited is null ? "Edit source" : context.SourceLinkText(inherited.Source);
-            sourceLink.Visible = inherit.Checked && inherited is not null && inherited.Source.Kind != SettingsSourceKind.ProtocolDefault && context.NavigateSource is not null;
+            sourceLink.Visible = inherit.Checked && inherited is not null && inherited.Source.Kind != SettingsSourceKind.ProtocolDefault && context.Service is not null;
             fields.Panel.Visible = fields.PreserveDraft ? !inherit.Checked : !inherit.Checked || value is not null;
             fields.Panel.Enabled = !inherit.Checked;
             if (inheritedFields is not null)
@@ -246,8 +246,11 @@ internal sealed class RdpSettingsEditor : TabControl
         private readonly ComboBox credentials = new() { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox hostname = new();
         private readonly ComboBox profile = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly LinkLabel editProfile = new() { Text = "Edit profile", AutoSize = true, Visible = false };
         private readonly List<ProfileOption> profiles = [];
         private readonly CredentialSettingsEditor passwordEditor, tokenEditor;
+        private readonly SettingsEditingContext context;
+        private readonly SecretStore secrets;
         private RdpGatewaySettings initial = RdpGatewaySettings.Default;
         public ProtectedSecret? NewSecret { get; private set; }
         public override bool PreserveDraft => true;
@@ -257,6 +260,8 @@ internal sealed class RdpSettingsEditor : TabControl
 
         public GatewayFields(SettingsEditingContext context, RdpGatewaySettings? local, SecretStore secrets)
         {
+            this.context = context;
+            this.secrets = secrets;
             ConnectionWorkspace workspace = context.Workspace;
             Guid? fileId = context.Level == SettingsEditingLevel.Global ? null : context.FileId;
             ProfileSelection? password = local is { Credentials: RdpGatewayCredentials.DirectPassword, DirectSecret: { } passwordReference } ? new(null, passwordReference) : null;
@@ -281,21 +286,35 @@ internal sealed class RdpSettingsEditor : TabControl
             ]);
             foreach (CredentialProfile item in workspace.GlobalProfiles)
             {
-                profiles.Add(new ProfileOption($"{item.Name} (global; {item.Id})", new(item.Id), CredentialProfileKindResolver.GetKind(item, null, snapshot)));
+                profiles.Add(new ProfileOption($"{item.Name} (global)", new(item.Id), CredentialProfileKindResolver.GetKind(item, null, snapshot)));
             }
 
             if (fileId is { } id)
             {
                 foreach (CredentialProfile item in workspace.Files.First(file => file.Id == id).Profiles)
                 {
-                    profiles.Add(new ProfileOption($"{item.Name} (file; {item.Id})", new(item.Id, id), CredentialProfileKindResolver.GetKind(item, id, snapshot)));
+                    profiles.Add(new ProfileOption($"{item.Name} (connection file)", new(item.Id, id), CredentialProfileKindResolver.GetKind(item, id, snapshot)));
                 }
             }
 
             Row("Usage:", usage); Row("Hostname:", hostname); Row("Credentials:", credentials); Row("Profile:", profile);
+            Row("", editProfile);
             Row("", passwordEditor); Row("", tokenEditor);
             usage.SelectedIndexChanged += (_, _) => UpdateControls();
             credentials.SelectedIndexChanged += (_, _) => UpdateControls();
+            profile.SelectedIndexChanged += (_, _) => UpdateControls();
+            editProfile.LinkClicked += (_, _) =>
+            {
+                if (profile.SelectedItem is ProfileOption option && Panel.FindForm() is { } owner)
+                {
+                    context.Service?.EditProfile(owner, option.Reference);
+                }
+            };
+            if (context.Service is { } service)
+            {
+                service.ProfileChanged += ProfileChanged;
+                Panel.Disposed += (_, _) => service.ProfileChanged -= ProfileChanged;
+            }
         }
 
         private void UpdateControls()
@@ -304,9 +323,47 @@ internal sealed class RdpSettingsEditor : TabControl
             hostname.Enabled = credentials.Enabled = enabled;
             profile.Enabled = enabled && credentials.SelectedItem is GatewayCredentialOption
                 { Value: RdpGatewayCredentials.Profile or RdpGatewayCredentials.AccessToken };
+            editProfile.Visible = profile.Enabled && context.Service is not null && profile.SelectedItem is ProfileOption option &&
+                (option.Reference.FileId is null
+                    ? context.CurrentWorkspace.GlobalProfiles.Any(item => item.Id == option.Reference.ProfileId)
+                    : option.Reference.FileId == context.FileId && context.CurrentWorkspace.Files.Any(file => file.Id == option.Reference.FileId && file.Profiles.Any(item => item.Id == option.Reference.ProfileId)));
             passwordEditor.Visible = credentials.SelectedItem is GatewayCredentialOption { Value: RdpGatewayCredentials.DirectPassword };
             tokenEditor.Visible = credentials.SelectedItem is GatewayCredentialOption { Value: RdpGatewayCredentials.DirectToken };
             passwordEditor.Enabled = tokenEditor.Enabled = enabled;
+        }
+
+        private void ProfileChanged(ProfileReference reference)
+        {
+            CredentialProfile? updated = reference.FileId is null
+                ? context.CurrentWorkspace.GlobalProfiles.FirstOrDefault(item => item.Id == reference.ProfileId)
+                : context.CurrentWorkspace.Files.FirstOrDefault(file => file.Id == reference.FileId)?.Profiles.FirstOrDefault(item => item.Id == reference.ProfileId);
+            if (updated is null)
+            {
+                return;
+            }
+            int index = profiles.FindIndex(item => item.Reference == reference);
+            if (index >= 0 || reference.FileId is null || context.Level != SettingsEditingLevel.Global && reference.FileId == context.FileId)
+            {
+                ProfileOption option = new($"{updated.Name} ({(reference.FileId is null ? "global" : "connection file")})", reference,
+                    CredentialProfileKindResolver.GetKind(updated, reference.FileId, secrets.Snapshot()));
+                if (index >= 0)
+                {
+                    profiles[index] = option;
+                }
+                else
+                {
+                    profiles.Add(option);
+                }
+            }
+            ProfileReference? selected = (profile.SelectedItem as ProfileOption)?.Reference;
+            RefreshProfiles();
+            if (selected is not null && profile.SelectedItem is null)
+            {
+                ProfileOption unavailable = new("Unavailable or incompatible profile", selected, CredentialProfileKind.Unavailable);
+                profile.Items.Add(unavailable);
+                profile.SelectedItem = unavailable;
+            }
+            UpdateControls();
         }
 
         private void RefreshProfiles()
@@ -332,7 +389,7 @@ internal sealed class RdpSettingsEditor : TabControl
             profile.SelectedItem = profile.Items.Cast<ProfileOption>().FirstOrDefault(item => item.Reference == value.Profile);
             if (value.Profile is { } missing && profile.SelectedItem is null)
             {
-                ProfileOption missingOption = new($"Unavailable or incompatible profile ({missing.ProfileId}; scope {missing.FileId?.ToString() ?? "global"})", missing, CredentialProfileKind.Unavailable);
+                ProfileOption missingOption = new($"Unavailable or incompatible profile ({(missing.FileId is null ? "global" : "connection file")})", missing, CredentialProfileKind.Unavailable);
                 profile.Items.Add(missingOption); profile.SelectedItem = missingOption;
             }
             UpdateControls();

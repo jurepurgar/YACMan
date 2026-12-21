@@ -31,10 +31,12 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
     private readonly Label usernameLabel, domainLabel, passwordModeLabel, passwordLabel, privateKeyLabel;
     private readonly TableLayoutPanel privateKeyControls = new() { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2 };
     private CredentialMode previousMode;
+    private bool refreshingProfile;
     private readonly Label credentialSource = new() { AutoSize = true };
     private readonly LinkLabel credentialSourceLink = new() { Text = "Edit source", AutoSize = true, Visible = false };
     private readonly FlowLayoutPanel credentialSourcePanel = new() { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
     private readonly Label credentialSummary = new() { AutoSize = true };
+    private readonly LinkLabel editProfile = new() { Text = "Edit profile", AutoSize = true, Visible = false };
     private readonly Label credentialExplanation = new() { AutoSize = true };
     private readonly Label featureNotice = new() { AutoSize = true };
     private readonly SettingsEditingContext context;
@@ -87,8 +89,20 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             }
         };
         DialogLayout.AddRow(this, "", credentialSourcePanel);
+        DialogLayout.AddRow(this, "", editProfile);
         DialogLayout.AddRow(this, "", credentialSummary);
         DialogLayout.AddRow(this, "", replaceDirect);
+        editProfile.LinkClicked += (_, _) =>
+        {
+            if (SelectedProfileReference() is { } reference && FindForm() is { } owner)
+            {
+                context.Service?.EditProfile(owner, reference);
+            }
+        };
+        if (context.Service is { } service)
+        {
+            service.ProfileChanged += RefreshProfile;
+        }
         lapsDomainLabel = DialogLayout.AddRow(this, "LAPS domain (optional):", lapsDomain);
         lapsIdentityLabel = DialogLayout.AddRow(this, "LAPS lookup identity:", lapsIdentity);
         usernameLabel = DialogLayout.AddRow(this, "Username:", username);
@@ -108,7 +122,11 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         previousMode = ((Choice)credentialBox.SelectedItem!).Mode;
         credentialBox.SelectedIndexChanged += (_, _) =>
         {
-            CredentialMode currentMode = ((Choice)credentialBox.SelectedItem!).Mode;
+            if (refreshingProfile || credentialBox.SelectedItem is not Choice selected)
+            {
+                return;
+            }
+            CredentialMode currentMode = selected.Mode;
             if ((previousMode == CredentialMode.SshKeyFile) != (currentMode == CredentialMode.SshKeyFile))
             {
                 password.Clear();
@@ -322,8 +340,10 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             ? "Edit source"
             : context.SourceLinkText(inheritedCredentials.Source);
         credentialSourceLink.Visible = isInheritanceSelected && inheritedCredentials is not null &&
-            inheritedCredentials.Source.Kind != SettingsSourceKind.ProtocolDefault && context.NavigateSource is not null;
+            inheritedCredentials.Source.Kind != SettingsSourceKind.ProtocolDefault && context.Service is not null;
         bool showSummary = mode is CredentialMode.Inherit or CredentialMode.Profile;
+        ProfileReference? selectedProfile = SelectedProfileReference();
+        editProfile.Visible = !profileEditor && context.Service is not null && selectedProfile is not null && FindProfile(selectedProfile) is not null;
         credentialSummary.Visible = showSummary;
         credentialExplanation.Visible = mode == CredentialMode.None || showSecret;
         if (mode == CredentialMode.None)
@@ -347,6 +367,75 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         }
     }
 
+    private ProfileReference? SelectedProfileReference()
+    {
+        return credentialBox.SelectedItem is Choice choice ? choice.Mode switch
+        {
+            CredentialMode.Profile => choice.Reference,
+            CredentialMode.Inherit => context.InheritedCredentials?.Value.Reference,
+            _ => null
+        } : null;
+    }
+
+    private CredentialProfile? FindProfile(ProfileReference reference)
+    {
+        if (reference.FileId is null)
+        {
+            return context.CurrentWorkspace.GlobalProfiles.FirstOrDefault(profile => profile.Id == reference.ProfileId);
+        }
+        return reference.FileId == context.FileId
+            ? context.CurrentWorkspace.Files.FirstOrDefault(file => file.Id == reference.FileId)?.Profiles.FirstOrDefault(profile => profile.Id == reference.ProfileId)
+            : null;
+    }
+
+    private void RefreshProfile(ProfileReference reference)
+    {
+        CredentialProfile? profile = FindProfile(reference);
+        if (profile is not null)
+        {
+            Choice? existing = credentialBox.Items.Cast<Choice>().FirstOrDefault(item => item.Reference == reference);
+            CredentialProfileKind kind = CredentialProfileKindResolver.GetKind(profile, reference.FileId, secrets.Snapshot());
+            bool compatible = kind is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps or CredentialProfileKind.SshKeyFile;
+            if (!profileEditor && (existing is not null || compatible))
+            {
+                int index = existing is null ? -1 : credentialBox.Items.IndexOf(existing);
+                bool selected = index >= 0 && credentialBox.SelectedIndex == index;
+                string scope = reference.FileId is null ? "Global" :
+                    $"Connection file: {context.CurrentWorkspace.Files.First(file => file.Id == reference.FileId).Name}";
+                Choice updated = new($"{profile.Name} · {scope}{(compatible ? "" : " (incompatible)")}", CredentialMode.Profile, reference);
+                refreshingProfile = true;
+                try
+                {
+                    if (index < 0)
+                    {
+                        credentialBox.Items.Add(updated);
+                    }
+                    else if (!compatible && !selected)
+                    {
+                        credentialBox.Items.RemoveAt(index);
+                    }
+                    else
+                    {
+                        credentialBox.Items[index] = updated;
+                        if (selected)
+                        {
+                            credentialBox.SelectedIndex = index;
+                        }
+                    }
+                }
+                finally
+                {
+                    refreshingProfile = false;
+                }
+            }
+            if (context.InheritedCredentials?.Value.Reference == reference)
+            {
+                credentialSource.Text = $"{profile.Name} · {(reference.FileId is null ? "Global" : "Connection file")}";
+            }
+        }
+        UpdateControls();
+    }
+
     private const string NoCredentialsExplanation = "YACMan will not provide credentials. When connecting over RDP, the RDP client may ask for credentials.";
 
     private string DescribeSelection(ProfileSelection? selection)
@@ -355,9 +444,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         LapsSettings? laps = selection?.Laps;
         if (selection?.Reference is { } profileReference)
         {
-            IReadOnlyList<CredentialProfile>? profiles = profileReference.FileId is null ? context.Workspace.GlobalProfiles
-                : profileReference.FileId == context.FileId ? context.Workspace.Files.FirstOrDefault(file => file.Id == context.FileId)?.Profiles : null;
-            CredentialProfile? profile = profiles?.FirstOrDefault(item => item.Id == profileReference.ProfileId);
+            CredentialProfile? profile = FindProfile(profileReference);
             if (profile is null)
             {
                 return "The selected credential profile is missing or unavailable.";
@@ -506,6 +593,10 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
     {
         if (disposing)
         {
+            if (context.Service is { } service)
+            {
+                service.ProfileChanged -= RefreshProfile;
+            }
             password.Clear();
         }
 
