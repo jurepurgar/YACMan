@@ -255,7 +255,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         credentialSourceLink.Visible = false;
         credentialSourceLink.Text = inherited is null
             ? "Edit source"
-            : context.SourceLinkText(inherited.Source);
+            : SettingsEditingContext.SourceLinkText(inherited.Source);
         if (original?.Laps is { } laps)
         {
             lapsDomain.Text = laps.Domain ?? "";
@@ -338,7 +338,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         ResolvedSetting<ProfileSelection>? inheritedCredentials = context.InheritedCredentials;
         credentialSourceLink.Text = inheritedCredentials is null
             ? "Edit source"
-            : context.SourceLinkText(inheritedCredentials.Source);
+            : SettingsEditingContext.SourceLinkText(inheritedCredentials.Source);
         credentialSourceLink.Visible = isInheritanceSelected && inheritedCredentials is not null &&
             inheritedCredentials.Source.Kind != SettingsSourceKind.ProtocolDefault && context.Service is not null;
         bool showSummary = mode is CredentialMode.Inherit or CredentialMode.Profile;

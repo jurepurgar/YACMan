@@ -40,7 +40,7 @@ internal sealed class DefaultConnectionSettingsDialog : Form
             SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(original, original.Credentials)));
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("Global credentials");
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
-            NewSecrets = new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>().ToArray();
+            NewSecrets = [.. new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>()];
             DialogResult = DialogResult.OK;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or SecretProtectionException)

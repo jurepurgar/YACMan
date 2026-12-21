@@ -6,7 +6,7 @@ public enum SettingsSourceKind { ProtocolDefault, Global, File, Node }
 
 public sealed record SettingsSource(SettingsSourceKind Kind, Guid? FileId = null, Guid? NodeId = null);
 public sealed record ResolvedSetting<T>(T Value, SettingsSource Source);
-public sealed record ProfileReferenceIssue(ProfileReference Reference, SettingsSource Source);
+public sealed record ProfileReferenceIssue(ProfileReference Reference, SettingsSource Source, Type? SectionType = null);
 public sealed record ProfileReferenceUsage(SettingsSource Source, Type? SectionType);
 
 public sealed class ConnectionWorkspace
@@ -104,11 +104,11 @@ public sealed class ConnectionWorkspace
         List<ProfileReferenceIssue> issues = [];
         foreach (var (Overrides, Source) in AllLevels())
         {
-            foreach (ProfileReference reference in GetProfileReferences(Overrides))
+            foreach (var (reference, sectionType) in GetProfileReferenceDetails(Overrides).Distinct())
             {
                 if (!ProfileExists(reference, Source.FileId))
                 {
-                    issues.Add(new(reference, Source));
+                    issues.Add(new(reference, Source, sectionType));
                 }
             }
         }

@@ -8,21 +8,15 @@ using System.Text.Json.Serialization;
 
 namespace YACMan.App.Updates;
 
-internal sealed class UpdateService
+internal sealed class UpdateService(Form owner, Func<bool> isShuttingDown)
 {
     private const string Repository = "jurepurgar/YACMan";
     private static readonly HttpClient UpdateClient = new() { Timeout = TimeSpan.FromSeconds(15) };
     private static readonly Uri LatestRelease = new($"https://api.github.com/repos/{Repository}/releases/latest");
     private const string ReleasePagePrefix = $"/{Repository}/releases/tag/";
-    private readonly Form owner;
-    private readonly Func<bool> isShuttingDown;
+    private readonly Form owner = owner;
+    private readonly Func<bool> isShuttingDown = isShuttingDown;
     private bool checkingForUpdates;
-
-    public UpdateService(Form owner, Func<bool> isShuttingDown)
-    {
-        this.owner = owner;
-        this.isShuttingDown = isShuttingDown;
-    }
 
     public event Action<bool>? CheckingChanged;
 

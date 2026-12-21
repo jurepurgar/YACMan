@@ -112,7 +112,7 @@ internal sealed class ConnectionEditDialog : Form
             }
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
-            NewSecrets = new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>().ToArray();
+            NewSecrets = [.. new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>()];
             DialogResult = DialogResult.OK;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or SecretProtectionException)

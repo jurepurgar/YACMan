@@ -399,7 +399,8 @@ public partial class MainForm
     private async void ReconnectItem_Click(object? sender, EventArgs e)
     {
         TreeSelection? selection = connectionTree.SelectedNode?.Tag as TreeSelection ?? (connectionTree.SelectedNode?.Tag as SessionNodeSelection)?.Server;
-        if (workspace is not null && secrets is not null && selection is not null)
+        if (workspace is not null && secrets is not null && selection is not null &&
+            !OfferRepairForMissingCredentials(selection, includeGateway: true))
         {
             await sessionManager.ReconnectAsync(selection, workspace, secrets, PromptForSecretAsync);
         }

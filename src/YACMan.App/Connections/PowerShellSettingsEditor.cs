@@ -88,7 +88,7 @@ internal sealed class PowerShellSettingsEditor : Panel
         configuration.Text = inherit.Checked ? inherited.Value.ConfigurationName : draftConfiguration;
         fields.Enabled = !inherit.Checked;
         source.Text = inherit.Checked ? "" : "Source: this item";
-        sourceLink.Text = context.SourceLinkText(inherited.Source);
+        sourceLink.Text = SettingsEditingContext.SourceLinkText(inherited.Source);
         sourceLink.Visible = inherit.Checked && inherited.Source.Kind != SettingsSourceKind.ProtocolDefault && context.Service is not null;
     }
 

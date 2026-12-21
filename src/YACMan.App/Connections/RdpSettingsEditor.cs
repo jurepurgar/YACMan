@@ -141,14 +141,11 @@ internal sealed class RdpSettingsEditor : TabControl
         {
             T? value = inherit.Checked ? inherited?.Value : draft ?? inherited?.Value;
             source.Text = inherit.Checked ? "" : "Source: this item";
-            sourceLink.Text = inherited is null ? "Edit source" : context.SourceLinkText(inherited.Source);
+            sourceLink.Text = inherited is null ? "Edit source" : SettingsEditingContext.SourceLinkText(inherited.Source);
             sourceLink.Visible = inherit.Checked && inherited is not null && inherited.Source.Kind != SettingsSourceKind.ProtocolDefault && context.Service is not null;
             fields.Panel.Visible = fields.PreserveDraft ? !inherit.Checked : !inherit.Checked || value is not null;
             fields.Panel.Enabled = !inherit.Checked;
-            if (inheritedFields is not null)
-            {
-                inheritedFields.Panel.Visible = inherit.Checked;
-            }
+            inheritedFields?.Panel.Visible = inherit.Checked;
             if (!fields.PreserveDraft)
             {
                 fields.Write(value);

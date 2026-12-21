@@ -139,7 +139,7 @@ internal sealed class CredentialProfilesDialog : Form
             ScrollBars = ScrollBars.Both,
             WordWrap = false,
             AccessibleName = "Profile reference locations",
-            Text = string.Join(Environment.NewLine + Environment.NewLine, usages.Select(DescribeUsage))
+            Text = string.Join(Environment.NewLine + Environment.NewLine, usages.Select(usage => DescribeUsage(session, usage)))
         };
         Button close = new() { Text = "Close", AutoSize = true, DialogResult = DialogResult.OK };
         FlowLayoutPanel buttons = new() { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
@@ -157,7 +157,7 @@ internal sealed class CredentialProfilesDialog : Form
         dialog.ShowDialog(this);
     }
 
-    private string DescribeUsage(ProfileReferenceUsage usage)
+    internal static string DescribeUsage(WorkspaceSession session, ProfileReferenceUsage usage)
     {
         string setting = usage.SectionType == typeof(RdpGatewaySettings) ? "RDP gateway credentials"
             : usage.SectionType is null ? "Credentials" : usage.SectionType.Name;

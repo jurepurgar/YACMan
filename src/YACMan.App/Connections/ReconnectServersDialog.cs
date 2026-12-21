@@ -48,6 +48,5 @@ internal sealed class ReconnectServersDialog : Form
         CancelButton = cancel;
     }
 
-    public IReadOnlyList<TreeNode> SelectedServers => servers.CheckedItems.Cast<ListViewItem>()
-        .Select(item => (TreeNode)item.Tag!).ToArray();
+    public IReadOnlyList<TreeNode> SelectedServers => [.. servers.CheckedItems.Cast<ListViewItem>().Select(item => (TreeNode)item.Tag!)];
 }

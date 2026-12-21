@@ -3,16 +3,16 @@ using System.Runtime.InteropServices;
 
 namespace YACMan.App;
 
-internal static class PackageOrigin
+internal static partial class PackageOrigin
 {
     private const int ErrorInsufficientBuffer = 122;
     private const int AppModelErrorNoPackage = 15700;
     private const int Store = 3;
 
-    public static bool IsMicrosoftStore()
+    public static unsafe bool IsMicrosoftStore()
     {
         uint length = 0;
-        int result = GetCurrentPackageFullName(ref length, null);
+        int result = GetCurrentPackageFullName(&length, null);
         if (result == AppModelErrorNoPackage)
         {
             return false;
@@ -23,13 +23,20 @@ internal static class PackageOrigin
         }
 
         char[] buffer = new char[length];
-        result = GetCurrentPackageFullName(ref length, buffer);
+        fixed (char* nameBuffer = buffer)
+        {
+            result = GetCurrentPackageFullName(&length, nameBuffer);
+        }
         if (result != 0)
         {
             throw new Win32Exception(result);
         }
         string name = new(buffer, 0, checked((int)length - 1));
-        result = GetStagedPackageOrigin(name, out int origin);
+        int origin;
+        fixed (char* packageName = name)
+        {
+            result = GetStagedPackageOrigin(packageName, &origin);
+        }
         if (result != 0)
         {
             throw new Win32Exception(result);
@@ -41,9 +48,9 @@ internal static class PackageOrigin
         return origin == Store;
     }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, [Out] char[]? packageFullName);
+    [LibraryImport("kernel32.dll", EntryPoint = "GetCurrentPackageFullName", StringMarshalling = StringMarshalling.Utf16)]
+    private static unsafe partial int GetCurrentPackageFullName(uint* packageFullNameLength, char* packageFullName);
 
-    [DllImport("kernelbase.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetStagedPackageOrigin(string packageFullName, out int origin);
+    [LibraryImport("kernelbase.dll", EntryPoint = "GetStagedPackageOrigin", StringMarshalling = StringMarshalling.Utf16)]
+    private static unsafe partial int GetStagedPackageOrigin(char* packageFullName, int* origin);
 }

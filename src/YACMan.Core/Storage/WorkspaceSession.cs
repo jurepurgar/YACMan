@@ -35,15 +35,15 @@ public sealed class WorkspaceSession
     {
         get
         {
-            ConnectionDocument[] documents = files.Select(file =>
+            ConnectionDocument[] documents = [.. files.Select(file =>
             {
                 ConnectionDocument document = file.Document;
-                foreach (var temporary in temporaryEntries.Values.Where(item => item.FileId == document.Id))
+                foreach (var (FileId, GroupId, Entry) in temporaryEntries.Values.Where(item => item.FileId == document.Id))
                 {
-                    document = ConnectionDocumentEditor.AddEntry(document, temporary.GroupId, temporary.Entry);
+                    document = ConnectionDocumentEditor.AddEntry(document, GroupId, Entry);
                 }
                 return document;
-            }).ToArray();
+            })];
             return new(documents, global.Defaults, global.Profiles);
         }
     }
@@ -62,9 +62,9 @@ public sealed class WorkspaceSession
         ArgumentNullException.ThrowIfNull(document);
         ProtectedSecret[] additions = newSecrets is null ? [] : [.. newSecrets];
         RestoredConnectionFile current = Find(document.Id);
-        foreach (var temporary in temporaryEntries.Values.Where(item => item.FileId == document.Id))
+        foreach (var (FileId, GroupId, Entry) in temporaryEntries.Values.Where(item => item.FileId == document.Id))
         {
-            if (!document.GroupsById.TryGetValue(temporary.GroupId, out ConnectionGroup? group) || group.Groups.Count != 0)
+            if (!document.GroupsById.TryGetValue(GroupId, out ConnectionGroup? group) || group.Groups.Count != 0)
             {
                 throw new InvalidOperationException("A group containing a temporary server cannot be removed or changed to contain subgroups.");
             }
@@ -128,9 +128,9 @@ public sealed class WorkspaceSession
         temporaryEntries.Add(entry.Id, (fileId, groupId, entry));
     }
 
-    public IReadOnlyList<ConnectionEntry> TemporaryEntries(Guid fileId, Guid groupId) => temporaryEntries.Values
+    public IReadOnlyList<ConnectionEntry> TemporaryEntries(Guid fileId, Guid groupId) => [.. temporaryEntries.Values
         .Where(item => item.FileId == fileId && item.GroupId == groupId)
-        .Select(item => item.Entry).ToArray();
+        .Select(item => item.Entry)];
 
     public bool RemoveTemporaryEntry(Guid fileId, Guid entryId)
     {
@@ -347,6 +347,23 @@ public sealed class WorkspaceSession
         if (index >= 0 && files.Any(file => SamePath(file.Path, path)))
         {
             rememberedPaths.Insert(index, path);
+        }
+    }
+
+    public void RepairMissingProfiles(IEnumerable<ProfileReferenceIssue> issues, MissingProfileRepairAction action, ProfileReference? replacement = null)
+    {
+        ConnectionWorkspace current = new(files.Select(file => file.Document), global.Defaults, global.Profiles);
+        ConnectionWorkspace updated = MissingProfileRepair.Apply(current, issues, action, replacement, secrets.Snapshot());
+        if (!ReferenceEquals(current.GlobalDefaults, updated.GlobalDefaults))
+        {
+            UpdateGlobalSettings(updated.GlobalDefaults);
+        }
+        foreach (ConnectionDocument document in updated.Files)
+        {
+            if (!ReferenceEquals(current.Files.First(file => file.Id == document.Id), document))
+            {
+                UpdateDocument(document);
+            }
         }
     }
 

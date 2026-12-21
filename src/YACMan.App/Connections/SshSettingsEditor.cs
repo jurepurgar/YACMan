@@ -73,7 +73,7 @@ internal sealed class SshSettingsEditor : Panel
         port.Value = inherit.Checked ? inherited.Value.Port : draftPort ?? inherited.Value.Port;
         fields.Enabled = !inherit.Checked;
         source.Text = inherit.Checked ? "" : "Source: this item";
-        sourceLink.Text = context.SourceLinkText(inherited.Source);
+        sourceLink.Text = SettingsEditingContext.SourceLinkText(inherited.Source);
         sourceLink.Visible = inherit.Checked && inherited.Source.Kind != SettingsSourceKind.ProtocolDefault && context.Service is not null;
     }
 

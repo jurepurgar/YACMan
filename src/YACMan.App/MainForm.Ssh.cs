@@ -24,6 +24,10 @@ public partial class MainForm
         {
             return;
         }
+        if (OfferRepairForMissingCredentials(server, includeGateway: false))
+        {
+            return;
+        }
 
         Panel panel = new() { Dock = DockStyle.Fill, Visible = false };
         SessionManager manager = new(panel);

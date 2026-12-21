@@ -560,6 +560,39 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Throws<KeyNotFoundException>(() => session.Workspace.Files.Single().FindEntry(temporary.Id));
     }
 
+    [Fact]
+    public void ProfileRepairSavesGlobalsAndKeepsFileChangesPendingWithoutPersistingTemporaryEntries()
+    {
+        string filePath = PathFor("repair.yacman");
+        string globalPath = PathFor("repair-global.json");
+        ProfileReference missing = new(Guid.NewGuid());
+        ConnectionGroup group = new(Guid.NewGuid(), "Group", []);
+        ConnectionDocument file = new(Guid.NewGuid(), "File", [group], new(credentials: new(missing)));
+        storage.SaveConnection(filePath, new(file, []));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
+        session.Open(filePath);
+        session.UpdateGlobalSettings(new(credentials: new(missing)));
+        SecretReference secret = new(Guid.NewGuid());
+        CredentialProfile profile = new(Guid.NewGuid(), "Replacement", secret);
+        session.SaveProfile(null, profile, new ProtectedSecret(secret, SecretKind.UsernamePassword, "Password"));
+        ConnectionEntry temporary = new(Guid.NewGuid(), "Temporary", ConnectionType.Rdp, "host");
+        session.AddTemporaryEntry(file.Id, group.Id, temporary);
+        ProfileReference replacement = new(profile.Id);
+
+        session.RepairMissingProfiles(session.Workspace.FindMissingProfiles(), MissingProfileRepairAction.Replace, replacement);
+
+        Assert.Equal(replacement, storage.LoadApplication(globalPath).Settings.Defaults.Credentials!.Reference);
+        Assert.True(session.IsDirty(file.Id));
+        Assert.Equal(missing, storage.LoadConnection(filePath).Document.Overrides.Credentials!.Reference);
+        Assert.Equal(replacement, session.Workspace.ResolveCredentials(file.Id, temporary.Id)!.Value.Reference);
+        session.Save(file.Id);
+        ConnectionDocument saved = storage.LoadConnection(filePath).Document;
+        Assert.Equal(replacement, saved.Overrides.Credentials!.Reference);
+        Assert.Empty(saved.FindGroup(group.Id).Entries);
+        Assert.Empty(session.Workspace.FindMissingProfiles());
+    }
+
     private sealed class TestProtector : ISecretProtector
     {
         public string Id => "test";

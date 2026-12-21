@@ -32,6 +32,10 @@ public partial class MainForm
         {
             return;
         }
+        if (OfferRepairForMissingCredentials(server, includeGateway: false))
+        {
+            return;
+        }
         TerminalControl terminal = new() { Dock = DockStyle.Fill, Visible = false };
         PowerShellSessionState state = new(server, Guid.NewGuid(), ++nextPowerShellNumber, terminal);
         if (!powerShellSessions.TryGetValue(server, out List<PowerShellSessionState>? sessions))
@@ -202,6 +206,10 @@ public partial class MainForm
         }
         try
         {
+            if (OfferRepairForMissingCredentials(selection, includeGateway: false))
+            {
+                return;
+            }
             PowerShellRemotingPlan plan = PowerShellRemotingPlan.Create(workspace.Workspace, selection.FileId, entryId);
             ConnectionCredentialsResolver resolver = new(secrets, ExternalCredentialSources.Bindings);
             using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace.Workspace, selection.FileId, entryId,

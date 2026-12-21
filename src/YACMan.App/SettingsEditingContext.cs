@@ -15,7 +15,7 @@ internal sealed record SettingsEditingContext(ConnectionWorkspace Workspace, Gui
         Service?.OpenSource(source);
     }
 
-    public string SourceLinkText(SettingsSource source)
+    public static string SourceLinkText(SettingsSource source)
     {
         return source.Kind switch
         {

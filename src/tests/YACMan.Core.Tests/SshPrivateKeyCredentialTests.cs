@@ -20,7 +20,7 @@ public sealed class SshPrivateKeyCredentialTests : IDisposable
     private sealed class Protector : ISecretProtector
     {
         public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray().Select(value => (byte)(value ^ 0x5a)).ToArray();
+        public byte[] Protect(ReadOnlySpan<byte> plaintext) => [.. plaintext.ToArray().Select(value => (byte)(value ^ 0x5a))];
         public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => Protect(ciphertext);
     }
 

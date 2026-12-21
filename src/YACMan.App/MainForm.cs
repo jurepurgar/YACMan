@@ -7,6 +7,7 @@ using System.Xml;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
 using YACMan.App.Updates;
+using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Import;
 using YACMan.Core.Secrets;
@@ -57,7 +58,9 @@ public partial class MainForm : Form
         defaultsItem.Click += DefaultConnectionSettings_Click;
         ToolStripMenuItem profilesItem = new("Global credential &profiles...");
         profilesItem.Click += GlobalProfiles_Click;
-        settingsMenu.DropDownItems.AddRange([optionsItem, defaultsItem, profilesItem]);
+        ToolStripMenuItem repairProfilesItem = new("&Repair missing profiles...");
+        repairProfilesItem.Click += RepairMissingProfiles_Click;
+        settingsMenu.DropDownItems.AddRange([optionsItem, defaultsItem, profilesItem, repairProfilesItem]);
         menuStrip.Items.Add(settingsMenu);
         ToolStripMenuItem helpMenu = new("&Help");
         ToolStripMenuItem documentationItem = new("Online &documentation");
@@ -127,6 +130,42 @@ public partial class MainForm : Form
 
         using CredentialProfilesDialog dialog = new(workspace, profileEditing, null);
         dialog.ShowDialog(this);
+    }
+
+    private void RepairMissingProfiles_Click(object? sender, EventArgs e)
+    {
+        if (workspace is null || profileEditing is null || secrets is null)
+        {
+            return;
+        }
+        using MissingProfileRepairDialog dialog = new(workspace, profileEditing, secrets);
+        RunFileAction(() => dialog.ShowDialog(this));
+    }
+
+    private bool OfferRepairForMissingCredentials(TreeSelection selection, bool includeGateway)
+    {
+        if (workspace is null || selection.EntryId is not { } entryId)
+        {
+            return false;
+        }
+        ConnectionWorkspace current = workspace.Workspace;
+        ResolvedSetting<ProfileSelection>? credentials = current.ResolveCredentials(selection.FileId, entryId);
+        ResolvedSetting<RdpGatewaySettings>? gateway = includeGateway
+            ? current.ResolveSection<RdpGatewaySettings>(selection.FileId, entryId) : null;
+        bool missing = current.FindMissingProfiles().Any(issue =>
+            (issue.SectionType is null && issue.Source == credentials?.Source && issue.Reference == credentials.Value.Reference) ||
+            (issue.SectionType == typeof(RdpGatewaySettings) && gateway?.Value.Usage is RdpGatewayUsage.Always or RdpGatewayUsage.Detect &&
+                issue.Source == gateway.Source && issue.Reference == gateway.Value.Profile));
+        if (!missing)
+        {
+            return false;
+        }
+        if (MessageBox.Show(this, "This operation requires an unavailable credential profile. No substitute credentials were used.\n\nReview and repair the missing reference now?",
+            "Missing credential profile", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+        {
+            RepairMissingProfiles_Click(this, EventArgs.Empty);
+        }
+        return true;
     }
 
     private void DefaultConnectionSettings_Click(object? sender, EventArgs e)
@@ -433,11 +472,16 @@ public partial class MainForm : Form
         {
             return;
         }
-        foreach (TreeNode node in dialog.SelectedServers)
+        TreeSelection[] selected = [.. dialog.SelectedServers.Select(node => node.Tag).OfType<TreeSelection>()];
+        foreach (TreeSelection selection in selected)
         {
             if (IsDisposed || Disposing)
             {
                 return;
+            }
+            if (FindEntryNode(selection) is not { } node)
+            {
+                continue;
             }
             connectionTree.SelectedNode = node;
             node.EnsureVisible();
@@ -882,10 +926,11 @@ public partial class MainForm : Form
             return;
         }
 
-        string details = string.Join(Environment.NewLine, issues.Select(issue =>
-            $"Profile {issue.Reference.ProfileId} (file: {issue.Source.FileId?.ToString() ?? "global"}, item: {issue.Source.NodeId?.ToString() ?? "defaults"})"));
-        MessageBox.Show(this, $"Some credential profiles are missing or unavailable. Their references were retained.\n\n{details}",
-            "Missing credential profiles", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        if (MessageBox.Show(this, $"{issues.Count} credential profile reference(s) are missing or unavailable. The original references were retained.\n\nReview and repair them now? You can also use Settings > Repair missing profiles later.",
+            "Missing credential profiles", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+        {
+            RepairMissingProfiles_Click(this, EventArgs.Empty);
+        }
     }
 
     private static bool IsFileOperationError(Exception exception) => exception is IOException or UnauthorizedAccessException
@@ -910,6 +955,11 @@ public partial class MainForm : Form
             return;
         }
 
+        if (!sessionManager.HasSession(selection) && !sessionManager.IsOperationInProgress(selection) &&
+            OfferRepairForMissingCredentials(selection, GetConnectionEntry(selection)?.ConnectionType == ConnectionType.Rdp))
+        {
+            return;
+        }
         string name = $"{node.Text} ({node.Parent?.FullPath})";
         Task connection = sessionManager.ConnectAsync(selection, name, workspace, secrets, PromptForSecretAsync);
         ShowSelectedSession();
