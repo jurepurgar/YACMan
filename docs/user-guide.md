@@ -18,6 +18,8 @@ The portable executable extracts files under `%TEMP%\.net` on startup, or under 
 
 Use **Help > Online documentation** to open this guide, or **Help > About YACMan** to see the application version and license.
 
+YACMan checks GitHub for a newer stable release at startup and offers to open its release page. Use **Help > Check for updates** to check manually. GitHub receives the request when a check is performed; no update is downloaded or installed automatically. Microsoft Store installations do not check GitHub for updates; use Microsoft Store to update them instead. A manual check reports network or other errors, while an automatic check leaves the application usable if the check fails.
+
 ## Organize connections
 
 The application can create, open, save and close `.yacman` connection files using the **File** menu. Right-click a file to add a group, edit its settings or manage file credential profiles. Right-click an empty group to add either a subgroup or a server; a group can contain subgroups or servers, but not both. Groups and servers also have edit and delete commands. File, group and server dialogs support whole-section RDP overrides and display the inherited source.

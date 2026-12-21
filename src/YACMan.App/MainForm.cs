@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Xml;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
+using YACMan.App.Updates;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Import;
 using YACMan.Core.Secrets;
@@ -23,6 +24,7 @@ public partial class MainForm : Form
     private SecretStore? secrets;
     private WorkspaceSession? workspace;
     private readonly SessionManager sessionManager;
+    private readonly UpdateService updateService;
     private TreeIcons? treeIcons;
     private bool lastWindowStateMaximized;
     private bool shutdownComplete;
@@ -59,9 +61,13 @@ public partial class MainForm : Form
         ToolStripMenuItem helpMenu = new("&Help");
         ToolStripMenuItem documentationItem = new("Online &documentation");
         documentationItem.Click += Documentation_Click;
+        ToolStripMenuItem checkForUpdatesItem = new("Check for &updates...");
+        checkForUpdatesItem.Click += CheckForUpdates_Click;
+        updateService = new(this, () => shutdownInProgress);
+        updateService.CheckingChanged += checking => checkForUpdatesItem.Enabled = !checking;
         ToolStripMenuItem aboutItem = new("&About YACMan...");
         aboutItem.Click += About_Click;
-        helpMenu.DropDownItems.AddRange([documentationItem, aboutItem]);
+        helpMenu.DropDownItems.AddRange([documentationItem, checkForUpdatesItem, aboutItem]);
         menuStrip.Items.Add(helpMenu);
         Shown += MainForm_Shown;
     }
@@ -80,6 +86,11 @@ public partial class MainForm : Form
             MessageBox.Show(this, $"The documentation could not be opened.\n\n{ex.Message}",
                 "YACMan", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    private async void CheckForUpdates_Click(object? sender, EventArgs e)
+    {
+        await updateService.CheckForUpdatesAsync(manual: true);
     }
 
     private void About_Click(object? sender, EventArgs e)
@@ -241,6 +252,10 @@ public partial class MainForm : Form
         }
         ReportWorkspaceIssues();
         await OfferReconnectAsync();
+        if (!IsDisposed && !Disposing && !shutdownInProgress)
+        {
+            await updateService.CheckForUpdatesAsync(manual: false);
+        }
     }
 
     private async Task OfferReconnectAsync()
