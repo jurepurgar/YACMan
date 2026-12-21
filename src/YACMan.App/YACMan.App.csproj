@@ -13,8 +13,8 @@
     <Company>Jure Purgar</Company>
     <Authors>Jure Purgar</Authors>
     <Copyright>Copyright (c) 2026 Jure Purgar</Copyright>
-    <Version>1.0.1</Version>
-    <FileVersion>1.0.1.0</FileVersion>
+    <Version>1.1.0</Version>
+    <FileVersion>1.1.0.0</FileVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
