@@ -21,7 +21,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
     private readonly ComboBox credentialBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox username = new(), domain = new(), password = new() { UseSystemPasswordChar = true };
     private readonly TextBox privateKeyPath = new() { Dock = DockStyle.Fill };
-    private readonly Button browseKey = new() { Text = "Browse...", AutoSize = true, Dock = DockStyle.Right };
+    private readonly Button browseKey = new() { Text = "...", AutoSize = false, Width = 32, Height = 23, Dock = DockStyle.Right };
     private readonly CheckBox hasPassphrase = new() { Text = "Private key has a passphrase", AutoSize = true };
     private readonly CheckBox replaceDirect = new() { Text = "Replace saved credential settings", AutoSize = true };
     private readonly ComboBox passwordModeBox = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -32,6 +32,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
     private readonly TableLayoutPanel privateKeyControls = new() { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2 };
     private CredentialMode previousMode;
     private readonly Label credentialSource = new() { AutoSize = true };
+    private readonly LinkLabel credentialSourceLink = new() { Text = "Edit source", AutoSize = true, Visible = false };
+    private readonly FlowLayoutPanel credentialSourcePanel = new() { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
     private readonly Label credentialSummary = new() { AutoSize = true };
     private readonly Label credentialExplanation = new() { AutoSize = true };
     private readonly Label featureNotice = new() { AutoSize = true };
@@ -73,17 +75,26 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         lapsIdentity.Items.AddRange(["Current Windows account", "Specified lookup account"]);
         lapsIdentity.SelectedIndex = 0;
         PopulateCredentials();
-        Label credentialLabel = DialogLayout.AddRow(this, "Credentials:", credentialBox);
+        Label credentialLabel =        DialogLayout.AddRow(this, "Credentials:", credentialBox);
         credentialLabel.Visible = credentialBox.Visible = fixedKind is null;
-        DialogLayout.AddRow(this, "", credentialSource);
+        credentialSourcePanel.Controls.Add(credentialSource);
+        credentialSourcePanel.Controls.Add(credentialSourceLink);
+        credentialSourceLink.LinkClicked += (_, _) =>
+        {
+            if (context.InheritedCredentials is { } inherited)
+            {
+                context.OpenSource(inherited.Source);
+            }
+        };
+        DialogLayout.AddRow(this, "", credentialSourcePanel);
         DialogLayout.AddRow(this, "", credentialSummary);
         DialogLayout.AddRow(this, "", replaceDirect);
         lapsDomainLabel = DialogLayout.AddRow(this, "LAPS domain (optional):", lapsDomain);
         lapsIdentityLabel = DialogLayout.AddRow(this, "LAPS lookup identity:", lapsIdentity);
         usernameLabel = DialogLayout.AddRow(this, "Username:", username);
-        domainLabel = DialogLayout.AddRow(this, "Account domain:", domain);
+        domainLabel = DialogLayout.AddRow(this, "Domain:", domain);
         privateKeyControls.ColumnStyles.Add(new(SizeType.Percent, 100));
-        privateKeyControls.ColumnStyles.Add(new(SizeType.AutoSize));
+        privateKeyControls.ColumnStyles.Add(new(SizeType.Absolute, 32));
         privateKeyControls.Controls.Add(privateKeyPath, 0, 0);
         privateKeyControls.Controls.Add(browseKey, 1, 0);
         privateKeyLabel = DialogLayout.AddRow(this, "Private key file:", privateKeyControls);
@@ -116,12 +127,29 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
 
     private void BrowseKey_Click(object? sender, EventArgs e)
     {
-        using OpenFileDialog dialog = new() { Title = "Select SSH private key", Filter = "All files (*.*)|*.*", CheckFileExists = true };
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string sshDirectory = Path.Combine(userProfile, ".ssh");
+        using OpenFileDialog dialog = new()
+        {
+            Title = "Select SSH private key",
+            Filter = "All files (*.*)|*.*",
+            CheckFileExists = true,
+            InitialDirectory = Directory.Exists(sshDirectory) ? sshDirectory : userProfile
+        };
         if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
         {
             privateKeyPath.Text = dialog.FileName;
         }
     }
+
+    private static string DescribeSource(SettingsSource source) => source.Kind switch
+    {
+        SettingsSourceKind.Global => "global defaults",
+        SettingsSourceKind.File => "connection file",
+        SettingsSourceKind.Node => "parent item",
+        SettingsSourceKind.ProtocolDefault => "built-in default",
+        _ => source.Kind.ToString()
+    };
 
     private void WidthReference_SizeChanged(object? sender, EventArgs e)
     {
@@ -168,7 +196,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             {
                 if (CredentialProfileKindResolver.GetKind(profile, null, snapshot) is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps or CredentialProfileKind.SshKeyFile)
                 {
-                    credentialBox.Items.Add(new Choice($"{profile.Name} (global, {profile.Id})", CredentialMode.Profile, new(profile.Id)));
+                    credentialBox.Items.Add(new Choice($"{profile.Name} · Global", CredentialMode.Profile, new(profile.Id)));
                 }
             }
 
@@ -178,7 +206,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
                 {
                     if (CredentialProfileKindResolver.GetKind(profile, context.FileId, snapshot) is CredentialProfileKind.UsernamePassword or CredentialProfileKind.Laps or CredentialProfileKind.SshKeyFile)
                     {
-                        credentialBox.Items.Add(new Choice($"{profile.Name} (file, {profile.Id})", CredentialMode.Profile, new(profile.Id, context.FileId)));
+                        ConnectionDocument? file = context.Workspace.Files.FirstOrDefault(item => item.Id == context.FileId);
+                        credentialBox.Items.Add(new Choice($"{profile.Name} · Connection file: {file?.Name ?? "file"}", CredentialMode.Profile, new(profile.Id, context.FileId)));
                     }
                 }
             }
@@ -191,20 +220,24 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         if (selected is null)
         {
             ProfileReference missing = original?.Reference ?? throw new InvalidOperationException("Direct credentials are only supported on connections.");
-            selected = new($"Unavailable or incompatible profile ({missing.ProfileId}, scope {missing.FileId?.ToString() ?? "global"})", CredentialMode.Profile, missing);
+            selected = new($"Unavailable profile · {(missing.FileId is null ? "Global" : "Connection file")}", CredentialMode.Profile, missing);
             credentialBox.Items.Add(selected);
         }
         credentialBox.SelectedItem = selected;
         ResolvedSetting<ProfileSelection>? inherited = context.InheritedCredentials;
         string inheritedValue = inherited?.Value.Reference is { } inheritedReference
             ? credentialBox.Items.Cast<Choice>().FirstOrDefault(item => item.Reference == inheritedReference)?.Text
-                ?? $"Missing profile ({inheritedReference.ProfileId}, scope {inheritedReference.FileId?.ToString() ?? "global"})"
+                ?? $"Unavailable profile · {(inheritedReference.FileId is null ? "Global" : "Connection file")}"
             : inherited?.Value.Laps is not null ? "LAPS"
             : inherited?.Value.DirectSecret is { } inheritedSecret
                 ? secrets.Snapshot().FirstOrDefault(secret => secret.Reference == inheritedSecret)?.Kind == SecretKind.SshKeyFile
                     ? "SSH private key file" : "Username and password"
                 : "No credentials";
-        credentialSource.Text = inherited is null ? "Inherited: no credentials configured" : $"Inherited: {inheritedValue}, source: {inherited.Source.Kind}";
+        credentialSource.Text = inherited is null ? "No inherited credentials" : inheritedValue;
+        credentialSourceLink.Visible = false;
+        credentialSourceLink.Text = inherited is null
+            ? "Edit source"
+            : context.SourceLinkText(inherited.Source);
         if (original?.Laps is { } laps)
         {
             lapsDomain.Text = laps.Domain ?? "";
@@ -281,7 +314,15 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             password.Clear();
         }
 
-        credentialSource.Visible = mode == CredentialMode.Inherit && context.Level != SettingsEditingLevel.Global;
+        bool isInheritanceSelected = mode == CredentialMode.Inherit && context.Level != SettingsEditingLevel.Global;
+        credentialSourcePanel.Visible = isInheritanceSelected;
+        credentialSource.Visible = isInheritanceSelected;
+        ResolvedSetting<ProfileSelection>? inheritedCredentials = context.InheritedCredentials;
+        credentialSourceLink.Text = inheritedCredentials is null
+            ? "Edit source"
+            : context.SourceLinkText(inheritedCredentials.Source);
+        credentialSourceLink.Visible = isInheritanceSelected && inheritedCredentials is not null &&
+            inheritedCredentials.Source.Kind != SettingsSourceKind.ProtocolDefault && context.NavigateSource is not null;
         bool showSummary = mode is CredentialMode.Inherit or CredentialMode.Profile;
         credentialSummary.Visible = showSummary;
         credentialExplanation.Visible = mode == CredentialMode.None || showSecret;
@@ -319,7 +360,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             CredentialProfile? profile = profiles?.FirstOrDefault(item => item.Id == profileReference.ProfileId);
             if (profile is null)
             {
-                return $"Credential profile {profileReference.ProfileId} is missing or unavailable.";
+                return "The selected credential profile is missing or unavailable.";
             }
             reference = profile.Secret;
             laps = profile.Laps;
@@ -347,18 +388,14 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         if (secret.Kind == SecretKind.SshKeyFile && laps is null)
         {
             string passphrase = secret.HasPassphrase ? (secret.ProviderId is null ? "Ask when needed" : "Saved with " + secret.ProviderId) : "None";
-            return $"Username: {secret.Username}\nAccount domain: {secret.Domain ?? "(not set)"}\nSSH private key file: {secret.PrivateKeyPath}\nPassphrase: {passphrase}";
+            return $"Username: {secret.Username}\nDomain: {secret.Domain ?? "(not set)"}\nSSH private key file: {secret.PrivateKeyPath}\nPassphrase: {passphrase}";
         }
         if (secret.Kind != SecretKind.UsernamePassword || string.IsNullOrWhiteSpace(secret.Username))
         {
             return lapsDetails + "The selected secret is not a valid username and password credential.";
         }
 
-        bool available = secret.ProviderId is null || secrets.ProtectorIds.Contains(secret.ProviderId);
-        string handling = secret.ProviderId is null ? "Ask when needed (do not save)"
-            : !available ? $"Unavailable protector: {secret.ProviderId}"
-            : secret.ProviderId == DpapiSecretProtector.ProviderId ? "Save with DPAPI" : $"Save with {secret.ProviderId}";
-        return $"{lapsDetails}Username: {secret.Username}\nAccount domain: {secret.Domain ?? "(not set)"}\nPassword handling: {handling}\n\n{DescribePasswordHandling(secret.ProviderId, available, reference.FileId is null)}";
+        return $"{lapsDetails}Username: {secret.Username}\nDomain: {secret.Domain ?? "(not set)"}";
     }
 
     private static string DescribePasswordHandling(string? providerId, bool available, bool global)

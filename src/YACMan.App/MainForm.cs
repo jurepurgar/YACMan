@@ -135,11 +135,162 @@ public partial class MainForm : Form
             return;
         }
 
-        using DefaultConnectionSettingsDialog dialog = new(workspace.Workspace, secrets);
+        using DefaultConnectionSettingsDialog dialog = new(workspace.Workspace, secrets, NavigateToSettingsSource);
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
             RunFileAction(() => workspace.UpdateGlobalSettings(dialog.ResultOverrides, dialog.NewSecrets));
         }
+    }
+
+    private void NavigateToSettingsSource(SettingsSource source)
+    {
+        if (workspace is null || secrets is null)
+        {
+            return;
+        }
+
+        if (source.Kind == SettingsSourceKind.Global)
+        {
+            using DefaultConnectionSettingsDialog dialog = new(workspace.Workspace, secrets, NavigateToSettingsSource);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                RunFileAction(() => workspace.UpdateGlobalSettings(dialog.ResultOverrides, dialog.NewSecrets));
+            }
+            return;
+        }
+
+        RestoredConnectionFile? file = source.FileId is { } fileId
+            ? workspace.Files.FirstOrDefault(item => item.Document.Id == fileId)
+            : null;
+        if (file is null)
+        {
+            return;
+        }
+
+        if (source.Kind == SettingsSourceKind.File)
+        {
+            using FileEditDialog dialog = new(workspace.Workspace, file.Document, secrets, NavigateToSettingsSource);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFile(file.Document, dialog.ItemName, dialog.ResultOverrides), dialog.NewSecrets));
+            }
+            return;
+        }
+
+        if (source.NodeId is not { } nodeId)
+        {
+            return;
+        }
+
+        if (FindGroup(file.Document.Groups, nodeId) is { } group)
+        {
+            Guid? parentGroupId = FindParentGroupId(file.Document, nodeId);
+            using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, group, parentGroupId, NavigateToSettingsSource);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(file.Document, nodeId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecrets));
+            }
+            return;
+        }
+
+        foreach (ConnectionGroup parent in file.Document.Groups)
+        {
+            ConnectionEntry? entry = FindEntry(parent, nodeId);
+            if (entry is not null)
+            {
+                Guid? parentGroupId = FindEntryParentGroupId(file.Document, parent, nodeId);
+                if (parentGroupId is not { } groupId)
+                {
+                    return;
+                }
+                using ConnectionEditDialog dialog = new(workspace.Workspace, file.Document.Id, groupId, secrets, entry, NavigateToSettingsSource);
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditEntry(file.Document, groupId, nodeId,
+                        dialog.ItemName, dialog.Host, dialog.ResultOverrides), dialog.NewSecrets));
+                }
+                return;
+            }
+        }
+    }
+
+    private static ConnectionGroup? FindGroup(IEnumerable<ConnectionGroup> groups, Guid nodeId)
+    {
+        foreach (ConnectionGroup group in groups)
+        {
+            if (group.Id == nodeId)
+            {
+                return group;
+            }
+            ConnectionGroup? found = FindGroup(group.Groups, nodeId);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static Guid? FindParentGroupId(ConnectionDocument document, Guid nodeId)
+    {
+        return FindParentGroupId(document.Groups, nodeId, null);
+    }
+
+    private static Guid? FindParentGroupId(IEnumerable<ConnectionGroup> groups, Guid nodeId, Guid? parentId)
+    {
+        foreach (ConnectionGroup group in groups)
+        {
+            if (group.Id == nodeId)
+            {
+                return parentId;
+            }
+            Guid? found = FindParentGroupId(group.Groups, nodeId, group.Id);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static ConnectionEntry? FindEntry(ConnectionGroup group, Guid entryId)
+    {
+        ConnectionEntry? entry = group.Entries.FirstOrDefault(item => item.Id == entryId);
+        if (entry is not null)
+        {
+            return entry;
+        }
+        foreach (ConnectionGroup child in group.Groups)
+        {
+            entry = FindEntry(child, entryId);
+            if (entry is not null)
+            {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private static Guid? FindEntryParentGroupId(ConnectionDocument document, ConnectionGroup topLevel, Guid entryId)
+    {
+        return FindEntryParentGroupId(topLevel, entryId, topLevel.Id);
+    }
+
+    private static Guid? FindEntryParentGroupId(ConnectionGroup group, Guid entryId, Guid groupId)
+    {
+        if (group.Entries.Any(item => item.Id == entryId))
+        {
+            return groupId;
+        }
+        foreach (ConnectionGroup child in group.Groups)
+        {
+            Guid? found = FindEntryParentGroupId(child, entryId, child.Id);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+        return null;
     }
 
     protected override void OnLoad(EventArgs e)

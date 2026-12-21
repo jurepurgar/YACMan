@@ -6,17 +6,20 @@ namespace YACMan.App.Connections;
 internal sealed class SshSettingsEditor : Panel
 {
     private readonly CheckBox inherit = new() { Text = "Inherit from parent", AutoSize = true, Dock = DockStyle.Top };
-    private readonly Label source = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 8) };
+    private readonly Label source = new() { AutoSize = true };
+    private readonly LinkLabel sourceLink = new() { Text = "Edit source", AutoSize = true, Visible = false };
     private readonly NumericUpDown port = new() { Minimum = 1, Maximum = 65535 };
     private readonly TableLayoutPanel fields = DialogLayout.Fields();
     private readonly ResolvedSetting<SshConnectionSettings> inherited;
     private readonly SshConnectionSettings? original;
+    private readonly SettingsEditingContext context;
     private readonly bool global;
     private int? draftPort;
 
     public SshSettingsEditor(SettingsEditingContext context, SettingsOverrides local)
     {
         Dock = DockStyle.Fill;
+        this.context = context;
         global = context.Level == SettingsEditingLevel.Global;
         inherited = context.InheritedSection(SshConnectionSettings.Default);
         original = local.GetSection<SshConnectionSettings>();
@@ -28,8 +31,12 @@ internal sealed class SshSettingsEditor : Panel
             port.Value = original?.Port ?? inherited.Value.Port;
             return;
         }
-        Controls.Add(source);
-        Controls.Add(inherit);
+        FlowLayoutPanel sourceRow = new() { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.LeftToRight };
+        sourceRow.Controls.Add(inherit);
+        sourceRow.Controls.Add(source);
+        sourceRow.Controls.Add(sourceLink);
+        Controls.Add(sourceRow);
+        sourceLink.LinkClicked += (_, _) => context.OpenSource(inherited.Source);
         inherit.Checked = original is null;
         ShowValues();
         inherit.CheckedChanged += (_, _) =>
@@ -65,7 +72,9 @@ internal sealed class SshSettingsEditor : Panel
     {
         port.Value = inherit.Checked ? inherited.Value.Port : draftPort ?? inherited.Value.Port;
         fields.Enabled = !inherit.Checked;
-        source.Text = inherit.Checked ? $"Source: {Describe(inherited.Source)}" : "Source: this item";
+        source.Text = inherit.Checked ? "" : "Source: this item";
+        sourceLink.Text = context.SourceLinkText(inherited.Source);
+        sourceLink.Visible = inherit.Checked && inherited.Source.Kind != SettingsSourceKind.ProtocolDefault && context.NavigateSource is not null;
     }
 
     private static string Describe(SettingsSource source) => source.Kind switch

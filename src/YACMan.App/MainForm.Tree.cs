@@ -528,7 +528,7 @@ public partial class MainForm
             return;
         }
 
-        using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, parentGroupId: selection.GroupId);
+        using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, parentGroupId: selection.GroupId, navigateSource: NavigateToSettingsSource);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -548,7 +548,7 @@ public partial class MainForm
             return;
         }
 
-        using ConnectionEditDialog dialog = new(workspace.Workspace, file.Document.Id, groupId, secrets);
+        using ConnectionEditDialog dialog = new(workspace.Workspace, file.Document.Id, groupId, secrets, navigateSource: NavigateToSettingsSource);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -570,7 +570,7 @@ public partial class MainForm
 
         if (selection.GroupId is not { } groupId)
         {
-            using FileEditDialog dialog = new(workspace.Workspace, file.Document, secrets);
+            using FileEditDialog dialog = new(workspace.Workspace, file.Document, secrets, NavigateToSettingsSource);
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -582,7 +582,7 @@ public partial class MainForm
         ConnectionGroup group = file.Document.FindGroup(groupId);
         if (selection.EntryId is not { } entryId)
         {
-            using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, group, file.Document.GetParentGroupId(groupId));
+            using GroupEditDialog dialog = new(workspace.Workspace, file.Document.Id, secrets, group, file.Document.GetParentGroupId(groupId), NavigateToSettingsSource);
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -592,7 +592,7 @@ public partial class MainForm
             return;
         }
         ConnectionEntry entry = group.Entries.First(item => item.Id == entryId);
-        using ConnectionEditDialog editor = new(workspace.Workspace, file.Document.Id, groupId, secrets, entry);
+        using ConnectionEditDialog editor = new(workspace.Workspace, file.Document.Id, groupId, secrets, entry, NavigateToSettingsSource);
         if (editor.ShowDialog(this) != DialogResult.OK)
         {
             return;

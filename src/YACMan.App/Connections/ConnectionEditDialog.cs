@@ -19,11 +19,12 @@ internal sealed class ConnectionEditDialog : Form
     private readonly SettingsOverrides original;
     private string previousName = string.Empty;
 
-    public ConnectionEditDialog(ConnectionWorkspace workspace, Guid fileId, Guid groupId, SecretStore secrets, ConnectionEntry? entry = null)
+    public ConnectionEditDialog(ConnectionWorkspace workspace, Guid fileId, Guid groupId, SecretStore secrets,
+        ConnectionEntry? entry = null, Action<SettingsSource>? navigateSource = null)
     {
         Text = entry is null ? "Add server" : "Edit server";
         original = entry?.Overrides ?? SettingsOverrides.Empty;
-        SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Connection, groupId);
+        SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Connection, groupId, navigateSource);
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original, secrets);
         ssh = new(context, original);

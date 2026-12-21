@@ -13,11 +13,12 @@ internal sealed class FileEditDialog : Form
     private readonly SshSettingsEditor ssh;
     private readonly SettingsOverrides original;
 
-    public FileEditDialog(ConnectionWorkspace workspace, ConnectionDocument file, SecretStore secrets)
+    public FileEditDialog(ConnectionWorkspace workspace, ConnectionDocument file, SecretStore secrets,
+        Action<SettingsSource>? navigateSource = null)
     {
         Text = "Edit file";
         original = file.Overrides;
-        SettingsEditingContext context = new(workspace, file.Id, SettingsEditingLevel.File, null);
+        SettingsEditingContext context = new(workspace, file.Id, SettingsEditingLevel.File, null, navigateSource);
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original, secrets);
         ssh = new(context, original);

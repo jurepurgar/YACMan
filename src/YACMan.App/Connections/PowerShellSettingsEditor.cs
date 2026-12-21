@@ -6,13 +6,15 @@ namespace YACMan.App.Connections;
 internal sealed class PowerShellSettingsEditor : Panel
 {
     private readonly CheckBox inherit = new() { Text = "Inherit from parent", AutoSize = true, Dock = DockStyle.Top };
-    private readonly Label source = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 8) };
+    private readonly Label source = new() { AutoSize = true };
+    private readonly LinkLabel sourceLink = new() { Text = "Edit source", AutoSize = true, Visible = false };
     private readonly CheckBox https = new() { Text = "Use HTTPS", AutoSize = true };
     private readonly NumericUpDown port = new() { Minimum = 1, Maximum = 65535 };
     private readonly TextBox configuration = new();
     private readonly TableLayoutPanel fields = DialogLayout.Fields();
     private readonly ResolvedSetting<PowerShellRemotingSettings> inherited;
     private readonly PowerShellRemotingSettings? original;
+    private readonly SettingsEditingContext context;
     private bool draftHttps;
     private int draftPort;
     private string draftConfiguration;
@@ -20,6 +22,7 @@ internal sealed class PowerShellSettingsEditor : Panel
     public PowerShellSettingsEditor(SettingsEditingContext context, SettingsOverrides local)
     {
         Dock = DockStyle.Fill;
+        this.context = context;
         inherited = context.InheritedSection(PowerShellRemotingSettings.Default);
         original = local.GetSection<PowerShellRemotingSettings>();
         PowerShellRemotingSettings initial = original ?? inherited.Value;
@@ -30,8 +33,12 @@ internal sealed class PowerShellSettingsEditor : Panel
         DialogLayout.AddRow(fields, "&Port:", port);
         DialogLayout.AddRow(fields, "&Configuration name:", configuration);
         Controls.Add(fields);
-        Controls.Add(source);
-        Controls.Add(inherit);
+        FlowLayoutPanel sourceRow = new() { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.LeftToRight };
+        sourceRow.Controls.Add(inherit);
+        sourceRow.Controls.Add(source);
+        sourceRow.Controls.Add(sourceLink);
+        Controls.Add(sourceRow);
+        sourceLink.LinkClicked += (_, _) => context.OpenSource(inherited.Source);
         inherit.Checked = original is null;
         ShowValues();
         inherit.CheckedChanged += (_, _) =>
@@ -73,7 +80,9 @@ internal sealed class PowerShellSettingsEditor : Panel
         port.Value = inherit.Checked ? inherited.Value.Port : draftPort;
         configuration.Text = inherit.Checked ? inherited.Value.ConfigurationName : draftConfiguration;
         fields.Enabled = !inherit.Checked;
-        source.Text = inherit.Checked ? $"Source: {Describe(inherited.Source)}" : "Source: this item";
+        source.Text = inherit.Checked ? "" : "Source: this item";
+        sourceLink.Text = context.SourceLinkText(inherited.Source);
+        sourceLink.Visible = inherit.Checked && inherited.Source.Kind != SettingsSourceKind.ProtocolDefault && context.NavigateSource is not null;
     }
 
     private static string Describe(SettingsSource source) => source.Kind switch

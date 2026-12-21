@@ -4,8 +4,25 @@ namespace YACMan.App;
 
 internal enum SettingsEditingLevel { Global, File, Group, Connection }
 
-internal sealed record SettingsEditingContext(ConnectionWorkspace Workspace, Guid FileId, SettingsEditingLevel Level, Guid? ParentId)
+internal sealed record SettingsEditingContext(ConnectionWorkspace Workspace, Guid FileId, SettingsEditingLevel Level, Guid? ParentId,
+    Action<SettingsSource>? NavigateSource = null)
 {
+    public void OpenSource(SettingsSource source)
+    {
+        NavigateSource?.Invoke(source);
+    }
+
+    public string SourceLinkText(SettingsSource source)
+    {
+        return source.Kind switch
+        {
+            SettingsSourceKind.Global => "Edit global settings",
+            SettingsSourceKind.File => "Edit connection file",
+            SettingsSourceKind.Node => "Edit group",
+            _ => "Edit source"
+        };
+    }
+
     public ResolvedSetting<ProfileSelection>? InheritedCredentials => Level switch
     {
         SettingsEditingLevel.Global => null,

@@ -14,11 +14,12 @@ internal sealed class GroupEditDialog : Form
     private readonly SshSettingsEditor ssh;
     private readonly SettingsOverrides original;
 
-    public GroupEditDialog(ConnectionWorkspace workspace, Guid fileId, SecretStore secrets, ConnectionGroup? group = null, Guid? parentGroupId = null)
+    public GroupEditDialog(ConnectionWorkspace workspace, Guid fileId, SecretStore secrets, ConnectionGroup? group = null,
+        Guid? parentGroupId = null, Action<SettingsSource>? navigateSource = null)
     {
         Text = group is null ? "Add group" : "Edit group";
         original = group?.Overrides ?? SettingsOverrides.Empty;
-        SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Group, parentGroupId);
+        SettingsEditingContext context = new(workspace, fileId, SettingsEditingLevel.Group, parentGroupId, navigateSource);
         credentials = new(context, original.Credentials, secrets);
         rdp = new(context, original, secrets);
         ssh = new(context, original);

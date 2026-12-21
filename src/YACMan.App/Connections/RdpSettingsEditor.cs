@@ -17,13 +17,13 @@ internal sealed class RdpSettingsEditor : TabControl
     {
         bool global = context.Level == SettingsEditingLevel.Global;
         Dock = DockStyle.Fill;
-        connection = new("Connection", context.InheritedSection(RdpConnectionSettings.Default), local.GetSection<RdpConnectionSettings>(), new ConnectionFields(), global);
+        connection = new("Connection", context, context.InheritedSection(RdpConnectionSettings.Default), local.GetSection<RdpConnectionSettings>(), new ConnectionFields(), global);
         ResolvedSetting<RdpGatewaySettings>? inheritedGateway = context.InheritedSection(RdpGatewaySettings.Default);
         gatewayFields = new(context, local.GetSection<RdpGatewaySettings>(), secrets);
         GatewayFields? inheritedGatewayFields = !global && inheritedGateway is not null ? new(context, inheritedGateway.Value, secrets) : null;
-        gateway = new("Gateway", inheritedGateway, local.GetSection<RdpGatewaySettings>(), gatewayFields, global, inheritedGatewayFields);
-        resources = new("Local resources", context.InheritedSection(RdpLocalResourcesSettings.Default), local.GetSection<RdpLocalResourcesSettings>(), new ResourceFields(), global);
-        security = new("Security", context.InheritedSection(RdpSecuritySettings.Default), local.GetSection<RdpSecuritySettings>(), new SecurityFields(), global);
+        gateway = new("Gateway", context, inheritedGateway, local.GetSection<RdpGatewaySettings>(), gatewayFields, global, inheritedGatewayFields);
+        resources = new("Local resources", context, context.InheritedSection(RdpLocalResourcesSettings.Default), local.GetSection<RdpLocalResourcesSettings>(), new ResourceFields(), global);
+        security = new("Security", context, context.InheritedSection(RdpSecuritySettings.Default), local.GetSection<RdpSecuritySettings>(), new SecurityFields(), global);
         TabPages.AddRange([connection.Page, gateway.Page, resources.Page, security.Page]);
     }
 
@@ -56,10 +56,12 @@ internal sealed class RdpSettingsEditor : TabControl
     private sealed class Section<T> where T : SettingsSection
     {
         private readonly CheckBox inherit = new() { Text = "Inherit from parent", AutoSize = true, Dock = DockStyle.Top };
-        private readonly Label source = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 8) };
+        private readonly Label source = new() { AutoSize = true };
+        private readonly LinkLabel sourceLink = new() { Text = "Edit source", AutoSize = true, Visible = false };
         private readonly Fields<T> fields;
         private readonly Fields<T>? inheritedFields;
         private readonly ResolvedSetting<T>? inherited;
+        private readonly SettingsEditingContext context;
         private readonly T? original;
         private readonly bool global;
         private T? draft;
@@ -67,8 +69,9 @@ internal sealed class RdpSettingsEditor : TabControl
         public TabPage Page { get; }
         public bool IsInherited => !global && inherit.Checked;
 
-        public Section(string title, ResolvedSetting<T>? inherited, T? local, Fields<T> fields, bool global, Fields<T>? inheritedFields = null)
+        public Section(string title, SettingsEditingContext context, ResolvedSetting<T>? inherited, T? local, Fields<T> fields, bool global, Fields<T>? inheritedFields = null)
         {
+            this.context = context;
             this.fields = fields;
             this.inheritedFields = inheritedFields;
             this.inherited = inherited;
@@ -89,8 +92,18 @@ internal sealed class RdpSettingsEditor : TabControl
                 inheritedFields.Panel.Enabled = false;
                 Page.Controls.Add(inheritedFields.Panel);
             }
-            Page.Controls.Add(source);
-            Page.Controls.Add(inherit);
+            FlowLayoutPanel sourceRow = new() { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.LeftToRight };
+            sourceRow.Controls.Add(inherit);
+            sourceRow.Controls.Add(source);
+            sourceRow.Controls.Add(sourceLink);
+            Page.Controls.Add(sourceRow);
+            sourceLink.LinkClicked += (_, _) =>
+            {
+                if (inherited is not null)
+                {
+                    context.OpenSource(inherited.Source);
+                }
+            };
             inherit.Checked = local is null;
             if (fields.PreserveDraft)
             {
@@ -127,7 +140,9 @@ internal sealed class RdpSettingsEditor : TabControl
         private void ShowValues()
         {
             T? value = inherit.Checked ? inherited?.Value : draft ?? inherited?.Value;
-            source.Text = inherit.Checked ? inherited is null ? "Source: no setting configured" : $"Source: {Describe(inherited.Source)}" : "Source: this item";
+            source.Text = inherit.Checked ? "" : "Source: this item";
+            sourceLink.Text = inherited is null ? "Edit source" : context.SourceLinkText(inherited.Source);
+            sourceLink.Visible = inherit.Checked && inherited is not null && inherited.Source.Kind != SettingsSourceKind.ProtocolDefault && context.NavigateSource is not null;
             fields.Panel.Visible = fields.PreserveDraft ? !inherit.Checked : !inherit.Checked || value is not null;
             fields.Panel.Enabled = !inherit.Checked;
             if (inheritedFields is not null)
