@@ -367,15 +367,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         }
     }
 
-    private ProfileReference? SelectedProfileReference()
-    {
-        return credentialBox.SelectedItem is Choice choice ? choice.Mode switch
-        {
-            CredentialMode.Profile => choice.Reference,
-            CredentialMode.Inherit => context.InheritedCredentials?.Value.Reference,
-            _ => null
-        } : null;
-    }
+    private ProfileReference? SelectedProfileReference() =>
+        credentialBox.SelectedItem is Choice { Mode: CredentialMode.Profile } choice ? choice.Reference : null;
 
     private CredentialProfile? FindProfile(ProfileReference reference)
     {
