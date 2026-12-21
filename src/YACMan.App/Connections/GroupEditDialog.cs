@@ -12,6 +12,7 @@ internal sealed class GroupEditDialog : Form
     private readonly CredentialSettingsEditor credentials;
     private readonly RdpSettingsEditor rdp;
     private readonly SshSettingsEditor ssh;
+    private readonly PowerShellSettingsEditor powerShell;
     private readonly SettingsOverrides original;
 
     public GroupEditDialog(ProfileEditingService service, Guid fileId, ConnectionGroup? group = null, Guid? parentGroupId = null)
@@ -22,6 +23,7 @@ internal sealed class GroupEditDialog : Form
         credentials = new(context, original.Credentials, service.Secrets);
         rdp = new(context, original, service.Secrets);
         ssh = new(context, original);
+        powerShell = new(context, original);
         nameBox.Text = group?.Name;
         colorBox.Items.Add("Default");
         foreach (GroupColor color in Enum.GetValues<GroupColor>())
@@ -37,6 +39,7 @@ internal sealed class GroupEditDialog : Form
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
         tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
+        tabs.TabPages.Add(DialogLayout.Page("PowerShell remoting", powerShell));
         DialogLayout.Initialize(this, tabs, identity, Confirm_Click);
     }
 
@@ -70,7 +73,7 @@ internal sealed class GroupEditDialog : Form
         }
         try
         {
-            SettingsOverrides sections = ssh.Apply(rdp.Apply(original, original.Credentials));
+            SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(original, original.Credentials)));
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecrets = new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>().ToArray();

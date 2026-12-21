@@ -10,6 +10,7 @@ internal sealed class DefaultConnectionSettingsDialog : Form
     private readonly CredentialSettingsEditor credentials;
     private readonly RdpSettingsEditor rdp;
     private readonly SshSettingsEditor ssh;
+    private readonly PowerShellSettingsEditor powerShell;
     private readonly SettingsOverrides original;
 
     public DefaultConnectionSettingsDialog(ProfileEditingService service)
@@ -20,10 +21,12 @@ internal sealed class DefaultConnectionSettingsDialog : Form
         credentials = new(context, original.Credentials, service.Secrets);
         rdp = new(context, original, service.Secrets);
         ssh = new(context, original);
+        powerShell = new(context, original);
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Credentials", credentials));
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
         tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
+        tabs.TabPages.Add(DialogLayout.Page("PowerShell remoting", powerShell));
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
     }
 
@@ -34,7 +37,7 @@ internal sealed class DefaultConnectionSettingsDialog : Form
     {
         try
         {
-            SettingsOverrides sections = ssh.Apply(rdp.Apply(original, original.Credentials));
+            SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(original, original.Credentials)));
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("Global credentials");
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecrets = new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>().ToArray();

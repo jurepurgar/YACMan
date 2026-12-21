@@ -50,6 +50,30 @@ public sealed class PowerShellRemotingSettingsTests : IDisposable
     }
 
     [Fact]
+    public void GlobalFileAndGroupSettingsRoundTripAndResolveForServers()
+    {
+        string globalPath = Path.Combine(directory, "global.json");
+        string filePath = Path.Combine(directory, "connections.json");
+        PowerShellRemotingSettings global = new(false, 6000, "Global");
+        PowerShellRemotingSettings file = new(true, 6001, "File");
+        PowerShellRemotingSettings group = new(true, 6002, "Group");
+        Guid fileId = Guid.NewGuid();
+        ConnectionEntry server = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "server");
+        ConnectionGroup parent = new(Guid.NewGuid(), "Group", [server], new([group]));
+        ConnectionDocument document = new(fileId, "File", [parent], new([file]));
+        storage.SaveApplication(globalPath, new(new(new([global]), [], []), new([])));
+        storage.SaveConnection(filePath, new(document, []));
+
+        GlobalData restoredGlobal = storage.LoadApplication(globalPath).Settings;
+        ConnectionDocument restoredFile = storage.LoadConnection(filePath).Document;
+        Assert.Equal(global, restoredGlobal.Defaults.GetSection<PowerShellRemotingSettings>());
+        Assert.Equal(file, restoredFile.Overrides.GetSection<PowerShellRemotingSettings>());
+        Assert.Equal(group, restoredFile.FindGroup(parent.Id).Overrides.GetSection<PowerShellRemotingSettings>());
+        ConnectionWorkspace workspace = new([restoredFile], restoredGlobal.Defaults);
+        Assert.Equal(group, PowerShellRemotingPlan.Create(workspace, fileId, server.Id).Settings);
+    }
+
+    [Fact]
     public void EntrySettingsRoundTripAndInvalidFilesAreNotOverwritten()
     {
         string path = Path.Combine(directory, "connections.json");

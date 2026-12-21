@@ -15,6 +15,7 @@ internal sealed class PowerShellSettingsEditor : Panel
     private readonly ResolvedSetting<PowerShellRemotingSettings> inherited;
     private readonly PowerShellRemotingSettings? original;
     private readonly SettingsEditingContext context;
+    private readonly bool global;
     private bool draftHttps;
     private int draftPort;
     private string draftConfiguration;
@@ -23,6 +24,7 @@ internal sealed class PowerShellSettingsEditor : Panel
     {
         Dock = DockStyle.Fill;
         this.context = context;
+        global = context.Level == SettingsEditingLevel.Global;
         inherited = context.InheritedSection(PowerShellRemotingSettings.Default);
         original = local.GetSection<PowerShellRemotingSettings>();
         PowerShellRemotingSettings initial = original ?? inherited.Value;
@@ -33,6 +35,11 @@ internal sealed class PowerShellSettingsEditor : Panel
         DialogLayout.AddRow(fields, "&Port:", port);
         DialogLayout.AddRow(fields, "&Configuration name:", configuration);
         Controls.Add(fields);
+        if (global)
+        {
+            ShowValues();
+            return;
+        }
         FlowLayoutPanel sourceRow = new() { AutoSize = true, Dock = DockStyle.Top, FlowDirection = FlowDirection.LeftToRight };
         sourceRow.Controls.Add(inherit);
         sourceRow.Controls.Add(source);
@@ -55,7 +62,7 @@ internal sealed class PowerShellSettingsEditor : Panel
 
     public SettingsOverrides Apply(SettingsOverrides settings)
     {
-        PowerShellRemotingSettings? value = inherit.Checked ? null : ReadValues();
+        PowerShellRemotingSettings? value = !global && inherit.Checked ? null : ReadValues();
         if (Equals(value, original))
         {
             value = original;
