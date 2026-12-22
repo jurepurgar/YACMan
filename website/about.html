@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Learn about YACMan's remote connections, organization, and credential options.">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>About — YACMan</title>
+  <link rel="icon" href="assets/YACMan.ico" sizes="any">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header wrap">
+    <a class="brand" href="index.html" aria-label="YACMan home"><img src="assets/YACMan.ico" alt="" width="40" height="40"><span>YACMan</span></a>
+    <nav aria-label="Main navigation">
+      <a href="index.html">Home</a>
+      <a href="about.html" aria-current="page">About</a>
+      <a href="download.html">Download</a>
+      <a href="changelog.html">Changelog</a>
+      <a href="https://github.com/jurepurgar/YACMan" target="_blank" rel="noopener noreferrer">GitHub<span class="visually-hidden"> (opens in a new tab)</span></a>
+    </nav>
+  </header>
+  <main id="main" class="wrap page about-page">
+    <h1>About YACMan</h1>
+    <p>Yet Another Connection Manager is a Windows application that brings RDP, SSH, PowerShell remoting and Windows LAPS together in a tree-based workspace for system administrators.</p>
+    <p>Organize connections and switch between sessions from the tree. The server tree and session view are familiar to RDCMan users. YACMan is actively being developed, and new features are being added.</p>
+    <section aria-labelledby="features-title">
+      <h2 id="features-title">What can it do?</h2>
+      <ul>
+        <li><strong>Work with remote servers:</strong> Open RDP desktops and SSH terminals, and switch between connected servers in the tree.</li>
+        <li><strong>Run PowerShell remotely:</strong> Open separate PowerShell sessions for Windows servers, or list and log off RDP sessions.</li>
+        <li><strong>Keep connections organized:</strong> Use files and groups, with shared settings and credentials inherited by the servers beneath them.</li>
+        <li><strong>Use Windows LAPS:</strong> Retrieve a server's local administrator password when connecting, without saving that password.</li>
+        <li><strong>Bring existing connections:</strong> Preview and import RDCMan connection files. Passwords are not imported.</li>
+        <li><strong>Choose how to handle credentials:</strong> Use shared profiles, save passwords protected by Windows, or enter them when needed.</li>
+      </ul>
+    </section>
+    <section aria-labelledby="works-title">
+      <h2 id="works-title">How it works</h2>
+      <p><strong>RDP:</strong> YACMan hosts the Remote Desktop client built into Windows. Available features depend on the Windows client, server and policy.</p>
+      <p><strong>SSH:</strong> Use password or private-key-file authentication. YACMan asks you to verify unfamiliar or changed host keys; check the fingerprint before accepting it.</p>
+      <p><strong>PowerShell:</strong> Connect to configured Windows remoting endpoints. Interactive sessions are not full terminal sessions; native interactive console apps and PSReadLine are not yet supported.</p>
+      <p><strong>Credentials:</strong> Saved passwords, SSH key passphrases and gateway tokens are protected using Windows DPAPI for the current Windows user. They may need to be entered again on another account or computer. Secrets entered when needed are cached only for the application session. SSH private keys remain in their files, and LAPS passwords are retrieved as needed and not saved or cached by YACMan. Connection details and usernames are not encrypted as a whole, so protect your connection files and Windows account as well.</p>
+    </section>
+    <section aria-labelledby="start-title">
+      <h2 id="start-title">Get started</h2>
+      <p>YACMan is a native Windows x64 application. Choose an MSI installer or a portable executable; neither requires a separate .NET runtime installation.</p>
+      <ol>
+        <li><a href="download.html">Download YACMan</a> and install or run it.</li>
+        <li>Use <strong>File</strong> to create a connection file. Right-click it to add a group, then right-click the group to add a server. Alternatively, use <strong>File &gt; Import RDCMan file</strong>.</li>
+        <li>Configure the server and credentials, save the file, and double-click the server to connect.</li>
+      </ol>
+      <p>For more detail, see the <a href="https://github.com/jurepurgar/YACMan/blob/main/docs/user-guide.md" target="_blank" rel="noopener noreferrer">user guide on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
+    </section>
+    <section aria-labelledby="credits-title">
+      <h2 id="credits-title">AI-assisted development and acknowledgements</h2>
+      <p>YACMan was built with AI assistance. The software architecture was created by a human, and all code was reviewed by a human.</p>
+      <p>YACMan would not be here without <a href="https://dotnet.microsoft.com/">Microsoft .NET</a>, <a href="https://github.com/PowerShell/PowerShell" target="_blank" rel="noopener noreferrer">PowerShell<span class="visually-hidden"> (opens in a new tab)</span></a>, <a href="https://github.com/sshnet/SSH.NET" target="_blank" rel="noopener noreferrer">SSH.NET<span class="visually-hidden"> (opens in a new tab)</span></a>, <a href="https://www.nuget.org/packages/XTerm.NET">XTerm.NET</a>, <a href="https://github.com/mono/SkiaSharp" target="_blank" rel="noopener noreferrer">SkiaSharp<span class="visually-hidden"> (opens in a new tab)</span></a> and the <a href="https://wixtoolset.org/">WiX Toolset</a>.</p>
+      <p>YACMan is available under the MIT license. It is not affiliated with or endorsed by Microsoft.</p>
+    </section>
+  </main>
+</body>
+</html>

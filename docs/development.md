@@ -76,3 +76,7 @@ To make a release:
 For `main`, use an active branch ruleset that blocks force pushes and deletion. Use a separate tag ruleset for `v*` to restrict updates and deletion. These rules do not block normal direct pushes or tag creation unless additional restrictions are enabled. Check bypass actors and restrict who can change workflows or repository rules; rules can be bypassed by authorized actors.
 
 If creating a draft or uploading an asset fails, inspect the release page before retrying: GitHub may have created an incomplete draft, which must be removed before the same tag can be retried. Never replace a published release with a different build under the same MSI version.
+
+## Website preview
+
+The static website pages are in `website`. Run `.\scripts\prepare-website.ps1` to copy the pages and shared icon and screenshots into `artifacts\website`, then serve that directory with a local HTTP server. Run the preparation script again after making changes. The download and changelog pages request published releases from GitHub and retain links to GitHub Releases if the API is unavailable.

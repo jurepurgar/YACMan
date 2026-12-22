@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Read the YACMan release notes and changelog.">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>Changelog — YACMan</title>
+  <link rel="icon" href="assets/YACMan.ico" sizes="any">
+  <link rel="stylesheet" href="style.css">
+  <script src="releases.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header wrap">
+    <a class="brand" href="index.html" aria-label="YACMan home"><img src="assets/YACMan.ico" alt="" width="40" height="40"><span>YACMan</span></a>
+    <nav aria-label="Main navigation">
+      <a href="index.html">Home</a>
+      <a href="about.html">About</a>
+      <a href="download.html">Download</a>
+      <a href="changelog.html" aria-current="page">Changelog</a>
+      <a href="https://github.com/jurepurgar/YACMan" target="_blank" rel="noopener noreferrer">GitHub<span class="visually-hidden"> (opens in a new tab)</span></a>
+    </nav>
+  </header>
+  <main id="main" class="changelog page wrap">
+    <div>
+      <p class="eyebrow">Releases</p>
+      <h1>Changelog.</h1>
+      <p class="changelog-intro">Release notes, directly from GitHub.</p>
+      <a class="text-link" href="https://github.com/jurepurgar/YACMan/releases" target="_blank" rel="noopener noreferrer">All releases on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a>
+    </div>
+    <div>
+      <p class="release-status" id="changelog-status" aria-live="polite">View the changelog on GitHub Releases.</p>
+      <div id="changelog-entries"></div>
+      <button class="load-more" id="load-more" type="button" hidden>Load more releases ↓</button>
+    </div>
+  </main>
+</body>
+</html>
