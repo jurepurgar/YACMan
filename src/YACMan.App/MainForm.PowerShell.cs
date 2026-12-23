@@ -26,13 +26,13 @@ public partial class MainForm
         public bool CleanupPending { get; set; }
     }
 
-    private async Task StartPowerShellAsync(TreeSelection server)
+    private async Task StartPowerShellAsync(TreeSelection server, ResolvedCredentials? alternateCredentials = null)
     {
         if (workspace is null || secrets is null || server.EntryId is not { } entryId)
         {
             return;
         }
-        if (OfferRepairForMissingCredentials(server, includeGateway: false))
+        if (alternateCredentials is null && OfferRepairForMissingCredentials(server, includeGateway: false))
         {
             return;
         }
@@ -53,7 +53,7 @@ public partial class MainForm
         {
             PowerShellRemotingPlan plan = PowerShellRemotingPlan.Create(workspace.Workspace, server.FileId, entryId);
             ConnectionCredentialsResolver resolver = new(secrets, ExternalCredentialSources.Bindings);
-            using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace.Workspace, server.FileId, entryId,
+            using ResolvedCredentials? credentials = alternateCredentials ?? await resolver.ResolveAsync(workspace.Workspace, server.FileId, entryId,
                 PromptForSecretAsync);
             if (credentials is null)
             {

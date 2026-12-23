@@ -19,7 +19,7 @@ public sealed class ConnectionCredentialsResolver
 
     public async ValueTask<ResolvedCredentials?> ResolveAsync(ConnectionWorkspace workspace, Guid fileId, Guid entryId,
         Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, CancellationToken cancellationToken = default,
-        Action<string>? externalSourceStarting = null, bool allowSshPrivateKey = false)
+        Action<string>? externalSourceStarting = null, bool allowSshPrivateKey = false, ProfileReference? profileOverride = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(prompt);
@@ -31,7 +31,8 @@ public sealed class ConnectionCredentialsResolver
             throw new KeyNotFoundException($"Entry ID {entryId} is not in this file.");
         }
 
-        ProfileSelection? selection = workspace.ResolveCredentials(fileId, entryId)?.Value;
+        ProfileSelection? selection = profileOverride is null
+            ? workspace.ResolveCredentials(fileId, entryId)?.Value : new(profileOverride);
         if (selection is null)
         {
             return new(null, null, null);
@@ -47,8 +48,7 @@ public sealed class ConnectionCredentialsResolver
         SecretReference? reference = selection.DirectSecret;
         if (selection.Reference is not null)
         {
-            CredentialProfile profile = workspace.ResolveProfile(fileId, entryId)
-                ?? throw new InvalidOperationException("The selected credential profile is unavailable.");
+            CredentialProfile profile = workspace.ResolveProfileReference(fileId, selection.Reference);
             if (GetExternalSource(profile.Laps, profile.Secret) is { } profileExternal)
             {
                 externalSourceStarting?.Invoke(profileExternal.SourceId);

@@ -147,7 +147,7 @@ internal sealed class SessionManager
     }
 
     public async Task ConnectAsync(TreeSelection selection, string name, WorkspaceSession workspaceSession, SecretStore secrets,
-        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt)
+        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, ResolvedCredentials? alternateCredentials = null)
     {
         if (selection.EntryId is not { } entryId || IsOperationInProgress(selection))
         {
@@ -165,11 +165,11 @@ internal sealed class SessionManager
 
         ClearError(selection);
         ConnectionOperation operation = StartOperation(selection, "Getting credentials...", isReconnect: false, isConnecting: true);
-        await ConnectCoreAsync(selection, entryId, name, workspaceSession, secrets, prompt, operation);
+        await ConnectCoreAsync(selection, entryId, name, workspaceSession, secrets, prompt, operation, alternateCredentials);
     }
 
     private async Task ConnectCoreAsync(TreeSelection selection, Guid entryId, string name, WorkspaceSession workspaceSession, SecretStore secrets,
-        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, ConnectionOperation operation)
+        Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, ConnectionOperation operation, ResolvedCredentials? alternateCredentials = null)
     {
         SessionState? state = null;
         ConnectionType? type = null;
@@ -185,7 +185,7 @@ internal sealed class SessionManager
             SshConnectionPlan? sshPlan = type == ConnectionType.Ssh ? SshConnectionPlan.Create(workspace, selection.FileId, entryId) : null;
             RdpConnectionPlan? rdpPlan = type != ConnectionType.Ssh ? RdpConnectionPlan.Create(workspace, selection.FileId, entryId) : null;
             ConnectionCredentialsResolver resolver = new(secrets, ExternalCredentialSources.Bindings);
-            using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, selection.FileId, entryId, prompt,
+            using ResolvedCredentials? credentials = alternateCredentials ?? await resolver.ResolveAsync(workspace, selection.FileId, entryId, prompt,
                 externalSourceStarting: sourceId =>
                 {
                     if (sourceId == ConnectionCredentialsResolver.LapsSourceId)

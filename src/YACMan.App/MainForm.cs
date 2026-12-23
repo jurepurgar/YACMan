@@ -142,7 +142,7 @@ public partial class MainForm : Form
         RunFileAction(() => dialog.ShowDialog(this));
     }
 
-    private bool OfferRepairForMissingCredentials(TreeSelection selection, bool includeGateway)
+    private bool OfferRepairForMissingCredentials(TreeSelection selection, bool includeGateway, bool includeConnection = true)
     {
         if (workspace is null || selection.EntryId is not { } entryId)
         {
@@ -153,7 +153,7 @@ public partial class MainForm : Form
         ResolvedSetting<RdpGatewaySettings>? gateway = includeGateway
             ? current.ResolveSection<RdpGatewaySettings>(selection.FileId, entryId) : null;
         bool missing = current.FindMissingProfiles().Any(issue =>
-            (issue.SectionType is null && issue.Source == credentials?.Source && issue.Reference == credentials.Value.Reference) ||
+            (includeConnection && issue.SectionType is null && issue.Source == credentials?.Source && issue.Reference == credentials.Value.Reference) ||
             (issue.SectionType == typeof(RdpGatewaySettings) && gateway?.Value.Usage is RdpGatewayUsage.Always or RdpGatewayUsage.Detect &&
                 issue.Source == gateway.Source && issue.Reference == gateway.Value.Profile));
         if (!missing)
@@ -936,14 +936,16 @@ public partial class MainForm : Form
     private static bool IsFileOperationError(Exception exception) => exception is IOException or UnauthorizedAccessException
         or JsonException or ArgumentException or InvalidOperationException or NotSupportedException or SecurityException;
 
-    private async Task ConnectSelectedAsync()
+    private async Task ConnectSelectedAsync(ResolvedCredentials? alternateCredentials = null, TreeSelection? selectedServer = null)
     {
         if (workspace is null || secrets is null)
         {
             return;
         }
 
-        if (connectionTree.SelectedNode is not { Tag: TreeSelection { EntryId: not null } selection } node)
+        TreeSelection? selection = selectedServer ?? connectionTree.SelectedNode?.Tag as TreeSelection;
+        TreeNode? node = selection is null ? null : FindEntryNode(selection);
+        if (selection?.EntryId is null || node is null)
         {
             MessageBox.Show(this, "Select a server in the connection tree.", "Connection", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
@@ -951,17 +953,17 @@ public partial class MainForm : Form
 
         if (quickConnectEntries.TryGetValue(selection, out QuickConnectProtocol protocol) && protocol == QuickConnectProtocol.PowerShell)
         {
-            await StartPowerShellAsync(selection);
+            await StartPowerShellAsync(selection, alternateCredentials);
             return;
         }
 
         if (!sessionManager.HasSession(selection) && !sessionManager.IsOperationInProgress(selection) &&
-            OfferRepairForMissingCredentials(selection, GetConnectionEntry(selection)?.ConnectionType == ConnectionType.Rdp))
+            OfferRepairForMissingCredentials(selection, GetConnectionEntry(selection)?.ConnectionType == ConnectionType.Rdp, alternateCredentials is null))
         {
             return;
         }
         string name = $"{node.Text} ({node.Parent?.FullPath})";
-        Task connection = sessionManager.ConnectAsync(selection, name, workspace, secrets, PromptForSecretAsync);
+        Task connection = sessionManager.ConnectAsync(selection, name, workspace, secrets, PromptForSecretAsync, alternateCredentials);
         ShowSelectedSession();
         await connection;
     }

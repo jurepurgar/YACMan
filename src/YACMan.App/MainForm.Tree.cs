@@ -10,10 +10,13 @@ public partial class MainForm
 {
     private readonly ContextMenuStrip treeMenu = new();
     private readonly ToolStripMenuItem connectItem = new("&Connect");
+    private readonly ToolStripMenuItem connectAsItem = new("Connect as...");
     private readonly ToolStripMenuItem reconnectItem = new("&Reconnect");
     private readonly ToolStripMenuItem disconnectItem = new("&Disconnect");
     private readonly ToolStripMenuItem powerShellItem = new("New PowerShell session...");
+    private readonly ToolStripMenuItem powerShellAsItem = new("New PowerShell session as...");
     private readonly ToolStripMenuItem sshSessionItem = new("New SSH session...");
+    private readonly ToolStripMenuItem sshSessionAsItem = new("New SSH session as...");
     private readonly ToolStripMenuItem listSessionsItem = new("List &sessions...");
     private readonly ToolStripMenuItem logoffSessionItem = new("Log &off RDP session...");
     private readonly ToolStripMenuItem addGroupItem = new("Add &group...");
@@ -28,12 +31,15 @@ public partial class MainForm
 
     private void InitializeTreeCommands()
     {
-        treeMenu.Items.AddRange([connectItem, powerShellItem, sshSessionItem, listSessionsItem, logoffSessionItem, reconnectItem, disconnectItem,
+        treeMenu.Items.AddRange([connectItem, connectAsItem, powerShellItem, powerShellAsItem, sshSessionItem, sshSessionAsItem, listSessionsItem, logoffSessionItem, reconnectItem, disconnectItem,
             addGroupItem, addServerItem, quickConnectItem, removeQuickConnectItem, editItem, profilesItem, closeTreeFileItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
+        connectAsItem.Click += async (_, _) => await ConnectAsAsync(AlternateConnection.Main);
         powerShellItem.Click += PowerShellItem_Click;
+        powerShellAsItem.Click += async (_, _) => await ConnectAsAsync(AlternateConnection.PowerShell);
         sshSessionItem.Click += SshSessionItem_Click;
+        sshSessionAsItem.Click += async (_, _) => await ConnectAsAsync(AlternateConnection.Ssh);
         listSessionsItem.Click += ListSessionsItem_Click;
         logoffSessionItem.Click += LogoffSessionItem_Click;
         reconnectItem.Click += ReconnectItem_Click;
@@ -284,14 +290,15 @@ public partial class MainForm
         bool hasSession = sessionManager.HasSession(selection);
         ConnectionType? type = isEntry ? GetConnectionEntry(selection)?.ConnectionType : null;
         bool isRdp = type == ConnectionType.Rdp;
-        connectItem.Visible = isServerNode;
+        connectItem.Visible = connectAsItem.Visible = isServerNode;
         connectItem.Text = isQuickPowerShell ? "Connect to &PowerShell" : isRdp ? "&Connect to RDP" : "&Connect";
+        connectAsItem.Text = isQuickPowerShell ? "Connect to PowerShell as..." : isRdp ? "Connect to RDP as..." : "Connect to SSH as...";
         bool remotingAvailable = isServerNode && isRdp && workspace is not null && secrets is not null && !isQuickPowerShell;
-        powerShellItem.Visible = remotingAvailable;
-        powerShellItem.Enabled = remotingAvailable;
+        powerShellItem.Visible = powerShellAsItem.Visible = remotingAvailable;
+        powerShellItem.Enabled = powerShellAsItem.Enabled = remotingAvailable;
         bool sshSessionAvailable = isServerNode && type == ConnectionType.Ssh;
-        sshSessionItem.Visible = sshSessionAvailable;
-        sshSessionItem.Enabled = sshSessionAvailable && workspace is not null && secrets is not null;
+        sshSessionItem.Visible = sshSessionAsItem.Visible = sshSessionAvailable;
+        sshSessionItem.Enabled = sshSessionAsItem.Enabled = sshSessionAvailable && workspace is not null && secrets is not null;
         listSessionsItem.Visible = remotingAvailable;
         listSessionsItem.Enabled = remotingAvailable && !HasPendingPowerShellOperation(selection);
         logoffSessionItem.Visible = remotingAvailable;
@@ -301,7 +308,7 @@ public partial class MainForm
         reconnectItem.Visible = isServerNode && !isQuickConnect && sessionManager.HasRdpSession(selection);
         bool quickPowerShellActive = isQuickPowerShell && powerShellSessions.GetValueOrDefault(selection)?.Any(state =>
             !state.CleanupPending && (state.Connected || state.Error is null)) == true;
-        connectItem.Enabled = isServerNode && workspace is not null && secrets is not null &&
+        connectItem.Enabled = connectAsItem.Enabled = isServerNode && workspace is not null && secrets is not null &&
             !sessionManager.IsOperationInProgress(selection) && !hasSession && !quickPowerShellActive;
         reconnectItem.Enabled = workspace is not null && secrets is not null && sessionManager.CanReconnect(selection);
         PowerShellSessionState? selectedPowerShell = child is null ? null : FindPowerShellState(child);
@@ -332,6 +339,60 @@ public partial class MainForm
     }
 
     private async void ConnectItem_Click(object? sender, EventArgs e) => await ConnectSelectedAsync();
+
+    private enum AlternateConnection { Main, PowerShell, Ssh }
+
+    private async Task ConnectAsAsync(AlternateConnection target)
+    {
+        if (workspace is null || secrets is null ||
+            connectionTree.SelectedNode?.Tag is not TreeSelection { EntryId: { } entryId } selection)
+        {
+            return;
+        }
+        bool isSsh = target == AlternateConnection.Ssh ||
+            (target == AlternateConnection.Main && GetConnectionEntry(selection)?.ConnectionType == ConnectionType.Ssh);
+        using ConnectAsDialog dialog = new(workspace.Workspace, selection.FileId, secrets, isSsh);
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+        try
+        {
+            ConnectionCredentialsResolver resolver = new(secrets, ExternalCredentialSources.Bindings);
+            using ResolvedCredentials? credentials = dialog.SelectedProfile is { } profile
+                ? await resolver.ResolveAsync(workspace.Workspace, selection.FileId, entryId, PromptForSecretAsync,
+                    allowSshPrivateKey: isSsh, profileOverride: profile)
+                : dialog.TakeCredentials();
+            if (credentials is null)
+            {
+                return;
+            }
+            if (FindEntryNode(selection) is null)
+            {
+                MessageBox.Show(this, "The server is no longer available.", "Connect as", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            switch (target)
+            {
+                case AlternateConnection.Main:
+                    await ConnectSelectedAsync(credentials, selection);
+                    break;
+                case AlternateConnection.PowerShell:
+                    await StartPowerShellAsync(selection, credentials);
+                    break;
+                case AlternateConnection.Ssh:
+                    await StartSshChildAsync(selection, credentials);
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or
+            KeyNotFoundException or IOException or UnauthorizedAccessException or System.Security.SecurityException or
+            System.Security.Cryptography.CryptographicException or YACMan.Abstractions.Credentials.ExternalCredentialException)
+        {
+            MessageBox.Show(this, $"Could not connect with the selected credentials.\n\n{ex.Message}",
+                "Connect as", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
 
     private async void QuickConnectItem_Click(object? sender, EventArgs e)
     {

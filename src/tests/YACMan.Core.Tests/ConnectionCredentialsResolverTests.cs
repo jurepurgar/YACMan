@@ -48,6 +48,62 @@ public sealed class ConnectionCredentialsResolverTests
     }
 
     [Fact]
+    public async Task AlternateProfilesUseTheirScopeWithoutChangingConfiguredCredentials()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        SecretReference globalSecret = new(Guid.NewGuid());
+        SecretReference fileSecret = new(Guid.NewGuid(), fileId);
+        store.Add(new(globalSecret, SecretKind.UsernamePassword, "Global", username: "global"));
+        store.Add(new(fileSecret, SecretKind.UsernamePassword, "File", username: "file"));
+        CredentialProfile global = new(Guid.NewGuid(), "Global", globalSecret);
+        CredentialProfile local = new(Guid.NewGuid(), "File", fileSecret);
+        ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server", new(credentials: new(new(Guid.NewGuid()))));
+        ConnectionDocument file = new(fileId, "File", [new(Guid.NewGuid(), "Group", [entry])], profiles: [local]);
+        ConnectionWorkspace workspace = new([file], globalProfiles: [global]);
+        ConnectionCredentialsResolver resolver = new(store);
+        static ValueTask<SecretValue?> Prompt(SecretPrompt prompt, CancellationToken token) => ValueTask.FromResult<SecretValue?>(new SecretValue([7]));
+
+        using ResolvedCredentials? a = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, profileOverride: new(global.Id));
+        using ResolvedCredentials? b = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, profileOverride: new(local.Id, fileId));
+        Assert.Equal("global", a!.Username);
+        Assert.Equal("file", b!.Username);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt,
+            profileOverride: new(local.Id, Guid.NewGuid())));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt,
+            profileOverride: new(Guid.NewGuid())));
+    }
+
+    [Fact]
+    public async Task AlternateSshKeyProfileRequiresSshAndCancelledPasswordDoesNotFallBack()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        SecretReference keySecret = new(Guid.NewGuid(), fileId);
+        SecretReference passwordSecret = new(Guid.NewGuid(), fileId);
+        store.Add(new(keySecret, SecretKind.SshKeyFile, "Key", username: "sshuser", privateKeyPath: "keyfile"));
+        store.Add(new(passwordSecret, SecretKind.UsernamePassword, "Password", username: "user"));
+        CredentialProfile key = new(Guid.NewGuid(), "Key", keySecret);
+        CredentialProfile password = new(Guid.NewGuid(), "Password", passwordSecret);
+        ConnectionEntry entry = new(entryId, "Server", ConnectionType.Ssh, "server");
+        ConnectionDocument file = new(fileId, "File", [new(Guid.NewGuid(), "Group", [entry])], profiles: [key, password]);
+        ConnectionWorkspace workspace = new([file]);
+        ConnectionCredentialsResolver resolver = new(store);
+        static ValueTask<SecretValue?> Cancel(SecretPrompt prompt, CancellationToken token) => ValueTask.FromResult<SecretValue?>(null);
+
+        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId, Cancel,
+            allowSshPrivateKey: true, profileOverride: new(key.Id, fileId));
+        Assert.Equal("sshuser", credentials!.Username);
+        Assert.Equal("keyfile", credentials.PrivateKeyPath);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Cancel,
+            profileOverride: new(key.Id, fileId)));
+        Assert.Null(await resolver.ResolveAsync(workspace, fileId, entryId, Cancel, profileOverride: new(password.Id, fileId)));
+    }
+
+    [Fact]
     public async Task CancellationAndInvalidCredentialReferencesDoNotFallBack()
     {
         Protector protector = new();
@@ -110,6 +166,27 @@ public sealed class ConnectionCredentialsResolverTests
         TestLookup lookup = Assert.IsType<TestLookup>(source.Lookup);
         Assert.Equal("example.org", lookup.Domain);
         Assert.Null(lookup.Identity);
+    }
+
+    [Fact]
+    public async Task AlternateLapsProfileResolvesForTargetWithoutUsingMissingConfiguredProfile()
+    {
+        Protector protector = new();
+        using SecretStore store = new([protector], protector);
+        Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
+        CredentialProfile profile = new(Guid.NewGuid(), "LAPS", laps: new("example.org", true));
+        ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server", new(credentials: new(new(Guid.NewGuid()))));
+        ConnectionDocument file = new(fileId, "File", [new(Guid.NewGuid(), "Group", [entry])], profiles: [profile]);
+        ConnectionWorkspace workspace = new([file]);
+        FakeSource source = new();
+        ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<TestLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
+
+        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId,
+            (_, _) => ValueTask.FromResult<SecretValue?>(null), profileOverride: new(profile.Id, fileId));
+
+        Assert.Equal("server", source.Target);
+        Assert.Equal("admin", credentials!.Username);
+        Assert.Equal(new byte[] { 9, 8 }, credentials.Password!.Bytes.ToArray());
     }
 
     [Fact]

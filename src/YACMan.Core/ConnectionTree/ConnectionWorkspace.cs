@@ -90,6 +90,12 @@ public sealed class ConnectionWorkspace
         {
             return null;
         }
+        return ResolveProfileReference(fileId, reference);
+    }
+
+    public CredentialProfile ResolveProfileReference(Guid fileId, ProfileReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
         if (!ProfileExists(reference, fileId))
         {
             throw new InvalidOperationException($"Profile {reference.ProfileId} is missing or unavailable to file {fileId}.");

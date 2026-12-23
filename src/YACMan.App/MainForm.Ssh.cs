@@ -1,4 +1,5 @@
 using YACMan.App.Connections;
+using YACMan.Core.ConnectionTree;
 
 namespace YACMan.App;
 
@@ -18,13 +19,13 @@ public partial class MainForm
         public bool Removing { get; set; }
     }
 
-    private async Task StartSshChildAsync(TreeSelection server)
+    private async Task StartSshChildAsync(TreeSelection server, ResolvedCredentials? alternateCredentials = null)
     {
         if (workspace is null || secrets is null || server.EntryId is null)
         {
             return;
         }
-        if (OfferRepairForMissingCredentials(server, includeGateway: false))
+        if (alternateCredentials is null && OfferRepairForMissingCredentials(server, includeGateway: false))
         {
             return;
         }
@@ -57,7 +58,7 @@ public partial class MainForm
         manager.ShowSelection(server);
         try
         {
-            await manager.ConnectAsync(server, $"{GetServerName(server)} - SSH {state.Number}", workspace, secrets, PromptForSecretAsync);
+            await manager.ConnectAsync(server, $"{GetServerName(server)} - SSH {state.Number}", workspace, secrets, PromptForSecretAsync, alternateCredentials);
         }
         finally
         {
