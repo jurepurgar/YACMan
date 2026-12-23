@@ -500,7 +500,7 @@ public partial class MainForm : Form
             e.Cancel = true;
             return;
         }
-        if (sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup || pendingPowerShellOperations.Count > 0 ||
+        if (groupOperationInProgress || sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup || pendingPowerShellOperations.Count > 0 ||
             HasPendingPowerShellCleanup() || HasPendingSshChildren())
         {
             e.Cancel = true;

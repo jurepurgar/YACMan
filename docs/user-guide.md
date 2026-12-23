@@ -24,6 +24,8 @@ YACMan checks GitHub for a newer stable release at startup and offers to open it
 
 The application can create, open, save and close `.yacman` connection files using the **File** menu. Right-click a file to add a group, edit its settings or manage file credential profiles. Right-click an empty group to add either a subgroup or a server; a group can contain subgroups or servers, but not both. Groups and servers also have edit and delete commands. File, group and server dialogs support whole-section RDP overrides and display the inherited source.
 
+Right-click a group to connect its servers, disconnect its connected RDP, SSH and PowerShell sessions, or log off its connected RDP sessions. These commands include servers in subgroups and temporary Quick Connect entries. Connecting a group with more than eight servers asks for confirmation. Group logoff asks for confirmation and uses the PowerShell remoting requirements described below; it does not log off SSH or PowerShell sessions. Disconnect and logoff are available when the group has a connected session of the appropriate type.
+
 Right-click a group without subgroups and choose **Quick Connect** to connect using only a protocol (RDP, SSH or PowerShell) and computer name. The temporary tree entry has no settings overrides, so its settings and credentials resolve exactly like a normal entry in that group. It is never saved or restored and is removed when disconnected or when YACMan closes; failed temporary entries can be removed from their context menu.
 
 When adding or editing a server, the host follows changes to the display name as long as both fields match. A different host is left unchanged; making the fields match again resumes following the display name.

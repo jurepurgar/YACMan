@@ -173,15 +173,19 @@ public partial class MainForm
     private Task ListPowerShellSessionsAsync(TreeSelection selection) =>
         RunPowerShellScriptAsync(selection, PowerShellServerOperations.ListSessions);
 
-    private async Task LogOffPowerShellSessionAsync(TreeSelection selection)
+    private async Task LogOffPowerShellSessionAsync(TreeSelection selection, bool confirm = true, bool requireConnected = false)
     {
-        if (MessageBox.Show(this, $"Log off the active RDP session on '{GetServerName(selection)}' for the configured user?", 
+        if (confirm && MessageBox.Show(this, $"Log off the active RDP session on '{GetServerName(selection)}' for the configured user?",
             "Confirm session logoff", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             return;
         }
         await RunPowerShellOperationAsync(selection, PowerShellServerOperations.LogOffSession.Name, async (connection, credentials) =>
         {
+            if (requireConnected && !HasConnectedRdpSession(selection))
+            {
+                throw new InvalidOperationException("The RDP session disconnected before logoff could be started.");
+            }
             string username = credentials.Username
                 ?? throw new InvalidOperationException("Configure RDP credentials so YACMan can safely identify the active session.");
             PowerShellScriptResult result = await PowerShellScriptExecutor.ExecuteAsync(connection,
