@@ -1,0 +1,96 @@
+name: Submit Microsoft Store release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: microsoft-store-release
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    name: Submit Store update
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    steps:
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw 'The published release must have a stable vMAJOR.MINOR.PATCH tag.'
+          }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD "origin/$env:DEFAULT_BRANCH"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The release tag must point to a commit on the default branch.'
+          }
+          [xml]$project = Get-Content -LiteralPath .\src\YACMan.App\YACMan.App.csproj -Raw
+          $version = $project.Project.PropertyGroup.Version
+          $fileVersion = $project.Project.PropertyGroup.FileVersion
+          .\scripts\check-release-version.ps1 -Tag $env:RELEASE_TAG -Version $version -FileVersion $fileVersion
+          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not retrieve the published GitHub release.'
+          }
+          $release = $json | ConvertFrom-Json
+          if ($release.draft -or $release.prerelease -or $release.tag_name -cne $env:RELEASE_TAG) {
+            throw 'The GitHub release must still be published, stable, and associated with the original tag.'
+          }
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: microsoft/setup-msbuild@v3
+      - name: Restore Store association
+        env:
+          STORE_ASSOCIATION_XML: ${{ secrets.STORE_ASSOCIATION_XML }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:STORE_ASSOCIATION_XML)) {
+            throw 'The STORE_ASSOCIATION_XML secret is required.'
+          }
+          Set-Content -LiteralPath .\installers\msix\Package.StoreAssociation.xml -Value $env:STORE_ASSOCIATION_XML -Encoding utf8
+      - name: Build Store upload package
+        run: .\scripts\build-msix.ps1 -Store
+      - name: Set up Microsoft Store CLI
+        uses: microsoft/microsoft-store-apppublisher@v1.1
+        with:
+          version: v0.4.5
+      - name: Configure Microsoft Store credentials
+        env:
+          TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+          CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+        run: |
+          foreach ($name in @('TENANT_ID', 'SELLER_ID', 'CLIENT_ID', 'CLIENT_SECRET')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "The Store credential $name is not configured."
+            }
+          }
+          msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Microsoft Store CLI configuration failed.'
+          }
+      - name: Upload and submit update
+        env:
+          STORE_PRODUCT_ID: ${{ secrets.STORE_PRODUCT_ID }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $package = ".\artifacts\installers\msix\win-x64\YACMan-$($env:RELEASE_TAG.Substring(1))-win-x64.msixupload"
+          .\scripts\submit-store-release.ps1 -ProductId $env:STORE_PRODUCT_ID -PackagePath $package
