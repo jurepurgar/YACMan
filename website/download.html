@@ -9,6 +9,7 @@
   <link rel="icon" href="assets/YACMan.ico" sizes="any">
   <link rel="stylesheet" href="style.css">
   <script src="releases.js" defer></script>
+  <script src="download.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -25,13 +26,15 @@
   <main id="main" class="download page wrap">
     <div>
       <h1>Download YACMan</h1>
-      <p class="section-lead">YACMan supports Windows x64. Choose an MSI installer or a portable executable; both include .NET, so a separate .NET runtime installation is not needed.</p>
+      <p class="section-lead">YACMan supports Windows x64. Install it from Microsoft Store, use winget, or download an MSI installer or portable executable from GitHub. The MSI and executable include .NET, so a separate .NET runtime installation is not needed.</p>
       <p>If these options are difficult to deploy in your environment, please let us know via <a href="https://github.com/jurepurgar/YACMan/issues" target="_blank" rel="noopener noreferrer">GitHub Issues<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
     </div>
     <div class="download-options">
+      <div class="download-row"><div><h2>Microsoft Store</h2><p>Install and update YACMan through Microsoft Store</p></div><a href="https://apps.microsoft.com/detail/9MWCNW2H2JMF">Get it from Microsoft Store</a></div>
+      <div class="download-row"><div><h2>Windows Package Manager</h2><p>Run <code id="winget-command">winget install YACMan</code> in a terminal.</p><p id="copy-status" role="status"></p></div><button class="copy-command" id="copy-command" type="button" hidden>Copy command</button></div>
       <p class="release-status" id="release-status" aria-live="polite">Find the latest available downloads on GitHub Releases.</p>
-      <div class="download-row"><div><h3>Installer</h3><p>Install YACMan on your PC</p></div><a id="download-msi" href="https://github.com/jurepurgar/YACMan/releases" target="_blank" rel="noopener noreferrer">Find MSI on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a></div>
-      <div class="download-row"><div><h3>Portable</h3><p>Run the executable without an installer</p></div><a id="download-exe" href="https://github.com/jurepurgar/YACMan/releases" target="_blank" rel="noopener noreferrer">Find EXE on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a></div>
+      <div class="download-row"><div><h2>MSI installer</h2><p>Install YACMan on your PC</p></div><a id="download-msi" href="https://github.com/jurepurgar/YACMan/releases" target="_blank" rel="noopener noreferrer">Find MSI on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a></div>
+      <div class="download-row"><div><h2>Portable</h2><p>Run the executable without an installer</p></div><a id="download-exe" href="https://github.com/jurepurgar/YACMan/releases" target="_blank" rel="noopener noreferrer">Find EXE on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a></div>
     </div>
   </main>
 </body>

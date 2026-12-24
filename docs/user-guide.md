@@ -4,7 +4,11 @@ This guide explains how to install and use YACMan. For an introduction, see the 
 
 ## Install or run YACMan
 
-YACMan is a Windows x64 application. Download an MSI or portable executable from [GitHub Releases](https://github.com/jurepurgar/YACMan/releases) when a release is available. The executable includes .NET; a separate .NET runtime installation is not needed.
+YACMan is a Windows x64 application. Choose one of these options:
+
+- Install from the [Microsoft Store](https://apps.microsoft.com/detail/9MWCNW2H2JMF).
+- Install with Windows Package Manager by running `winget install YACMan` in a terminal.
+- Download the MSI installer or portable executable from [GitHub Releases](https://github.com/jurepurgar/YACMan/releases). Both include .NET; a separate .NET runtime installation is not needed.
 
 After accepting the MIT license, the interactive MSI lets you choose **Install only for me** (`%LOCALAPPDATA%\Programs\YACMan`) or **Install for all users** (`Program Files\YACMan`). The latter requires administrator approval. Unattended installs default to the current user. For an unattended all-users install, run this command from an **elevated** PowerShell, replacing the example with the path to your downloaded MSI:
 

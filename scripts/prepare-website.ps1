@@ -11,6 +11,7 @@ Copy-Item -LiteralPath (Join-Path $root 'website\download.html') -Destination $d
 Copy-Item -LiteralPath (Join-Path $root 'website\changelog.html') -Destination $destination -Force
 Copy-Item -LiteralPath (Join-Path $root 'website\style.css') -Destination $destination -Force
 Copy-Item -LiteralPath (Join-Path $root 'website\releases.js') -Destination $destination -Force
+Copy-Item -LiteralPath (Join-Path $root 'website\download.js') -Destination $destination -Force
 Copy-Item -LiteralPath (Join-Path $root 'src\YACMan.App\YACMan.ico') -Destination $assets -Force
 Copy-Item -LiteralPath (Join-Path $root 'docs\screenshots\main_win.png') -Destination $assets -Force
 Copy-Item -LiteralPath (Join-Path $root 'docs\screenshots\main_lx.png') -Destination $assets -Force

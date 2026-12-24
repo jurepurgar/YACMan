@@ -4,11 +4,19 @@
 
 YACMan is actively being developed, and new features are being added.
 
+## Download and install
+
+YACMan is a native **Windows x64 application**. Choose an option:
+
+1. Install from the [Microsoft Store](https://apps.microsoft.com/detail/9MWCNW2H2JMF).
+2. Install with Windows Package Manager: `winget install YACMan`.
+3. Download the **MSI installer** or portable **YACMan.exe** from [GitHub Releases](https://github.com/jurepurgar/YACMan/releases).
+
 ## Screenshots
 
-![YACMan workspace, Windows view](docs/screenshots/main_win.png)
-
-![YACMan workspace, Linux view](docs/screenshots/main_lx.png)
+| Windows / RDP | Linux / SSH |
+| --- | --- |
+| <a href="docs/screenshots/main_win.png"><img src="docs/screenshots/main_win.png" alt="YACMan workspace, Windows view" width="480"></a> | <a href="docs/screenshots/main_lx.png"><img src="docs/screenshots/main_lx.png" alt="YACMan workspace, Linux view" width="480"></a> |
 
 ## What can it do?
 
@@ -21,12 +29,9 @@ YACMan is actively being developed, and new features are being added.
 
 ## Get started
 
-YACMan is a native **Windows x64 application** and is designed to run on 64-bit Windows.
-
-1. Visit [GitHub Releases](https://github.com/jurepurgar/YACMan/releases) and download a release when available.
-2. Choose the **MSI** to install YACMan, or download **YACMan.exe** to run it without an installer. The executable includes .NET, so a separate .NET runtime installation is not needed.
-3. Open YACMan and use **File** to create a connection file. Right-click it to add a group, then right-click the group to add a server. Alternatively, use **File > Import RDCMan file**.
-4. Configure the server and credentials, save the file, and double-click the server to connect.
+1. Install YACMan from the [Microsoft Store](https://apps.microsoft.com/detail/9MWCNW2H2JMF), run `winget install YACMan`, or download the MSI or portable executable from [GitHub Releases](https://github.com/jurepurgar/YACMan/releases).
+2. Open YACMan and use **File** to create a connection file. Right-click it to add a group, then right-click the group to add a server. Alternatively, use **File > Import RDCMan file**.
+3. Configure the server and credentials, save the file, and double-click the server to connect.
 
 ## How it works
 
