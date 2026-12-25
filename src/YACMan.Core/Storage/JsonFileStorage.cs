@@ -52,6 +52,10 @@ public sealed class JsonFileStorage
         {
             JsonPropertyInfo sortOrder = info.Properties.First(property => property.Name == "serverSortOrder");
             sortOrder.ShouldSerialize = static (_, value) => (ServerSortOrder)value! != ServerSortOrder.Name;
+            info.Properties.First(property => property.Name == "connectedIconColorArgb").ShouldSerialize =
+                static (_, value) => value is not null;
+            info.Properties.First(property => property.Name == "disconnectedIconColorArgb").ShouldSerialize =
+                static (_, value) => value is not null;
         }
         if (info.Type == typeof(ConnectionGroup))
         {
@@ -108,7 +112,9 @@ public sealed class JsonFileStorage
         {
             throw new JsonException("Remembered connections must be unique.");
         }
-        return new(new(dto.Settings.Defaults, dto.Settings.Profiles, dto.Settings.Secrets.Select(FromDto), dto.Settings.HostKeys?.Select(FromDto), dto.Settings.ServerSortOrder),
+        return new(new(dto.Settings.Defaults, dto.Settings.Profiles, dto.Settings.Secrets.Select(FromDto),
+                dto.Settings.HostKeys?.Select(FromDto), dto.Settings.ServerSortOrder,
+                dto.Settings.ConnectedIconColorArgb, dto.Settings.DisconnectedIconColorArgb),
             new(dto.Session.Connections, dto.Session.MainWindow, dto.Session.TreeWidth, dto.Session.OpenFiles));
     }
 
@@ -120,7 +126,9 @@ public sealed class JsonFileStorage
         GlobalData settings = data.Settings;
         SessionData session = data.Session;
         Save(path, new ApplicationFileDto(CurrentVersion, ApplicationKind,
-            new(settings.Defaults, [.. settings.Profiles], [.. settings.Secrets.Select(ToDto)], [.. settings.HostKeys.Select(ToDto)], settings.ServerSortOrder),
+            new(settings.Defaults, [.. settings.Profiles], [.. settings.Secrets.Select(ToDto)],
+                [.. settings.HostKeys.Select(ToDto)], settings.ServerSortOrder,
+                settings.ConnectedIconColorArgb, settings.DisconnectedIconColorArgb),
             new([.. session.OpenFiles], [.. session.Connections], session.MainWindow, session.TreeWidth)), ApplicationKind);
     }
 

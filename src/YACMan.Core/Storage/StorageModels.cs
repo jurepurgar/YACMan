@@ -22,7 +22,8 @@ public sealed class ConnectionFileData
 public sealed class GlobalData
 {
     public GlobalData(SettingsOverrides defaults, IEnumerable<CredentialProfile> profiles,
-        IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null, ServerSortOrder serverSortOrder = ServerSortOrder.Name)
+        IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null, ServerSortOrder serverSortOrder = ServerSortOrder.Name,
+        int? connectedIconColorArgb = null, int? disconnectedIconColorArgb = null)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -37,6 +38,8 @@ public sealed class GlobalData
         Secrets = StorageValidation.CopySecrets(secrets, null);
         HostKeys = StorageValidation.CopyHostKeys(hostKeys);
         ServerSortOrder = serverSortOrder;
+        ConnectedIconColorArgb = connectedIconColorArgb;
+        DisconnectedIconColorArgb = disconnectedIconColorArgb;
     }
 
     public SettingsOverrides Defaults { get; }
@@ -44,6 +47,8 @@ public sealed class GlobalData
     public IReadOnlyList<ProtectedSecret> Secrets { get; }
     public IReadOnlyList<SshHostKey> HostKeys { get; }
     public ServerSortOrder ServerSortOrder { get; }
+    public int? ConnectedIconColorArgb { get; }
+    public int? DisconnectedIconColorArgb { get; }
 }
 
 public sealed record ApplicationData(GlobalData Settings, SessionData Session);
