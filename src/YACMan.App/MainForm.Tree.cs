@@ -174,7 +174,7 @@ public partial class MainForm
 
     private void RebuildTreeIcons(int dpi)
     {
-        TreeIcons icons = new(dpi);
+        TreeIcons icons = new(dpi, workspace?.ConnectedIconColorArgb, workspace?.DisconnectedIconColorArgb);
         TreeIcons? previous = treeIcons;
         treeIcons = icons;
         connectionTree.ImageList = icons.Images;

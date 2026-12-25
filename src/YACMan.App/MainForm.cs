@@ -114,10 +114,17 @@ public partial class MainForm : Form
             return;
         }
 
-        using OptionsDialog dialog = new(workspace.ServerSortOrder);
-        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ServerSortOrder != workspace.ServerSortOrder)
+        using OptionsDialog dialog = new(workspace.ServerSortOrder, workspace.ConnectedIconColorArgb, workspace.DisconnectedIconColorArgb);
+        if (dialog.ShowDialog(this) == DialogResult.OK &&
+            (dialog.ServerSortOrder != workspace.ServerSortOrder ||
+             dialog.ConnectedIconColorArgb != workspace.ConnectedIconColorArgb ||
+             dialog.DisconnectedIconColorArgb != workspace.DisconnectedIconColorArgb))
         {
-            RunFileAction(() => workspace.UpdateServerSortOrder(dialog.ServerSortOrder));
+            if (RunFileAction(() => workspace.UpdateOptions(dialog.ServerSortOrder,
+                dialog.ConnectedIconColorArgb, dialog.DisconnectedIconColorArgb)))
+            {
+                RebuildTreeIcons(connectionTree.DeviceDpi);
+            }
         }
     }
 
@@ -356,6 +363,7 @@ public partial class MainForm : Form
                 RestoreWindowPlacement(placement);
             }
             workspace = loaded;
+            RebuildTreeIcons(connectionTree.DeviceDpi);
             profileEditing = new(loaded, secrets, NavigateToSettingsSource);
             profileEditing.ProfileChanged += _ => RunFileAction(() => { });
         }

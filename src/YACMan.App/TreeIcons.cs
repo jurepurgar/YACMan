@@ -8,9 +8,14 @@ internal sealed class TreeIcons : IDisposable
     private readonly List<Bitmap> bitmaps = [];
     public ImageList Images { get; }
 
-    public TreeIcons(int dpi)
+    public static Color DefaultConnectedColor { get; } = Color.FromArgb(26, 137, 161);
+    public static Color DefaultDisconnectedColor { get; } = Color.FromArgb(122, 135, 146);
+
+    public TreeIcons(int dpi, int? connectedIconColorArgb = null, int? disconnectedIconColorArgb = null)
     {
         int size = Math.Clamp((int)Math.Round(16.0 * dpi / 96), 1, 256);
+        Color connectedColor = ResolveColor(connectedIconColorArgb, DefaultConnectedColor);
+        Color disconnectedColor = ResolveColor(disconnectedIconColorArgb, DefaultDisconnectedColor);
         Images = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = new Size(size, size) };
         Add("file", size, DrawFile);
         Add("unavailable", size, g => { DrawFile(g); DrawErrorBadge(g); });
@@ -21,9 +26,17 @@ internal sealed class TreeIcons : IDisposable
         }
         foreach (ConnectionType type in Enum.GetValues<ConnectionType>())
         {
-            Add(EntryKey(type, false), size, g => DrawEntry(g, type, false));
-            Add(EntryKey(type, true), size, g => DrawEntry(g, type, true));
+            Add(EntryKey(type, false), size, g => DrawEntry(g, type, false, connectedColor, disconnectedColor));
+            Add(EntryKey(type, true), size, g => DrawEntry(g, type, true, connectedColor, disconnectedColor));
         }
+    }
+
+    public static Bitmap CreateEntryPreview(int dpi, bool connected, int? connectedIconColorArgb, int? disconnectedIconColorArgb)
+    {
+        int size = Math.Clamp((int)Math.Round(20.0 * dpi / 96), 1, 256);
+        Color connectedColor = ResolveColor(connectedIconColorArgb, DefaultConnectedColor);
+        Color disconnectedColor = ResolveColor(disconnectedIconColorArgb, DefaultDisconnectedColor);
+        return CreateBitmap(size, graphics => DrawEntry(graphics, ConnectionType.Rdp, connected, connectedColor, disconnectedColor));
     }
 
     public static string GroupKey(GroupColor? color) => $"group-{color?.ToString() ?? "default"}";
@@ -49,6 +62,13 @@ internal sealed class TreeIcons : IDisposable
 
     private void Add(string key, int size, Action<Graphics> draw)
     {
+        Bitmap bitmap = CreateBitmap(size, draw);
+        bitmaps.Add(bitmap);
+        Images.Images.Add(key, bitmap);
+    }
+
+    private static Bitmap CreateBitmap(int size, Action<Graphics> draw)
+    {
         Bitmap bitmap = new(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (Graphics graphics = Graphics.FromImage(bitmap))
         {
@@ -56,9 +76,11 @@ internal sealed class TreeIcons : IDisposable
             graphics.ScaleTransform(size / 16f, size / 16f);
             draw(graphics);
         }
-        bitmaps.Add(bitmap);
-        Images.Images.Add(key, bitmap);
+        return bitmap;
     }
+
+    private static Color ResolveColor(int? colorArgb, Color defaultColor) =>
+        colorArgb is { } argb ? Color.FromArgb(argb) : defaultColor;
 
     private static void DrawFile(Graphics g)
     {
@@ -87,7 +109,7 @@ internal sealed class TreeIcons : IDisposable
         g.DrawLine(seam, 2.2f, 6, 13.8f, 6);
     }
 
-    private static void DrawEntry(Graphics g, ConnectionType type, bool connected)
+    private static void DrawEntry(Graphics g, ConnectionType type, bool connected, Color connectedColor, Color disconnectedColor)
     {
         if (type is not (ConnectionType.Rdp or ConnectionType.Ssh))
         {
@@ -96,7 +118,7 @@ internal sealed class TreeIcons : IDisposable
 
         Color frameColor = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(65, 75, 85);
         Color screenColor = SystemInformation.HighContrast ? SystemColors.Window :
-            connected ? Color.FromArgb(26, 137, 161) : Color.FromArgb(122, 135, 146);
+            connected ? connectedColor : disconnectedColor;
         using SolidBrush frame = new(frameColor);
         using LinearGradientBrush screen = new(new RectangleF(2.5f, 3, 11, 7), ControlPaint.Light(screenColor, 0.35f), screenColor, LinearGradientMode.Vertical);
         g.FillRectangle(frame, 1, 1.5f, 14, 10);
