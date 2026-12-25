@@ -66,18 +66,20 @@ internal sealed class OptionsDialog : Form
             ServerSortOrder.Status => 1,
             _ => throw new ArgumentOutOfRangeException(nameof(current))
         };
-        TableLayoutPanel fields = DialogLayout.Fields();
-        DialogLayout.AddRow(fields, "Server sort order:", sortOrder);
-        DialogLayout.AddRow(fields, "Active icon color:", CreateColorEditor(connectedColorPreview, connectedColorValue,
+        TableLayoutPanel treeFields = DialogLayout.Fields();
+        DialogLayout.AddRow(treeFields, "Server sort order:", sortOrder);
+        TableLayoutPanel colorFields = DialogLayout.Fields();
+        DialogLayout.AddRow(colorFields, "Active icon color:", CreateColorEditor(connectedColorPreview, connectedColorValue,
             chooseConnectedColor));
-        DialogLayout.AddRow(fields, "Inactive icon color:", CreateColorEditor(disconnectedColorPreview, disconnectedColorValue,
+        DialogLayout.AddRow(colorFields, "Inactive icon color:", CreateColorEditor(disconnectedColorPreview, disconnectedColorValue,
             chooseDisconnectedColor));
         chooseConnectedColor.Click += (_, _) => ChooseIconColor(connected: true);
         chooseDisconnectedColor.Click += (_, _) => ChooseIconColor(connected: false);
         UpdateColorEditors();
         DpiChanged += (_, _) => UpdateColorEditors();
         TabControl tabs = new();
-        tabs.TabPages.Add(DialogLayout.Page("Tree", fields));
+        tabs.TabPages.Add(DialogLayout.Page("Tree", treeFields));
+        tabs.TabPages.Add(DialogLayout.Page("Colors", colorFields));
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
     }
 
