@@ -26,19 +26,31 @@ internal sealed class OptionsDialog : Form
     private readonly Label connectedColorValue = new()
     {
         AutoEllipsis = true,
-        Margin = new Padding(3, 7, 8, 3),
+        Margin = new Padding(3, 4, 8, 3),
         Size = new Size(145, 40),
         TextAlign = ContentAlignment.MiddleLeft
     };
     private readonly Label disconnectedColorValue = new()
     {
         AutoEllipsis = true,
-        Margin = new Padding(3, 7, 8, 3),
+        Margin = new Padding(3, 4, 8, 3),
         Size = new Size(145, 40),
         TextAlign = ContentAlignment.MiddleLeft
     };
-    private readonly Button chooseConnectedColor = new() { AccessibleName = "Choose active connection icon color", AutoSize = true, Text = "Choose..." };
-    private readonly Button chooseDisconnectedColor = new() { AccessibleName = "Choose inactive connection icon color", AutoSize = true, Text = "Choose..." };
+    private readonly Button chooseConnectedColor = new()
+    {
+        AccessibleName = "Choose active connection icon color",
+        AutoSize = true,
+        Margin = new Padding(3, 11, 3, 3),
+        Text = "Choose..."
+    };
+    private readonly Button chooseDisconnectedColor = new()
+    {
+        AccessibleName = "Choose inactive connection icon color",
+        AutoSize = true,
+        Margin = new Padding(3, 11, 3, 3),
+        Text = "Choose..."
+    };
     private int? connectedIconColorArgb;
     private int? disconnectedIconColorArgb;
 
