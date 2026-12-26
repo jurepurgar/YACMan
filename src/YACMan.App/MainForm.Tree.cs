@@ -253,7 +253,7 @@ public partial class MainForm
         }
 
         TreeNode? selected = connectionTree.SelectedNode;
-        connectionTree.BeginUpdate();
+        using IDisposable painting = connectionTree.SuspendPainting();
         reorderingTree = true;
         try
         {
@@ -264,7 +264,6 @@ public partial class MainForm
         finally
         {
             reorderingTree = false;
-            connectionTree.EndUpdate();
         }
     }
 

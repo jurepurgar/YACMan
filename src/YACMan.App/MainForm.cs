@@ -823,8 +823,7 @@ public partial class MainForm : Form
         HashSet<TreeSelection> expanded = [.. DescendantNodes(connectionTree.Nodes)
             .Where(node => node.IsExpanded && node.Tag is TreeSelection)
             .Select(node => (TreeSelection)node.Tag!)];
-        connectionTree.BeginUpdate();
-        try
+        using (connectionTree.SuspendPainting())
         {
             connectionTree.Nodes.Clear();
             foreach (RestoredConnectionFile file in workspace.Files)
@@ -867,10 +866,6 @@ public partial class MainForm : Form
             closeFileMenuItem.Enabled = hasFile;
             sessionManager.RetainErrors(DescendantNodes(connectionTree.Nodes).Select(node => node.Tag).OfType<TreeSelection>());
             ShowSelectedSession();
-        }
-        finally
-        {
-            connectionTree.EndUpdate();
         }
     }
 
