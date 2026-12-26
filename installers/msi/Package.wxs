@@ -1,20 +1,19 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="YACMan" Manufacturer="Jure Purgar" Version="$(var.YACManVersion)"
-		   UpgradeCode="{0EDC0D64-D0A3-4AB3-9223-84D75C0D581A}" Scope="perUserOrMachine">
-	<MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
-				  DowngradeErrorMessage="A newer version of YACMan is already installed." />
+	<Package Name="YACMan" Manufacturer="Jure Purgar" Version="$(var.YACManVersion)"
+			 UpgradeCode="{0EDC0D64-D0A3-4AB3-9223-84D75C0D581A}" Scope="perUserOrMachine">
+	<MajorUpgrade Schedule="afterInstallInitialize"
+					DowngradeErrorMessage="A newer version of YACMan is already installed." />
 	<MediaTemplate EmbedCab="yes" />
 	<ui:WixUI Id="WixUI_Minimal" />
 	<WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
 	<UIRef Id="YACManScopeUI" />
+	<Icon Id="YACManIcon.ico" SourceFile="..\..\src\YACMan.App\YACMan.ico" />
+	<Property Id="ARPPRODUCTICON" Value="YACManIcon.ico" />
 
 	<StandardDirectory Id="ProgramFiles64Folder">
 		<Directory Id="INSTALLFOLDER" Name="YACMan">
 		<Component Id="Application" Guid="{C1F203A1-7C03-4BDC-9E9B-4E1E2E9C07CD}">
-			<File Id="ApplicationExe" Source="$(var.PublishedExe)" Name="YACMan.exe" KeyPath="yes">
-			<Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="YACMan" Advertise="yes"
-						Description="YACMan connection manager" WorkingDirectory="INSTALLFOLDER" />
-			</File>
+			<File Id="ApplicationExe" Source="$(var.PublishedExe)" Name="YACMan.exe" KeyPath="yes" />
 		</Component>
 		<Component Id="License" Guid="{16D1D59B-2244-402F-AE3A-0C4EE9EB40DE}">
 			<File Source="$(var.LicenseFile)" Name="LICENSE.txt" KeyPath="yes" />
@@ -27,6 +26,12 @@
 		</Component>
 		</Directory>
 	</StandardDirectory>
-	<StandardDirectory Id="ProgramMenuFolder" />
-  </Package>
+	<StandardDirectory Id="ProgramMenuFolder">
+		<Component Id="StartMenuShortcutComponent" Guid="{3E8F7D93-4048-4A15-B0BF-A9D2D1A93384}">
+			<Shortcut Id="StartMenuShortcut" Name="YACMan" Target="[INSTALLFOLDER]YACMan.exe"
+						Description="YACMan connection manager" WorkingDirectory="INSTALLFOLDER" />
+			<RegistryValue Root="HKCU" Key="Software\YACMan\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+		</Component>
+	</StandardDirectory>
+	</Package>
 </Wix>

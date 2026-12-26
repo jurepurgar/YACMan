@@ -36,7 +36,7 @@ After publishing, build the MSI separately:
 
 The WiX project appears in the solution but is excluded from normal solution builds. The MSI build requires the published executable and does not publish it. It restores the pinned WiX 6 SDK using NuGet and writes `artifacts\installers\msi\win-x64\YACMan-<version>-win-x64.msi`. The MSI version is taken from the executable's `FileVersion` and matches the public release version. Windows Installer requires three version components within 255.255.65535, with a zero fourth file-version component. Increase the version for every release. WiX 6 binary releases are subject to the [Open Source Maintenance Fee terms](https://docs.firegiant.com/wix/osmf/); review them before use.
 
-For installation options, see the [user guide](user-guide.md#install-or-run-yacman). Rebuilt packages with the same three-part version replace each other, so don't reuse a release version for a different build. WiX validation reports `ICE61` because same-version replacement is enabled.
+For installation options, see the [user guide](user-guide.md#install-or-run-yacman). Same-version builds do not upgrade one another; uninstall the existing installation before testing a rebuilt MSI with the same three-part version. Otherwise Windows Installer may treat the builds as separate products. Do not reuse a release version for a different build.
 
 ### Build the MSIX package
 
