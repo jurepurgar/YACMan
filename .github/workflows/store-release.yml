@@ -68,7 +68,7 @@ jobs:
       - name: Build Store upload package
         run: .\scripts\build-msix.ps1 -Store
       - name: Set up Microsoft Store CLI
-        uses: microsoft/microsoft-store-apppublisher@v1.1
+        uses: microsoft/microsoft-store-apppublisher@v1.4
         with:
           version: v0.4.5
       - name: Configure Microsoft Store credentials
