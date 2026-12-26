@@ -4,7 +4,7 @@ This guide explains how to install and use YACMan. For an introduction, see the 
 
 ## Install or run YACMan
 
-YACMan is a Windows x64 application. Choose one of these options:
+YACMan is a Windows x64 application. It requires an x86-64-v2 compatible processor, including SSE4.2 and POPCNT support, as required by [.NET 11](https://learn.microsoft.com/dotnet/core/compatibility/jit/11/minimum-hardware-requirements). Choose one of these options:
 
 - Install from the [Microsoft Store](https://apps.microsoft.com/detail/9MWCNW2H2JMF).
 - Install with Windows Package Manager by running `winget install YACMan` in a terminal.

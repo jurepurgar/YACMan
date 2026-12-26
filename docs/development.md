@@ -8,7 +8,7 @@ YACMan supplies a custom `PSHost`/`PSHostRawUserInterface` for PowerShell remoti
 
 ## Build and publish
 
-Build on Windows with Visual Studio or Visual Studio Build Tools, MSBuild, the .NET desktop build tools, and the .NET 10 SDK or a compatible later SDK. The registered Windows RDP type library is needed to generate the interop wrappers. `dotnet build` cannot resolve COM references; use Visual Studio or the full .NET Framework version of MSBuild instead. From a Visual Studio Developer PowerShell:
+Build on Windows with Visual Studio or Visual Studio Build Tools, MSBuild, the .NET desktop build tools, and the .NET 11 SDK or a compatible later SDK. The registered Windows RDP type library is needed to generate the interop wrappers. `dotnet build` cannot resolve COM references; use Visual Studio or the full .NET Framework version of MSBuild instead. From a Visual Studio Developer PowerShell:
 
 ```powershell
 msbuild .\src\YACMan.App\YACMan.App.csproj -restore

@@ -10,7 +10,7 @@
             "request": "launch",
             "preLaunchTask": "build",
             // If you have changed target frameworks, make sure to update the program path.
-            "program": "${workspaceFolder}/src/YACMan.App/bin/Debug/net10.0-windows/win-x64/YACMan.App.dll",
+            "program": "${workspaceFolder}/src/YACMan.App/bin/Debug/net11.0-windows/win-x64/YACMan.dll",
             "args": [],
             "cwd": "${workspaceFolder}/src/YACMan.App",
             // For more information about the 'console' field, see https://aka.ms/VSCode-CS-LaunchJson-Console

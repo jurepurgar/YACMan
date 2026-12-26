@@ -25,11 +25,11 @@ This document records decisions and open questions. Each decision states its rea
 |---|----------|--------|
 | D1 | Project name is **YACMan**. The CLI/binary and package names are lowercase `yacman`. | Distinct from Microsoft marks, covers more than RDP, and keeps a nod to RDCMan. |
 | D2 | License is **MIT**. | Permissive, widely accepted, keeps the copyright notice with copies. |
-| D3 | Language and runtime are **C# on .NET 10**. | Current runtime, good Windows and COM support. |
+| D3 | Language and runtime are **C# on .NET 11**. | Current runtime, good Windows and COM support. |
 | D4 | UI toolkit is **WinForms**. | The RDP ActiveX control is hosted natively by `AxHost`, so there is no airspace, key-routing or DPI mismatch. It also matches the RDCMan look. |
 | D5 | RDP uses the **Microsoft RDP ActiveX client (`mstscax.dll`, `MsRdpClient`)**. | It is the supported client with full feature coverage (clipboard, drive redirection, smart sizing, multi-monitor). It is a system component, so it is called, not redistributed. |
 | D6 | Minimum supported OS is **Windows Server 2019 / Windows 10 1809**. The minimum RDP ActiveX class is **9**; support classes 9, 10 and 11, preferring the highest available. | Preserve compatibility while allowing newer client capabilities where available. |
-| D7 | Target `net10.0-windows`, `win-x64` only. | Windows only, one architecture to test. |
+| D7 | Target `net11.0-windows`, `win-x64` only. | Windows only, one architecture to test. |
 | D8 | The connection model is **protocol-agnostic**. RDP and SSH are two connection types behind one abstraction. | New types must be addable without changing the tree, storage or UI shell. See section 5. |
 | D9 | Use a standalone SkiaSharp terminal control with [XTerm.NET](https://github.com/tomlm/XTerm.NET) behind a replaceable engine interface. SSH uses SSH.NET. | The control is reusable independently of YACMan and its transport; a different engine can be adapted later. |
 | D10 | No code is copied from RDCMan, mRemoteNG or other managers. Behaviour is implemented from public documentation and observation. | Avoids licence and copyright issues. |
