@@ -715,7 +715,7 @@ public partial class MainForm : Form
         {
             if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id) || sessionManager.HasOperationsInFile(file.Document.Id)
                 || powerShellSessions.Keys.Any(item => item.FileId == file.Document.Id) || sshChildSessions.Keys.Any(item => item.FileId == file.Document.Id)
-                || HasPowerShellOperationsInFile(file.Document.Id))
+                || groupReconnectEntries.Any(item => item.FileId == file.Document.Id) || HasPowerShellOperationsInFile(file.Document.Id))
             {
                 MessageBox.Show(this, "Disconnect active servers and wait for pending connections in this file before closing it.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;

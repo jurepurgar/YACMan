@@ -14,9 +14,11 @@ public partial class MainForm
     private readonly ToolStripMenuItem reconnectItem = new("&Reconnect");
     private readonly ToolStripMenuItem disconnectItem = new("&Disconnect");
     private readonly ToolStripMenuItem connectGroupItem = new("&Connect group");
+    private readonly ToolStripMenuItem reconnectGroupItem = new("&Reconnect RDP sessions");
     private readonly ToolStripMenuItem disconnectGroupItem = new("&Disconnect group");
-    private readonly ToolStripMenuItem logoffGroupItem = new("Log &off group RDP sessions...");
+    private readonly ToolStripMenuItem logoffGroupItem = new("Log &off RDP sessions...");
     private bool groupOperationInProgress;
+    private readonly HashSet<TreeSelection> groupReconnectEntries = [];
     private readonly ToolStripMenuItem powerShellItem = new("New PowerShell session...");
     private readonly ToolStripMenuItem powerShellAsItem = new("New PowerShell session as...");
     private readonly ToolStripMenuItem sshSessionItem = new("New SSH session...");
@@ -36,10 +38,11 @@ public partial class MainForm
     private void InitializeTreeCommands()
     {
         treeMenu.Items.AddRange([connectItem, connectAsItem, powerShellItem, powerShellAsItem, sshSessionItem, sshSessionAsItem, listSessionsItem, logoffSessionItem, reconnectItem, disconnectItem,
-            connectGroupItem, disconnectGroupItem, logoffGroupItem, addGroupItem, addServerItem, quickConnectItem, removeQuickConnectItem, editItem, profilesItem, closeTreeFileItem, deleteItem]);
+            connectGroupItem, reconnectGroupItem, disconnectGroupItem, logoffGroupItem, addGroupItem, addServerItem, quickConnectItem, removeQuickConnectItem, editItem, profilesItem, closeTreeFileItem, deleteItem]);
         treeMenu.Opening += TreeMenu_Opening;
         connectItem.Click += ConnectItem_Click;
         connectGroupItem.Click += ConnectGroupItem_Click;
+        reconnectGroupItem.Click += ReconnectGroupItem_Click;
         disconnectGroupItem.Click += DisconnectGroupItem_Click;
         logoffGroupItem.Click += LogoffGroupItem_Click;
         connectAsItem.Click += async (_, _) => await ConnectAsAsync(AlternateConnection.Main);
@@ -114,7 +117,7 @@ public partial class MainForm
             return;
         }
         TreeSelection moved = new(destination.FileId, destination.GroupId, source.EntryId);
-        if (!sessionManager.CanMove(source, moved) || pendingPowerShellOperations.Contains(source) ||
+        if (groupReconnectEntries.Contains(source) || !sessionManager.CanMove(source, moved) || pendingPowerShellOperations.Contains(source) ||
             powerShellSessions.ContainsKey(moved) || sshChildSessions.ContainsKey(moved) ||
             (sshChildSessions.TryGetValue(source, out List<SshChildSessionState>? sshSessions) &&
                 sshSessions.Any(state => state.Connecting || state.Removing || !state.Manager.CanMove(source, moved))) ||
@@ -331,8 +334,9 @@ public partial class MainForm
         bool isGroup = selection.GroupId is not null && !isEntry;
         ConnectionGroup? group = isGroup ? SelectedFile()?.Document.FindGroup(selection.GroupId!.Value) : null;
         TreeSelection[] groupEntries = group is null ? [] : GetGroupEntries(selection.FileId, group);
-        connectGroupItem.Visible = disconnectGroupItem.Visible = logoffGroupItem.Visible = isGroup;
+        connectGroupItem.Visible = reconnectGroupItem.Visible = disconnectGroupItem.Visible = logoffGroupItem.Visible = isGroup;
         connectGroupItem.Enabled = !groupOperationInProgress && workspace is not null && secrets is not null && groupEntries.Any(CanConnectGroupEntry);
+        reconnectGroupItem.Enabled = !groupOperationInProgress && workspace is not null && secrets is not null && groupEntries.Any(HasConnectedRdpSession);
         disconnectGroupItem.Enabled = !groupOperationInProgress && groupEntries.Any(HasConnectedGroupSession);
         logoffGroupItem.Enabled = !groupOperationInProgress && groupEntries.Any(HasConnectedRdpSession);
         addGroupItem.Visible = child is null && (selection.GroupId is null || isGroup);
@@ -399,6 +403,56 @@ public partial class MainForm
         finally
         {
             groupOperationInProgress = false;
+        }
+    }
+
+    private async void ReconnectGroupItem_Click(object? sender, EventArgs e)
+    {
+        await ReconnectGroupAsync();
+    }
+
+    private async Task ReconnectGroupAsync()
+    {
+        if (groupOperationInProgress || workspace is null || secrets is null ||
+            connectionTree.SelectedNode?.Tag is not TreeSelection { GroupId: { } groupId, EntryId: null } selection ||
+            SelectedFile() is not { } file)
+        {
+            return;
+        }
+        var entries = GetGroupEntries(selection.FileId, file.Document.FindGroup(groupId))
+            .Select(entry => (Entry: entry, View: sessionManager.ConnectedRdpView(entry)))
+            .Where(item => item.View is not null).ToArray();
+        groupOperationInProgress = true;
+        groupReconnectEntries.UnionWith(entries.Select(item => item.Entry));
+        try
+        {
+            foreach (var item in entries)
+            {
+                TreeSelection entry = item.Entry;
+                if (!ReferenceEquals(item.View, sessionManager.ConnectedRdpView(entry)))
+                {
+                    continue;
+                }
+                if (!sessionManager.CanReconnect(entry))
+                {
+                    MessageBox.Show(this, $"{GetServerName(entry)}: wait for the current session operation to finish before reconnecting.",
+                        "Group reconnect", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                else if (!OfferRepairForMissingCredentials(entry, includeGateway: true) &&
+                    ReferenceEquals(item.View, sessionManager.ConnectedRdpView(entry)))
+                {
+                    await sessionManager.ReconnectAsync(entry, workspace, secrets, PromptForSecretAsync);
+                }
+            }
+        }
+        finally
+        {
+            groupReconnectEntries.Clear();
+            groupOperationInProgress = false;
+            foreach (var item in entries)
+            {
+                TryRemoveQuickConnectEntry(item.Entry);
+            }
         }
     }
 
@@ -688,7 +742,7 @@ public partial class MainForm
             powerShellSessions.GetValueOrDefault(selection)?.Any(state => state.Connected || (!state.CleanupPending && state.Error is null)) == true);
 
     private bool CanRemoveQuickConnect(TreeSelection selection) => quickConnectEntries.ContainsKey(selection) &&
-        !sessionManager.HasSession(selection) && !sessionManager.IsOperationInProgress(selection) &&
+        !groupReconnectEntries.Contains(selection) && !sessionManager.HasSession(selection) && !sessionManager.IsOperationInProgress(selection) &&
         !powerShellSessions.ContainsKey(selection) && !sshChildSessions.ContainsKey(selection);
 
     private void TryRemoveQuickConnectEntry(TreeSelection selection)
@@ -854,7 +908,7 @@ public partial class MainForm
     {
         HashSet<Guid> groupIds = [.. DescendantGroups(group).Select(item => item.Id)];
         return sessionManager.Selections.Concat(sessionManager.PendingOperations).Concat(powerShellSessions.Keys)
-            .Concat(sshChildSessions.Keys).Concat(pendingPowerShellOperations).Concat(quickConnectEntries.Keys)
+            .Concat(sshChildSessions.Keys).Concat(pendingPowerShellOperations).Concat(quickConnectEntries.Keys).Concat(groupReconnectEntries)
             .Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
                 (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }

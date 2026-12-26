@@ -67,6 +67,8 @@ internal sealed class SessionManager
     public bool HasRdpSession(TreeSelection selection) => GetSession(selection)?.View is RdpSessionView;
     public bool CanReconnect(TreeSelection selection) => GetSession(selection) is { View: RdpSessionView, Connected: true, CleanupPending: false, CleanupFailed: false }
         && !IsOperationInProgress(selection);
+    public RdpSessionView? ConnectedRdpView(TreeSelection selection) =>
+        GetSession(selection) is { View: RdpSessionView view, Connected: true } ? view : null;
 
     public bool CanMove(TreeSelection source, TreeSelection destination) =>
         !connections.ContainsKey(destination) && !IsOperationInProgress(source) &&
