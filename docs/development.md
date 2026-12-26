@@ -26,6 +26,10 @@ The single-file executable uses .NET's legacy all-content extraction mode so the
 
 The spike selects the highest available supported ActiveX class (11, 10, or 9) and shows its number. Building with a type library that lacks newer classes omits their wrappers; a newer runtime class cannot be used without its generated wrapper, and the app warns if it must use an older one. Build distributable binaries with a type library that includes all supported classes. Selecting a newer class does not yet enable its version-specific features.
 
+### Run tests
+
+The test projects use xUnit v3 and Microsoft Testing Platform. The repository's `global.json` selects the MTP runner for `dotnet test` with the .NET 10 SDK or later. Run an individual project with `dotnet test --project <path-to-test-project>`; Visual Studio Test Explorer can also discover and run the tests. The VSTest adapter remains available for compatibility with older test runners.
+
 ### Build the MSI installer
 
 After publishing, build the MSI separately:
