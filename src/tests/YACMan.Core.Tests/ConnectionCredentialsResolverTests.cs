@@ -36,9 +36,9 @@ public sealed class ConnectionCredentialsResolverTests
             prompts++;
             return ValueTask.FromResult<SecretValue?>(new SecretValue([1, 2]));
         }
-        using ResolvedCredentials? a = await resolver.ResolveAsync(Workspace(first), fileId, entryId, Prompt);
-        using ResolvedCredentials? b = await resolver.ResolveAsync(Workspace(first), fileId, entryId, Prompt);
-        using ResolvedCredentials? c = await resolver.ResolveAsync(Workspace(second), fileId, entryId, Prompt);
+        using ResolvedCredentials? a = await resolver.ResolveAsync(Workspace(first), fileId, entryId, Prompt, TestContext.Current.CancellationToken);
+        using ResolvedCredentials? b = await resolver.ResolveAsync(Workspace(first), fileId, entryId, Prompt, TestContext.Current.CancellationToken);
+        using ResolvedCredentials? c = await resolver.ResolveAsync(Workspace(second), fileId, entryId, Prompt, TestContext.Current.CancellationToken);
         Assert.Equal(2, prompts);
         Assert.Equal("first", a!.Username);
         Assert.Equal("first", b!.Username);
@@ -65,15 +65,13 @@ public sealed class ConnectionCredentialsResolverTests
         ConnectionCredentialsResolver resolver = new(store);
         static ValueTask<SecretValue?> Prompt(SecretPrompt prompt, CancellationToken token) => ValueTask.FromResult<SecretValue?>(new SecretValue([7]));
 
-        using ResolvedCredentials? a = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, profileOverride: new(global.Id));
-        using ResolvedCredentials? b = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, profileOverride: new(local.Id, fileId));
+        using ResolvedCredentials? a = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, cancellationToken: TestContext.Current.CancellationToken, profileOverride: new(global.Id));
+        using ResolvedCredentials? b = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, cancellationToken: TestContext.Current.CancellationToken, profileOverride: new(local.Id, fileId));
         Assert.Equal("global", a!.Username);
         Assert.Equal("file", b!.Username);
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt,
-            profileOverride: new(local.Id, Guid.NewGuid())));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt,
-            profileOverride: new(Guid.NewGuid())));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, cancellationToken: TestContext.Current.CancellationToken, profileOverride: new(local.Id, Guid.NewGuid())));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, cancellationToken: TestContext.Current.CancellationToken, profileOverride: new(Guid.NewGuid())));
     }
 
     [Fact]
@@ -94,13 +92,11 @@ public sealed class ConnectionCredentialsResolverTests
         ConnectionCredentialsResolver resolver = new(store);
         static ValueTask<SecretValue?> Cancel(SecretPrompt prompt, CancellationToken token) => ValueTask.FromResult<SecretValue?>(null);
 
-        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId, Cancel,
-            allowSshPrivateKey: true, profileOverride: new(key.Id, fileId));
+        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId, Cancel, cancellationToken: TestContext.Current.CancellationToken, allowSshPrivateKey: true, profileOverride: new(key.Id, fileId));
         Assert.Equal("sshuser", credentials!.Username);
         Assert.Equal("keyfile", credentials.PrivateKeyPath);
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Cancel,
-            profileOverride: new(key.Id, fileId)));
-        Assert.Null(await resolver.ResolveAsync(workspace, fileId, entryId, Cancel, profileOverride: new(password.Id, fileId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Cancel, cancellationToken: TestContext.Current.CancellationToken, profileOverride: new(key.Id, fileId)));
+        Assert.Null(await resolver.ResolveAsync(workspace, fileId, entryId, Cancel, cancellationToken: TestContext.Current.CancellationToken, profileOverride: new(password.Id, fileId)));
     }
 
     [Fact]
@@ -115,13 +111,10 @@ public sealed class ConnectionCredentialsResolverTests
             [new ConnectionGroup(Guid.NewGuid(), "Group", [new(entryId, "Server", ConnectionType.Rdp, "server", new(credentials: selection))])])]);
         ConnectionCredentialsResolver resolver = new(store);
         ValueTask<SecretValue?> Cancel(SecretPrompt prompt, CancellationToken token) => ValueTask.FromResult<SecretValue?>(null);
-        Assert.Null(await resolver.ResolveAsync(Workspace(new(null, direct)), fileId, entryId, Cancel));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(
-            Workspace(new(new(Guid.NewGuid()))), fileId, entryId, Cancel));
-        await Assert.ThrowsAsync<NotSupportedException>(async () => await resolver.ResolveAsync(
-            Workspace(new(null, laps: new("example.org", true))), fileId, entryId, Cancel));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(
-            Workspace(new(null, new(Guid.NewGuid(), fileId))), fileId, entryId, Cancel));
+        Assert.Null(await resolver.ResolveAsync(Workspace(new(null, direct)), fileId, entryId, Cancel, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(Workspace(new(new(Guid.NewGuid()))), fileId, entryId, Cancel, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<NotSupportedException>(async () => await resolver.ResolveAsync(Workspace(new(null, laps: new("example.org", true))), fileId, entryId, Cancel, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(Workspace(new(null, new(Guid.NewGuid(), fileId))), fileId, entryId, Cancel, TestContext.Current.CancellationToken));
     }
 
     private sealed record TestLookup(string? Domain, ExternalLookupIdentity? Identity);
@@ -152,8 +145,7 @@ public sealed class ConnectionCredentialsResolverTests
         FakeSource source = new();
         ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<TestLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
         List<string> stages = [];
-        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId,
-            (_, _) => ValueTask.FromResult<SecretValue?>(null), externalSourceStarting: id =>
+        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId, (_, _) => ValueTask.FromResult<SecretValue?>(null), cancellationToken: TestContext.Current.CancellationToken, externalSourceStarting: id =>
             {
                 Assert.Null(source.Target);
                 stages.Add(id);
@@ -181,8 +173,7 @@ public sealed class ConnectionCredentialsResolverTests
         FakeSource source = new();
         ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<TestLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
 
-        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId,
-            (_, _) => ValueTask.FromResult<SecretValue?>(null), profileOverride: new(profile.Id, fileId));
+        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId, (_, _) => ValueTask.FromResult<SecretValue?>(null), cancellationToken: TestContext.Current.CancellationToken, profileOverride: new(profile.Id, fileId));
 
         Assert.Equal("server", source.Target);
         Assert.Equal("admin", credentials!.Username);
@@ -203,8 +194,7 @@ public sealed class ConnectionCredentialsResolverTests
         ConnectionCredentialsResolver resolver = new(store, [new ExternalCredentialBinding<TestLookup>(source, (settings, identity) => new(((LapsSettings)settings).Domain, identity))]);
         List<string> stages = [];
 
-        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId,
-            (_, _) => ValueTask.FromResult<SecretValue?>(null), externalSourceStarting: id =>
+        using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace, fileId, entryId, (_, _) => ValueTask.FromResult<SecretValue?>(null), cancellationToken: TestContext.Current.CancellationToken, externalSourceStarting: id =>
             {
                 Assert.Null(source.Target);
                 stages.Add(id);
@@ -226,16 +216,15 @@ public sealed class ConnectionCredentialsResolverTests
         ConnectionCredentialsResolver resolver = new(store);
         static ValueTask<SecretValue?> FailPrompt(SecretPrompt prompt, CancellationToken token) => throw new Exception("Unexpected prompt");
         static void FailExternalSource(string sourceId) => throw new Exception("Unexpected external source");
-        using ResolvedCredentials? disabled = await resolver.ResolveAsync(new([file], new(credentials: new(new(Guid.NewGuid())))), fileId, entryId, FailPrompt,
-            externalSourceStarting: FailExternalSource);
+        using ResolvedCredentials? disabled = await resolver.ResolveAsync(new([file], new(credentials: new(new(Guid.NewGuid())))), fileId, entryId, FailPrompt, cancellationToken: TestContext.Current.CancellationToken, externalSourceStarting: FailExternalSource);
         Assert.NotNull(disabled);
         Assert.Null(disabled.Username);
         Assert.Null(disabled.Password);
         ConnectionDocument emptyFile = new(fileId, "File", [new(groupId, "Group", [new(entryId, "Server", ConnectionType.Rdp, "server")])]);
-        using ResolvedCredentials? empty = await resolver.ResolveAsync(new([emptyFile]), fileId, entryId, FailPrompt);
+        using ResolvedCredentials? empty = await resolver.ResolveAsync(new([emptyFile]), fileId, entryId, FailPrompt, TestContext.Current.CancellationToken);
         Assert.NotNull(empty);
         Assert.Null(empty.Password);
-        await Assert.ThrowsAsync<KeyNotFoundException>(async () => await resolver.ResolveAsync(new([file]), fileId, groupId, FailPrompt));
+        await Assert.ThrowsAsync<KeyNotFoundException>(async () => await resolver.ResolveAsync(new([file]), fileId, groupId, FailPrompt, TestContext.Current.CancellationToken));
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await resolver.ResolveAsync(new([file]), fileId, entryId, FailPrompt, cancellation.Token));
@@ -258,14 +247,14 @@ public sealed class ConnectionCredentialsResolverTests
             return ValueTask.FromResult<SecretValue?>(++prompts == 1 ? null : new SecretValue([42]));
         }
         store.Add(new(reference, SecretKind.GatewayToken, "Wrong kind", username: "user"));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, TestContext.Current.CancellationToken));
         store.Remove(reference);
         store.Add(new(reference, SecretKind.UsernamePassword, "Missing username"));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, TestContext.Current.CancellationToken));
         store.Remove(reference);
         store.Add(new(reference, SecretKind.UsernamePassword, "Unavailable", "missing", [1], "user"));
-        Assert.Null(await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
-        ResolvedCredentials credentials = (await resolver.ResolveAsync(workspace, fileId, entryId, Prompt))!;
+        Assert.Null(await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, TestContext.Current.CancellationToken));
+        ResolvedCredentials credentials = (await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, TestContext.Current.CancellationToken))!;
         ReadOnlyMemory<byte> borrowed = credentials.Password!.Bytes;
         Assert.Equal(42, borrowed.Span[0]);
         credentials.Dispose();
@@ -296,7 +285,7 @@ public sealed class ConnectionCredentialsResolverTests
             Assert.Equal(SecretPromptReason.NotSaved, prompt.Reason);
             return ValueTask.FromResult<SecretValue?>(new SecretValue([7]));
         }
-        using ResolvedCredentials? result = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt);
+        using ResolvedCredentials? result = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, TestContext.Current.CancellationToken);
         Assert.Equal("user", result!.Username);
         Assert.Equal(new byte[] { 7 }, result.Password!.Bytes.ToArray());
     }

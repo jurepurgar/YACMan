@@ -55,12 +55,12 @@ public sealed class RdpGatewayDirectTests : IDisposable
         }
         if (token)
         {
-            using SecretValue? value = await RdpGatewayCredentialsResolver.ResolveTokenAsync(session.Workspace, file.Id, settings, secrets, Prompt);
+            using SecretValue? value = await RdpGatewayCredentialsResolver.ResolveTokenAsync(session.Workspace, file.Id, settings, secrets, Prompt, TestContext.Current.CancellationToken);
             Assert.Equal("value", Encoding.UTF8.GetString(value!.Bytes.Span));
         }
         else
         {
-            using ResolvedCredentials? value = await RdpGatewayCredentialsResolver.ResolvePasswordAsync(session.Workspace, file.Id, settings, secrets, Prompt);
+            using ResolvedCredentials? value = await RdpGatewayCredentialsResolver.ResolvePasswordAsync(session.Workspace, file.Id, settings, secrets, Prompt, TestContext.Current.CancellationToken);
             Assert.Equal("gateway-user", value!.Username);
             Assert.Equal("domain", value.Domain);
             Assert.Equal("value", Encoding.UTF8.GetString(value.Password!.Bytes.Span));
@@ -89,14 +89,14 @@ public sealed class RdpGatewayDirectTests : IDisposable
         SecretReference reference = new(Guid.NewGuid(), fileId);
         RdpGatewaySettings settings = new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.DirectToken, directSecret: reference);
         ValueTask<SecretValue?> Cancel(SecretPrompt _, CancellationToken __) => ValueTask.FromResult<SecretValue?>(null);
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, fileId, settings, secrets, Cancel));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, fileId, settings, secrets, Cancel, TestContext.Current.CancellationToken));
         secrets.Add(new(reference, SecretKind.UsernamePassword, "Wrong", username: "user"));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, fileId, settings, secrets, Cancel));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, fileId, settings, secrets, Cancel, TestContext.Current.CancellationToken));
         secrets.Remove(reference);
         secrets.Add(new(reference, SecretKind.GatewayToken, "Token"));
-        Assert.Null(await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, fileId, settings, secrets, Cancel));
+        Assert.Null(await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, fileId, settings, secrets, Cancel, TestContext.Current.CancellationToken));
         RdpGatewaySettings foreign = new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.DirectToken, directSecret: new(Guid.NewGuid(), Guid.NewGuid()));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, fileId, foreign, secrets, Cancel));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolveTokenAsync(workspace, fileId, foreign, secrets, Cancel, TestContext.Current.CancellationToken));
         Assert.Throws<ArgumentException>(() => new ConnectionDocument(fileId, "File", [], new([foreign])));
         Assert.Throws<ArgumentException>(() => new ConnectionWorkspace([], new([settings])));
         Assert.Throws<ArgumentException>(() => new RdpGatewaySettings(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.DirectToken));

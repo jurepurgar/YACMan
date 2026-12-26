@@ -97,8 +97,8 @@ public sealed class SshPrivateKeyCredentialTests : IDisposable
         ConnectionCredentialsResolver resolver = new(store);
         foreach (Guid entryId in new[] { firstId, secondId })
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, NoPrompt));
-            using ResolvedCredentials? result = await resolver.ResolveAsync(workspace, fileId, entryId, NoPrompt, allowSshPrivateKey: true);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, NoPrompt, TestContext.Current.CancellationToken));
+            using ResolvedCredentials? result = await resolver.ResolveAsync(workspace, fileId, entryId, NoPrompt, cancellationToken: TestContext.Current.CancellationToken, allowSshPrivateKey: true);
             Assert.Equal("alice", result!.Username);
             Assert.Equal("domain", result.Domain);
             Assert.Equal(@"C:\keys\id_ed25519", result.PrivateKeyPath);
@@ -123,15 +123,15 @@ public sealed class SshPrivateKeyCredentialTests : IDisposable
             prompts++;
             return ValueTask.FromResult<SecretValue?>(prompts == 1 ? null : new SecretValue([7, 8]));
         }
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, TestContext.Current.CancellationToken));
         Assert.Equal(0, prompts);
-        Assert.Null(await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, allowSshPrivateKey: true));
-        using (ResolvedCredentials? prompted = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, allowSshPrivateKey: true))
+        Assert.Null(await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, cancellationToken: TestContext.Current.CancellationToken, allowSshPrivateKey: true));
+        using (ResolvedCredentials? prompted = await resolver.ResolveAsync(workspace, fileId, entryId, Prompt, cancellationToken: TestContext.Current.CancellationToken, allowSshPrivateKey: true))
         {
             Assert.Equal(new byte[] { 7, 8 }, prompted!.Password!.Bytes.ToArray());
             Assert.Equal(@"C:\keys\id_ed25519", prompted.PrivateKeyPath);
         }
-        using (ResolvedCredentials? cached = await resolver.ResolveAsync(workspace, fileId, entryId, NoPrompt, allowSshPrivateKey: true))
+        using (ResolvedCredentials? cached = await resolver.ResolveAsync(workspace, fileId, entryId, NoPrompt, cancellationToken: TestContext.Current.CancellationToken, allowSshPrivateKey: true))
         {
             Assert.Equal(new byte[] { 7, 8 }, cached!.Password!.Bytes.ToArray());
         }
@@ -139,7 +139,7 @@ public sealed class SshPrivateKeyCredentialTests : IDisposable
         store.Remove(reference);
         using SecretValue passphrase = new([9]);
         store.Add(store.Protect(reference, SecretKind.SshKeyFile, "Protected", "test", passphrase, "alice", privateKeyPath: "key", hasPassphrase: true));
-        using ResolvedCredentials? saved = await resolver.ResolveAsync(workspace, fileId, entryId, NoPrompt, allowSshPrivateKey: true);
+        using ResolvedCredentials? saved = await resolver.ResolveAsync(workspace, fileId, entryId, NoPrompt, cancellationToken: TestContext.Current.CancellationToken, allowSshPrivateKey: true);
         Assert.Equal(new byte[] { 9 }, saved!.Password!.Bytes.ToArray());
         Assert.Equal("key", saved.PrivateKeyPath);
         using CancellationTokenSource cancellation = new();
@@ -216,7 +216,7 @@ public sealed class SshPrivateKeyCredentialTests : IDisposable
         RdpGatewaySettings profile = new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.Profile, new(profileId));
         RdpGatewaySettings direct = new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.DirectPassword, directSecret: reference);
         Assert.Throws<InvalidOperationException>(() => RdpGatewayCredentialsResolver.ResolveProfile(workspace, fileId, profile, store));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolvePasswordAsync(workspace, fileId, profile, store, NoPrompt));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolvePasswordAsync(workspace, fileId, direct, store, NoPrompt));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolvePasswordAsync(workspace, fileId, profile, store, NoPrompt, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RdpGatewayCredentialsResolver.ResolvePasswordAsync(workspace, fileId, direct, store, NoPrompt, TestContext.Current.CancellationToken));
     }
 }

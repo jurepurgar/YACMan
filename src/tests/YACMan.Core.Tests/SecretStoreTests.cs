@@ -65,7 +65,7 @@ public class SecretStoreTests
         Assert.NotEqual(input.Bytes.ToArray(), ciphertext);
         ciphertext[0] = 0;
         store.Add(secret);
-        using SecretValue? resolved = await store.ResolveAsync(reference, NoPrompt);
+        using SecretValue? resolved = await store.ResolveAsync(reference, NoPrompt, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 1, 2, 3 }, resolved!.Bytes.ToArray());
         Assert.Equal("user", secret.Username);
         Assert.Equal("domain", secret.Domain);
@@ -87,8 +87,8 @@ public class SecretStoreTests
             Assert.Equal(SecretPromptReason.NotSaved, request.Reason);
             return ValueTask.FromResult<SecretValue?>(new SecretValue([4, 5]));
         }
-        using SecretValue? first = await store.ResolveAsync(reference, Prompt);
-        using SecretValue? second = await store.ResolveAsync(reference, Prompt);
+        using SecretValue? first = await store.ResolveAsync(reference, Prompt, TestContext.Current.CancellationToken);
+        using SecretValue? second = await store.ResolveAsync(reference, Prompt, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 4, 5 }, first!.Bytes.ToArray());
         Assert.Equal(new byte[] { 4, 5 }, second!.Bytes.ToArray());
         Assert.Equal(1, prompts);
@@ -111,10 +111,10 @@ public class SecretStoreTests
             Assert.Equal(SecretPromptReason.DecryptionFailed, request.Reason);
             Assert.Equal("The saved secret could not be decrypted.", request.Detail);
             return ValueTask.FromResult<SecretValue?>(new SecretValue([6]));
-        });
+        }, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 6 }, value!.Bytes.ToArray());
         Assert.Equal(original, Assert.Single(store.Snapshot()).GetCiphertext());
-        using SecretValue? cached = await store.ResolveAsync(reference, NoPrompt);
+        using SecretValue? cached = await store.ResolveAsync(reference, NoPrompt, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 6 }, cached!.Bytes.ToArray());
     }
 
@@ -130,7 +130,7 @@ public class SecretStoreTests
             Assert.Equal(SecretPromptReason.ProviderUnavailable, request.Reason);
             Assert.Contains("future", request.Detail);
             return ValueTask.FromResult<SecretValue?>(null);
-        });
+        }, TestContext.Current.CancellationToken);
         Assert.Null(result);
         Assert.Equal(new byte[] { 7 }, Assert.Single(store.Snapshot()).GetCiphertext());
     }
@@ -143,8 +143,7 @@ public class SecretStoreTests
         SecretReference reference = Reference();
         store.Add(new(reference, SecretKind.UsernamePassword, "Account"));
         SecretValue prompted = new([1]);
-        await Assert.ThrowsAsync<SecretProtectionException>(async () => await store.ResolveAsync(reference,
-            (request, token) => ValueTask.FromResult<SecretValue?>(prompted)));
+        await Assert.ThrowsAsync<SecretProtectionException>(async () => await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(prompted), TestContext.Current.CancellationToken));
         Assert.Throws<ObjectDisposedException>(() => prompted.Bytes);
         provider.FailProtect = false;
         int prompts = 0;
@@ -152,7 +151,7 @@ public class SecretStoreTests
         {
             prompts++;
             return ValueTask.FromResult<SecretValue?>(null);
-        });
+        }, TestContext.Current.CancellationToken);
         Assert.Null(result);
         Assert.Equal(1, prompts);
         using CancellationTokenSource cancellation = new();
@@ -177,9 +176,9 @@ public class SecretStoreTests
             await release.Task;
             return new SecretValue([3, 4]);
         }
-        Task<SecretValue?> first = store.ResolveAsync(reference, Prompt).AsTask();
+        Task<SecretValue?> first = store.ResolveAsync(reference, Prompt, TestContext.Current.CancellationToken).AsTask();
         await entered.Task;
-        Task<SecretValue?> second = store.ResolveAsync(reference, Prompt).AsTask();
+        Task<SecretValue?> second = store.ResolveAsync(reference, Prompt, TestContext.Current.CancellationToken).AsTask();
         release.SetResult();
         using SecretValue? firstValue = await first;
         using SecretValue? secondValue = await second;
@@ -204,7 +203,7 @@ public class SecretStoreTests
         }, cancellation.Token));
         Assert.Throws<ObjectDisposedException>(() => entered.Bytes);
         Assert.Equal(0, provider.ProtectCount);
-        Assert.Null(await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(null)));
+        Assert.Null(await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(null), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -214,11 +213,11 @@ public class SecretStoreTests
         using SecretStore store = new([], provider);
         SecretReference reference = Reference();
         store.Add(new(reference, SecretKind.UsernamePassword, "Account"));
-        using SecretValue? value = await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(new([1])));
+        using SecretValue? value = await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(new([1])), TestContext.Current.CancellationToken);
         store.Remove(reference);
-        await Assert.ThrowsAsync<KeyNotFoundException>(async () => await store.ResolveAsync(reference, NoPrompt));
+        await Assert.ThrowsAsync<KeyNotFoundException>(async () => await store.ResolveAsync(reference, NoPrompt, TestContext.Current.CancellationToken));
         store.Add(new(reference, SecretKind.UsernamePassword, "Account"));
-        Assert.Null(await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(null)));
+        Assert.Null(await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(null), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -248,9 +247,9 @@ public class SecretStoreTests
         {
             Assert.Equal(SecretPromptReason.DecryptionFailed, request.Reason);
             return ValueTask.FromResult<SecretValue?>(new SecretValue([4, 5]));
-        });
+        }, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 4, 5 }, value!.Bytes.ToArray());
-        using SecretValue? cached = await store.ResolveAsync(reference, NoPrompt);
+        using SecretValue? cached = await store.ResolveAsync(reference, NoPrompt, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 4, 5 }, cached!.Bytes.ToArray());
         Assert.Equal(ciphertext, Assert.Single(store.Snapshot()).GetCiphertext());
     }
@@ -269,7 +268,7 @@ public class SecretStoreTests
         ProtectedSecret secret = store.Protect(Reference(), SecretKind.UsernamePassword, "Account", dpapi.Id, input);
         Assert.NotEqual(input.Bytes.ToArray(), secret.GetCiphertext());
         store.Add(secret);
-        using SecretValue? result = await store.ResolveAsync(secret.Reference, NoPrompt);
+        using SecretValue? result = await store.ResolveAsync(secret.Reference, NoPrompt, TestContext.Current.CancellationToken);
         Assert.Equal(input.Bytes.ToArray(), result!.Bytes.ToArray());
         byte[] broken = secret.GetCiphertext()!;
         CryptographicOperations.ZeroMemory(broken);

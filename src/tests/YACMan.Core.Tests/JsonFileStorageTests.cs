@@ -387,8 +387,7 @@ public sealed class JsonFileStorageTests : IDisposable
         ProtectedSecret encrypted = secrets.Protect(persistent, SecretKind.UsernamePassword, "Saved", protector.Id, value);
         secrets.Add(encrypted);
         secrets.Add(new(memoryOnly, SecretKind.GatewayToken, "Session"));
-        using SecretValue? prompted = await secrets.ResolveAsync(memoryOnly,
-            (request, token) => ValueTask.FromResult<SecretValue?>(new SecretValue("session-only-token"u8)));
+        using SecretValue? prompted = await secrets.ResolveAsync(memoryOnly, (request, token) => ValueTask.FromResult<SecretValue?>(new SecretValue("session-only-token"u8)), TestContext.Current.CancellationToken);
         string path = PathFor("global.json");
         storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], secrets.Snapshot()), new([])));
         string json = File.ReadAllText(path);
@@ -403,7 +402,7 @@ public sealed class JsonFileStorageTests : IDisposable
             restored.Add(record);
         }
 
-        using SecretValue? roundTrip = await restored.ResolveAsync(persistent, (request, token) => throw new InvalidOperationException("Unexpected prompt."));
+        using SecretValue? roundTrip = await restored.ResolveAsync(persistent, (request, token) => throw new InvalidOperationException("Unexpected prompt."), TestContext.Current.CancellationToken);
         Assert.Equal(value.Bytes.ToArray(), roundTrip!.Bytes.ToArray());
     }
 

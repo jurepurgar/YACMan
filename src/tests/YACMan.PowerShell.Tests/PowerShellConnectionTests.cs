@@ -58,12 +58,12 @@ public sealed class PowerShellConnectionTests
         await using PowerShellConnection connection = CreateConnection();
         PSCommand set = new();
         set.AddScript("$global:YacManTestValue = 41");
-        PowerShellCommandResult first = await connection.InvokeAsync(set);
+        PowerShellCommandResult first = await connection.InvokeAsync(set, TestContext.Current.CancellationToken);
         Assert.Empty(first.Errors);
 
         PSCommand get = new();
         get.AddScript("$global:YacManTestValue + 1; Write-Error 'expected error'; Write-Warning 'expected warning'");
-        PowerShellCommandResult result = await connection.InvokeAsync(get);
+        PowerShellCommandResult result = await connection.InvokeAsync(get, TestContext.Current.CancellationToken);
         Assert.Equal(42, result.Output.Single().BaseObject);
         Assert.Contains("expected error", result.Errors.Single().ToString());
         Assert.Contains("expected warning", result.Warnings.Single().Message);
@@ -75,7 +75,7 @@ public sealed class PowerShellConnectionTests
         await using PowerShellConnection connection = CreateConnection();
         PSCommand command = new();
         command.AddCommand("Write-Output").AddParameter("InputObject", "$(throw 'must not execute')");
-        PowerShellCommandResult result = await connection.InvokeAsync(command);
+        PowerShellCommandResult result = await connection.InvokeAsync(command, TestContext.Current.CancellationToken);
         Assert.Equal("$(throw 'must not execute')", result.Output.Single().BaseObject);
         Assert.Empty(result.Errors);
     }
@@ -91,7 +91,7 @@ public sealed class PowerShellConnectionTests
         Task<PowerShellCommandResult> running = connection.InvokeAsync(command, cancellation.Token);
         try
         {
-            Assert.True(started.Wait(TimeSpan.FromSeconds(10)), "The command did not start.");
+            Assert.True(started.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "The command did not start.");
         }
         finally
         {
@@ -100,7 +100,7 @@ public sealed class PowerShellConnectionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
         PSCommand next = new();
         next.AddScript("42");
-        Assert.Equal(42, (await connection.InvokeAsync(next)).Output.Single().BaseObject);
+        Assert.Equal(42, (await connection.InvokeAsync(next, TestContext.Current.CancellationToken)).Output.Single().BaseObject);
     }
 
     [Fact]
@@ -114,6 +114,6 @@ public sealed class PowerShellConnectionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connection.InvokeAsync(command, cancellation.Token));
         await connection.DisposeAsync();
         await connection.DisposeAsync();
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => connection.InvokeAsync(command));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => connection.InvokeAsync(command, TestContext.Current.CancellationToken));
     }
 }

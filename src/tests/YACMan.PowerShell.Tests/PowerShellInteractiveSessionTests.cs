@@ -53,7 +53,7 @@ public sealed class PowerShellInteractiveSessionTests
         session.Send("Write-Error 'expected interactive error'\r");
         await WaitForAsync(() => string.Concat(output).Contains("expected interactive error"));
         session.Send("exit\r");
-        Assert.Null(await exited.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Null(await exited.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
     }
 
     [Fact]

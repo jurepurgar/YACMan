@@ -22,7 +22,7 @@ public sealed class SshPrivateKeyTransportTests
         string path = Path.GetTempFileName();
         try
         {
-            await File.WriteAllTextAsync(path, key);
+            await File.WriteAllTextAsync(path, key, TestContext.Current.CancellationToken);
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
             TcpListener listener = new(IPAddress.Loopback, 0);
             listener.Start();
@@ -55,14 +55,13 @@ public sealed class SshPrivateKeyTransportTests
         string path = Path.GetTempFileName();
         try
         {
-            await File.WriteAllTextAsync(path, key);
+            await File.WriteAllTextAsync(path, key, TestContext.Current.CancellationToken);
             TcpListener listener = new(IPAddress.Loopback, 0);
             listener.Start();
             try
             {
                 int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                Exception error = await Assert.ThrowsAnyAsync<Exception>(() => SshSession.ConnectWithPrivateKeyAsync("127.0.0.1", port,
-                    "test", path, Encoding.UTF8.GetBytes("wrong passphrase"), 80, 24, RejectHostKey));
+                Exception error = await Assert.ThrowsAnyAsync<Exception>(() => SshSession.ConnectWithPrivateKeyAsync("127.0.0.1", port, "test", path, Encoding.UTF8.GetBytes("wrong passphrase"), 80, 24, RejectHostKey, TestContext.Current.CancellationToken));
                 Assert.IsNotType<SocketException>(error);
                 Assert.False(listener.Pending());
             }
@@ -81,8 +80,7 @@ public sealed class SshPrivateKeyTransportTests
     public async Task MissingPrivateKeyFileIsReported()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        await Assert.ThrowsAsync<FileNotFoundException>(() => SshSession.ConnectWithPrivateKeyAsync("127.0.0.1", 22,
-            "test", path, null, 80, 24, RejectHostKey));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => SshSession.ConnectWithPrivateKeyAsync("127.0.0.1", 22, "test", path, null, 80, 24, RejectHostKey, TestContext.Current.CancellationToken));
     }
 
     private static SshHostKeyDecision RejectHostKey(SshHostKey key) => new(SshHostKeyStatus.Unknown, null, null);
