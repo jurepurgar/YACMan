@@ -369,6 +369,29 @@ public sealed class WorkspaceSessionTests : IDisposable
     }
 
     [Fact]
+    public void ResettingEachTreeIconColorPersistsWithoutChangingTheOther()
+    {
+        string path = PathFor("reset-options.json");
+        const int connectedColor = unchecked((int)0xFF2468AC);
+        const int disconnectedColor = unchecked((int)0xFF8B5E3C);
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        session.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor);
+
+        session.UpdateOptions(ServerSortOrder.Status, null, disconnectedColor);
+        GlobalData firstReset = storage.LoadApplication(path).Settings;
+        Assert.Null(firstReset.ConnectedIconColorArgb);
+        Assert.Equal(disconnectedColor, firstReset.DisconnectedIconColorArgb);
+        Assert.Equal(ServerSortOrder.Status, firstReset.ServerSortOrder);
+
+        session.UpdateOptions(ServerSortOrder.Status, connectedColor, null);
+        GlobalData secondReset = storage.LoadApplication(path).Settings;
+        Assert.Equal(connectedColor, secondReset.ConnectedIconColorArgb);
+        Assert.Null(secondReset.DisconnectedIconColorArgb);
+        Assert.Equal(ServerSortOrder.Status, secondReset.ServerSortOrder);
+    }
+
+    [Fact]
     public void GlobalCredentialUpdateIsPersistentAndFailedSaveLeavesStateUnchanged()
     {
         string path = PathFor("global-credentials.json");

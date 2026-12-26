@@ -5,24 +5,10 @@ namespace YACMan.App;
 internal sealed class OptionsDialog : Form
 {
     private readonly ComboBox sortOrder = new() { DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly PictureBox connectedColorPreview = new()
-    {
-        AccessibleDescription = "Preview of the active connection icon color.",
-        AccessibleName = "Active connection icon color preview",
-        AccessibleRole = AccessibleRole.Graphic,
-        Margin = new Padding(3, 4, 3, 3),
-        Size = new Size(40, 40),
-        SizeMode = PictureBoxSizeMode.CenterImage
-    };
-    private readonly PictureBox disconnectedColorPreview = new()
-    {
-        AccessibleDescription = "Preview of the inactive connection icon color.",
-        AccessibleName = "Inactive connection icon color preview",
-        AccessibleRole = AccessibleRole.Graphic,
-        Margin = new Padding(3, 4, 3, 3),
-        Size = new Size(40, 40),
-        SizeMode = PictureBoxSizeMode.CenterImage
-    };
+    private readonly PictureBox connectedRdpPreview = CreatePreview("Active RDP icon color preview");
+    private readonly PictureBox connectedSshPreview = CreatePreview("Active SSH icon color preview");
+    private readonly PictureBox disconnectedRdpPreview = CreatePreview("Inactive RDP icon color preview");
+    private readonly PictureBox disconnectedSshPreview = CreatePreview("Inactive SSH icon color preview");
     private readonly Label connectedColorValue = new()
     {
         AutoEllipsis = true,
@@ -51,6 +37,20 @@ internal sealed class OptionsDialog : Form
         Margin = new Padding(3, 11, 3, 3),
         Text = "Choose..."
     };
+    private readonly Button resetConnectedColor = new()
+    {
+        AccessibleName = "Reset active connection icon color to default",
+        AutoSize = true,
+        Margin = new Padding(3, 11, 3, 3),
+        Text = "Reset"
+    };
+    private readonly Button resetDisconnectedColor = new()
+    {
+        AccessibleName = "Reset inactive connection icon color to default",
+        AutoSize = true,
+        Margin = new Padding(3, 11, 3, 3),
+        Text = "Reset"
+    };
     private int? connectedIconColorArgb;
     private int? disconnectedIconColorArgb;
 
@@ -69,12 +69,14 @@ internal sealed class OptionsDialog : Form
         TableLayoutPanel treeFields = DialogLayout.Fields();
         DialogLayout.AddRow(treeFields, "Server sort order:", sortOrder);
         TableLayoutPanel colorFields = DialogLayout.Fields();
-        DialogLayout.AddRow(colorFields, "Active icon color:", CreateColorEditor(connectedColorPreview, connectedColorValue,
-            chooseConnectedColor));
-        DialogLayout.AddRow(colorFields, "Inactive icon color:", CreateColorEditor(disconnectedColorPreview, disconnectedColorValue,
-            chooseDisconnectedColor));
+        DialogLayout.AddRow(colorFields, "Active icon color:", CreateColorEditor(connectedRdpPreview, connectedSshPreview,
+            connectedColorValue, chooseConnectedColor, resetConnectedColor));
+        DialogLayout.AddRow(colorFields, "Inactive icon color:", CreateColorEditor(disconnectedRdpPreview, disconnectedSshPreview,
+            disconnectedColorValue, chooseDisconnectedColor, resetDisconnectedColor));
         chooseConnectedColor.Click += (_, _) => ChooseIconColor(connected: true);
         chooseDisconnectedColor.Click += (_, _) => ChooseIconColor(connected: false);
+        resetConnectedColor.Click += (_, _) => SetIconColor(connected: true, null);
+        resetDisconnectedColor.Click += (_, _) => SetIconColor(connected: false, null);
         UpdateColorEditors();
         DpiChanged += (_, _) => UpdateColorEditors();
         TabControl tabs = new();
@@ -87,7 +89,16 @@ internal sealed class OptionsDialog : Form
     public int? ConnectedIconColorArgb => connectedIconColorArgb;
     public int? DisconnectedIconColorArgb => disconnectedIconColorArgb;
 
-    private static FlowLayoutPanel CreateColorEditor(PictureBox preview, Label value, Button choose)
+    private static PictureBox CreatePreview(string accessibleName) => new()
+    {
+        AccessibleName = accessibleName,
+        AccessibleRole = AccessibleRole.Graphic,
+        Margin = new Padding(3, 4, 3, 3),
+        Size = new Size(40, 40),
+        SizeMode = PictureBoxSizeMode.CenterImage
+    };
+
+    private static FlowLayoutPanel CreateColorEditor(PictureBox rdpPreview, PictureBox sshPreview, Label value, Button choose, Button reset)
     {
         FlowLayoutPanel editor = new()
         {
@@ -97,9 +108,11 @@ internal sealed class OptionsDialog : Form
             Margin = Padding.Empty,
             WrapContents = false
         };
-        editor.Controls.Add(preview);
+        editor.Controls.Add(rdpPreview);
+        editor.Controls.Add(sshPreview);
         editor.Controls.Add(value);
         editor.Controls.Add(choose);
+        editor.Controls.Add(reset);
         return editor;
     }
 
@@ -116,42 +129,57 @@ internal sealed class OptionsDialog : Form
         {
             return;
         }
+        SetIconColor(connected, dialog.Color.ToArgb());
+    }
+
+    private void SetIconColor(bool connected, int? colorArgb)
+    {
         if (connected)
         {
-            connectedIconColorArgb = dialog.Color.ToArgb();
+            connectedIconColorArgb = colorArgb;
         }
         else
         {
-            disconnectedIconColorArgb = dialog.Color.ToArgb();
+            disconnectedIconColorArgb = colorArgb;
         }
         UpdateColorEditors();
     }
 
     private void UpdateColorEditors()
     {
-        UpdateColorEditor(connectedColorPreview, connectedColorValue, connectedIconColorArgb, connected: true);
-        UpdateColorEditor(disconnectedColorPreview, disconnectedColorValue, disconnectedIconColorArgb, connected: false);
+        UpdateColorEditor(connectedRdpPreview, connectedSshPreview, connectedColorValue, resetConnectedColor, connectedIconColorArgb, connected: true);
+        UpdateColorEditor(disconnectedRdpPreview, disconnectedSshPreview, disconnectedColorValue, resetDisconnectedColor, disconnectedIconColorArgb, connected: false);
     }
 
-    private void UpdateColorEditor(PictureBox preview, Label value, int? colorArgb, bool connected)
+    private void UpdateColorEditor(PictureBox rdpPreview, PictureBox sshPreview, Label value, Button reset, int? colorArgb, bool connected)
     {
-        Image? previous = preview.Image;
-        preview.Image = TreeIcons.CreateEntryPreview(DeviceDpi, connected, connectedIconColorArgb, disconnectedIconColorArgb);
-        previous?.Dispose();
+        UpdatePreview(rdpPreview, ConnectionType.Rdp, connected);
+        UpdatePreview(sshPreview, ConnectionType.Ssh, connected);
         Color color = colorArgb is { } argb
             ? Color.FromArgb(argb)
             : connected ? TreeIcons.DefaultConnectedColor : TreeIcons.DefaultDisconnectedColor;
         string colorName = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
         value.Text = colorArgb is null ? $"{colorName} (default)" : colorName;
-        preview.AccessibleDescription = value.Text;
+        rdpPreview.AccessibleDescription = value.Text;
+        sshPreview.AccessibleDescription = value.Text;
+        reset.Enabled = colorArgb is not null;
+    }
+
+    private void UpdatePreview(PictureBox preview, ConnectionType type, bool connected)
+    {
+        Image? previous = preview.Image;
+        preview.Image = TreeIcons.CreateEntryPreview(DeviceDpi, type, connected, connectedIconColorArgb, disconnectedIconColorArgb);
+        previous?.Dispose();
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            DisposePreview(connectedColorPreview);
-            DisposePreview(disconnectedColorPreview);
+            DisposePreview(connectedRdpPreview);
+            DisposePreview(connectedSshPreview);
+            DisposePreview(disconnectedRdpPreview);
+            DisposePreview(disconnectedSshPreview);
         }
         base.Dispose(disposing);
     }

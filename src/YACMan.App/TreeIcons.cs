@@ -31,12 +31,12 @@ internal sealed class TreeIcons : IDisposable
         }
     }
 
-    public static Bitmap CreateEntryPreview(int dpi, bool connected, int? connectedIconColorArgb, int? disconnectedIconColorArgb)
+    public static Bitmap CreateEntryPreview(int dpi, ConnectionType type, bool connected, int? connectedIconColorArgb, int? disconnectedIconColorArgb)
     {
         int size = Math.Clamp((int)Math.Round(20.0 * dpi / 96), 1, 256);
         Color connectedColor = ResolveColor(connectedIconColorArgb, DefaultConnectedColor);
         Color disconnectedColor = ResolveColor(disconnectedIconColorArgb, DefaultDisconnectedColor);
-        return CreateBitmap(size, graphics => DrawEntry(graphics, ConnectionType.Rdp, connected, connectedColor, disconnectedColor));
+        return CreateBitmap(size, graphics => DrawEntry(graphics, type, connected, connectedColor, disconnectedColor));
     }
 
     public static string GroupKey(GroupColor? color) => $"group-{color?.ToString() ?? "default"}";
