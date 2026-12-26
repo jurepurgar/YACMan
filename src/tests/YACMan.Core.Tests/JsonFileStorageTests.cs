@@ -24,14 +24,25 @@ public sealed class JsonFileStorageTests : IDisposable
     public void ServerSortOrderRoundTripsDefaultsForOlderFilesAndRejectsInvalidValues()
     {
         string path = PathFor("application.json");
-        ApplicationData state = new(new(SettingsOverrides.Empty, [], [], serverSortOrder: ServerSortOrder.Status), new([]));
+        const int connectedColor = unchecked((int)0xFF2468AC);
+        const int disconnectedColor = unchecked((int)0xFF8B5E3C);
+        ApplicationData state = new(new(SettingsOverrides.Empty, [], [], serverSortOrder: ServerSortOrder.Status,
+            connectedIconColorArgb: connectedColor, disconnectedIconColorArgb: disconnectedColor), new([]));
         storage.SaveApplication(path, state);
-        Assert.Equal(ServerSortOrder.Status, storage.LoadApplication(path).Settings.ServerSortOrder);
+        GlobalData loaded = storage.LoadApplication(path).Settings;
+        Assert.Equal(ServerSortOrder.Status, loaded.ServerSortOrder);
+        Assert.Equal(connectedColor, loaded.ConnectedIconColorArgb);
+        Assert.Equal(disconnectedColor, loaded.DisconnectedIconColorArgb);
 
         JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
         node["settings"]!.AsObject().Remove("serverSortOrder");
+        node["settings"]!.AsObject().Remove("connectedIconColorArgb");
+        node["settings"]!.AsObject().Remove("disconnectedIconColorArgb");
         File.WriteAllText(path, node.ToJsonString());
-        Assert.Equal(ServerSortOrder.Name, storage.LoadApplication(path).Settings.ServerSortOrder);
+        GlobalData defaults = storage.LoadApplication(path).Settings;
+        Assert.Equal(ServerSortOrder.Name, defaults.ServerSortOrder);
+        Assert.Null(defaults.ConnectedIconColorArgb);
+        Assert.Null(defaults.DisconnectedIconColorArgb);
 
         node["settings"]!["serverSortOrder"] = "Invalid";
         string invalid = node.ToJsonString();

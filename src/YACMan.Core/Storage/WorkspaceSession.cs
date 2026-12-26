@@ -49,6 +49,8 @@ public sealed class WorkspaceSession
     }
     public SessionData Session => sessionData;
     public ServerSortOrder ServerSortOrder => global.ServerSortOrder;
+    public int? ConnectedIconColorArgb => global.ConnectedIconColorArgb;
+    public int? DisconnectedIconColorArgb => global.DisconnectedIconColorArgb;
     public Func<SessionData>? CaptureSession { get; set; }
 
     public bool IsDirty(Guid fileId)
@@ -396,7 +398,8 @@ public sealed class WorkspaceSession
         HashSet<SecretReference> removed = [.. DirectReferences(global.Defaults).Where(reference => !retained.Contains(reference))];
         ProtectedSecret[] snapshot = [.. secrets.Snapshot().Where(secret => secret.Reference.FileId is null)];
         ProtectedSecret[] next = [.. snapshot.Where(secret => !removed.Contains(secret.Reference)), .. additions];
-        GlobalData updated = new(defaults, global.Profiles, next, global.HostKeys, global.ServerSortOrder);
+        GlobalData updated = new(defaults, global.Profiles, next, global.HostKeys, global.ServerSortOrder,
+            global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb);
         secrets.AddRange(additions);
         try
         {
@@ -417,13 +420,17 @@ public sealed class WorkspaceSession
         global = updated;
     }
 
-    public void UpdateServerSortOrder(ServerSortOrder sortOrder)
+    public void UpdateOptions(ServerSortOrder sortOrder, int? connectedIconColorArgb, int? disconnectedIconColorArgb)
     {
         GlobalData updated = new(global.Defaults, global.Profiles,
-            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, sortOrder);
+            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, sortOrder,
+            connectedIconColorArgb, disconnectedIconColorArgb);
         SaveApplication(updated);
         global = updated;
     }
+
+    public void UpdateServerSortOrder(ServerSortOrder sortOrder) =>
+        UpdateOptions(sortOrder, global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb);
 
     public void SaveProfile(Guid? fileId, CredentialProfile profile, ProtectedSecret? newSecret = null)
     {
@@ -512,7 +519,8 @@ public sealed class WorkspaceSession
             next = [.. next, newSecret];
         }
 
-        GlobalData updated = new(global.Defaults, profiles, next, global.HostKeys, global.ServerSortOrder);
+        GlobalData updated = new(global.Defaults, profiles, next, global.HostKeys, global.ServerSortOrder,
+            global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb);
         SaveApplication(updated);
         if (newSecret is not null)
         {
@@ -528,7 +536,8 @@ public sealed class WorkspaceSession
     }
 
     public void SaveApplication() => SaveApplication(new GlobalData(global.Defaults, global.Profiles,
-        secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, global.ServerSortOrder));
+        secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, global.ServerSortOrder,
+        global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb));
 
     public SshHostKeyDecision EvaluateHostKey(Guid fileId, SshHostKey presented) =>
         SshHostKeyPolicy.Evaluate(presented, Find(fileId).HostKeys, global.HostKeys);
@@ -583,7 +592,8 @@ public sealed class WorkspaceSession
         }
         SshHostKey[] globalKeys = [.. existingGlobalKeys.Where(item => !item.IsSameEndpoint(key)), key];
         GlobalData updated = new(global.Defaults, global.Profiles,
-            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), globalKeys, global.ServerSortOrder);
+            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), globalKeys, global.ServerSortOrder,
+            global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb);
         SaveApplication(updated);
         global = updated;
     }

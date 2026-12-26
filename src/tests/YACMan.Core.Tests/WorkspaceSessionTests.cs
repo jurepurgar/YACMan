@@ -333,24 +333,38 @@ public sealed class WorkspaceSessionTests : IDisposable
     }
 
     [Fact]
-    public void ServerSortOrderIsSavedAndSurvivesOtherGlobalUpdatesAndFailedSave()
+    public void TreeOptionsAreSavedAndSurviveOtherGlobalUpdatesAndFailedSave()
     {
         string path = PathFor("options.json");
+        const int connectedColor = unchecked((int)0xFF2468AC);
+        const int disconnectedColor = unchecked((int)0xFF8B5E3C);
         using SecretStore secrets = NewStore();
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
         Assert.Equal(ServerSortOrder.Name, session.ServerSortOrder);
+        session.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor);
+        session.UpdateServerSortOrder(ServerSortOrder.Name);
+        Assert.Equal(connectedColor, session.ConnectedIconColorArgb);
+        Assert.Equal(disconnectedColor, session.DisconnectedIconColorArgb);
         session.UpdateServerSortOrder(ServerSortOrder.Status);
         session.UpdateGlobalSettings(SettingsOverrides.Empty);
         session.SaveProfile(null, new CredentialProfile(Guid.NewGuid(), "Profile", null));
         session.SaveApplication();
-        Assert.Equal(ServerSortOrder.Status, storage.LoadApplication(path).Settings.ServerSortOrder);
+        GlobalData saved = storage.LoadApplication(path).Settings;
+        Assert.Equal(ServerSortOrder.Status, saved.ServerSortOrder);
+        Assert.Equal(connectedColor, saved.ConnectedIconColorArgb);
+        Assert.Equal(disconnectedColor, saved.DisconnectedIconColorArgb);
         using SecretStore restoredSecrets = NewStore();
-        Assert.Equal(ServerSortOrder.Status, WorkspaceSession.Load(path, storage, restoredSecrets).ServerSortOrder);
+        WorkspaceSession restored = WorkspaceSession.Load(path, storage, restoredSecrets);
+        Assert.Equal(ServerSortOrder.Status, restored.ServerSortOrder);
+        Assert.Equal(connectedColor, restored.ConnectedIconColorArgb);
+        Assert.Equal(disconnectedColor, restored.DisconnectedIconColorArgb);
 
         const string future = "{\"version\":3,\"kind\":\"application\"}";
         File.WriteAllText(path, future);
-        Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateServerSortOrder(ServerSortOrder.Name));
+        Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateOptions(ServerSortOrder.Name, null, null));
         Assert.Equal(ServerSortOrder.Status, session.ServerSortOrder);
+        Assert.Equal(connectedColor, session.ConnectedIconColorArgb);
+        Assert.Equal(disconnectedColor, session.DisconnectedIconColorArgb);
         Assert.Equal(future, File.ReadAllText(path));
     }
 
