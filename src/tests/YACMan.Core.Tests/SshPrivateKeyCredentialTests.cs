@@ -16,7 +16,7 @@ public sealed class SshPrivateKeyCredentialTests : IDisposable
     public SshPrivateKeyCredentialTests() => Directory.CreateDirectory(directory);
     public void Dispose() => Directory.Delete(directory, recursive: true);
 
-    private SecretStore NewStore() => new([protector], protector);
+    private SecretStore NewStore() => new([protector]);
     private static ValueTask<SecretValue?> NoPrompt(SecretPrompt prompt, CancellationToken token) => throw new Exception("Unexpected prompt");
     private static ProtectedSecret Key(SecretReference reference, bool hasPassphrase = false) =>
         new(reference, SecretKind.SshKeyFile, "Key", username: "alice", domain: "domain", privateKeyPath: @"C:\keys\id_ed25519", hasPassphrase: hasPassphrase);

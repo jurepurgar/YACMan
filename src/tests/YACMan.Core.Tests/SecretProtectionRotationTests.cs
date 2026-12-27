@@ -27,7 +27,7 @@ public sealed class SecretProtectionRotationTests : IDisposable
         string app = Path.Combine(directory, "application.json");
         string path = Path.Combine(directory, "connections.yacman");
         Guid fileId = Guid.NewGuid();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         using SecretValue value = new([1, 2, 3]);
         ProtectedSecret old = secrets.Protect(new(Guid.NewGuid(), fileId), SecretKind.UsernamePassword, "account", protector.Id, value, configuration: Configuration("old"));
         storage.SaveApplication(app, new(new(Settings("old"), [], []), new([])));
@@ -62,7 +62,7 @@ public sealed class SecretProtectionRotationTests : IDisposable
         string app = Path.Combine(directory, "application.json");
         string path = Path.Combine(directory, "connections.yacman");
         Guid fileId = Guid.NewGuid();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         using SecretValue value = new([5, 6]);
         ProtectedSecret old = secrets.Protect(new(Guid.NewGuid(), fileId), SecretKind.UsernamePassword, "account", protector.Id, value, configuration: Configuration("old"));
         ProtectedSecret memory = new(new(Guid.NewGuid(), fileId), SecretKind.UsernamePassword, "memory");
@@ -92,7 +92,7 @@ public sealed class SecretProtectionRotationTests : IDisposable
         string overridePath = Path.Combine(directory, "override.yacman");
         Guid inheritedId = Guid.NewGuid();
         Guid overrideId = Guid.NewGuid();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         using SecretValue value = new([9, 8, 7]);
         ProtectedSecret global = secrets.Protect(new(Guid.NewGuid()), SecretKind.UsernamePassword, "global", protector.Id, value, configuration: Configuration("old"));
         ProtectedSecret inherited = secrets.Protect(new(Guid.NewGuid(), inheritedId), SecretKind.UsernamePassword, "inherited", protector.Id, value, configuration: Configuration("old"));
@@ -139,7 +139,7 @@ public sealed class SecretProtectionRotationTests : IDisposable
         string secondPath = Path.Combine(directory, "second.yacman");
         Guid firstId = Guid.NewGuid();
         Guid secondId = Guid.NewGuid();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         using SecretValue value = new([4, 5, 6]);
         ProtectedSecret first = secrets.Protect(new(Guid.NewGuid(), firstId), SecretKind.UsernamePassword, "first", protector.Id, value, configuration: Configuration("old"));
         ProtectedSecret second = secrets.Protect(new(Guid.NewGuid(), secondId), SecretKind.UsernamePassword, "second", protector.Id, value, configuration: Configuration("old"));
@@ -173,7 +173,7 @@ public sealed class SecretProtectionRotationTests : IDisposable
         string secondPath = Path.Combine(directory, "second.yacman");
         Guid firstId = Guid.NewGuid();
         Guid secondId = Guid.NewGuid();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         using SecretValue value = new([4, 5, 6]);
         ProtectedSecret first = secrets.Protect(new(Guid.NewGuid(), firstId), SecretKind.UsernamePassword, "first", protector.Id, value, configuration: Configuration("old"));
         ProtectedSecret second = secrets.Protect(new(Guid.NewGuid(), secondId), SecretKind.UsernamePassword, "second", protector.Id, value, configuration: Configuration("old"));
@@ -210,7 +210,7 @@ public sealed class SecretProtectionRotationTests : IDisposable
         string app = Path.Combine(directory, "application.json");
         string path = Path.Combine(directory, "connections.yacman");
         Guid fileId = Guid.NewGuid();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         using SecretValue value = new([1, 2, 3]);
         ProtectedSecret secret = secrets.Protect(new(Guid.NewGuid(), globalSecret ? null : fileId), SecretKind.UsernamePassword,
             "account", protector.Id, value, configuration: Configuration("old"));

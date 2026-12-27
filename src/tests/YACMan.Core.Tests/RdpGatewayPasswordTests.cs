@@ -14,7 +14,7 @@ public sealed class RdpGatewayPasswordTests
     public async Task ResolvesPasswordProfileInItsScopeAndCachesPrompt(bool global)
     {
         Protector protector = new();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         Guid fileId = Guid.NewGuid(), profileId = Guid.NewGuid();
         SecretReference reference = new(Guid.NewGuid(), global ? null : fileId);
         secrets.Add(new(reference, SecretKind.UsernamePassword, "Gateway", username: "user", domain: "domain"));
@@ -41,7 +41,7 @@ public sealed class RdpGatewayPasswordTests
     public async Task RejectsWrongKindLapsMissingForeignScopeAndHonorsCancellation()
     {
         Protector protector = new();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         Guid fileId = Guid.NewGuid(), profileId = Guid.NewGuid();
         SecretReference reference = new(Guid.NewGuid(), fileId);
         CredentialProfile profile = new(profileId, "Gateway", reference);

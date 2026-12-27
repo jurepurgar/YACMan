@@ -16,7 +16,7 @@ public sealed class WorkspaceSessionTests : IDisposable
     public WorkspaceSessionTests() => Directory.CreateDirectory(directory);
     public void Dispose() => Directory.Delete(directory, recursive: true);
     private string PathFor(string name) => Path.Combine(directory, name);
-    private SecretStore NewStore() => new([protector], protector);
+    private SecretStore NewStore() => new([protector]);
 
     [Fact]
     public void ConnectionFileRoundTripsAndRestores()

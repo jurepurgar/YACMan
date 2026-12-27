@@ -17,7 +17,7 @@ public sealed class SshHostKeyStorageTests : IDisposable
     public SshHostKeyStorageTests() => Directory.CreateDirectory(directory);
     public void Dispose() => Directory.Delete(directory, recursive: true);
     private string PathFor(string name) => Path.Combine(directory, name);
-    private SecretStore NewStore() => new([protector], protector);
+    private SecretStore NewStore() => new([protector]);
     private static SshHostKey Key(byte value) => new("example.com", 22, "ssh-ed25519", [value]);
 
     [Fact]

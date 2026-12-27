@@ -11,7 +11,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task InheritedProfilePromptsOnceAndUsesLatestProfile()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid(), profileId = Guid.NewGuid();
         SecretReference first = new(Guid.NewGuid());
         SecretReference second = new(Guid.NewGuid());
@@ -43,7 +43,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task AlternateProfilesUseTheirScopeWithoutChangingConfiguredCredentials()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         SecretReference globalSecret = new(Guid.NewGuid());
         SecretReference fileSecret = new(Guid.NewGuid(), fileId);
@@ -70,7 +70,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task AlternateSshKeyProfileRequiresSshAndCancelledPasswordDoesNotFallBack()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         SecretReference keySecret = new(Guid.NewGuid(), fileId);
         SecretReference passwordSecret = new(Guid.NewGuid(), fileId);
@@ -95,7 +95,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task CancellationAndInvalidCredentialReferencesDoNotFallBack()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         SecretReference direct = new(Guid.NewGuid(), fileId);
         store.Add(new(direct, SecretKind.UsernamePassword, "User", username: "user"));
@@ -130,7 +130,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task LapsSelectionRetrievesCredentialFromExternalSource()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         ConnectionWorkspace workspace = new([new ConnectionDocument(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group",
             [new(entryId, "Server", ConnectionType.Rdp, "server1", new(credentials: new(null, laps: new("example.org", true))))])])]);
@@ -156,7 +156,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task AlternateLapsProfileResolvesForTargetWithoutUsingMissingConfiguredProfile()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         CredentialProfile profile = new(Guid.NewGuid(), "LAPS", laps: new("example.org", true));
         ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server", new(credentials: new(new(Guid.NewGuid()))));
@@ -176,7 +176,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task InheritedLapsProfileReportsExternalSourceBeforeLookup()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid(), profileId = Guid.NewGuid();
         ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server");
         ConnectionDocument file = new(fileId, "File", [new(Guid.NewGuid(), "Group", [entry])]);
@@ -201,7 +201,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task NoCredentialsAndExplicitDisableDoNotPrompt()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), groupId = Guid.NewGuid(), entryId = Guid.NewGuid();
         ConnectionEntry entry = new(entryId, "Server", ConnectionType.Rdp, "server", new(credentials: new(null)));
         ConnectionDocument file = new(fileId, "File", [new(groupId, "Group", [entry])]);
@@ -226,7 +226,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task InvalidSecretsAreRejectedAndCancelledPromptCanBeRetried()
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         SecretReference reference = new(Guid.NewGuid(), fileId);
         ConnectionWorkspace workspace = new([new ConnectionDocument(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group",
@@ -262,7 +262,7 @@ public sealed class ConnectionCredentialsResolverTests
     public async Task ResolvesDirectCredentialsAtEachHierarchyLevel(int level)
     {
         Protector protector = new();
-        using SecretStore store = new([protector], protector);
+        using SecretStore store = new([protector]);
         Guid fileId = Guid.NewGuid(), entryId = Guid.NewGuid();
         SecretReference reference = new(Guid.NewGuid(), level == 0 ? null : fileId);
         store.Add(new(reference, SecretKind.UsernamePassword, "User", username: "user"));

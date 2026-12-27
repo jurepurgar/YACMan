@@ -14,9 +14,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         Application.SetDefaultFormRevealMode(FormRevealMode.Deferred);
-        DpapiSecretProtector dpapiProtector = new();
-        CertificateSecretProtector certificateProtector = new();
-        using SecretStore secrets = new([dpapiProtector, certificateProtector], dpapiProtector);
+        using SecretStore secrets = new([new DpapiSecretProtector(), new CertificateSecretProtector()]);
         WorkspaceSession workspace;
         try
         {

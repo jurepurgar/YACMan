@@ -18,7 +18,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
     public void GlobalEditsUpdateAllConsumersAndDeletionIsBlockedUntilUnreferenced()
     {
         string globalPath = Path.Combine(directory, "global.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
         Guid profileId = Guid.NewGuid();
         SecretReference first = new(Guid.NewGuid());
@@ -53,7 +53,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
     public void FileProfileReplacementRetainsOldSecretUntilSuccessfulSaveAndDiscardRestoresIt()
     {
         string path = Path.Combine(directory, "file.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Create(path);
         Guid fileId = Assert.Single(session.Files).Document.Id, profileId = Guid.NewGuid();
@@ -81,7 +81,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
     public void FileProfileEditSurvivesSubsequentSettingsEditAndSave()
     {
         string path = Path.Combine(directory, "file.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Create(path);
         ConnectionDocument original = Assert.Single(session.Files).Document;
@@ -105,7 +105,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
     public void GlobalSaveFailureDoesNotRegisterNewSecretOrAlterProfile()
     {
         string path = Path.Combine(directory, "global.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
         Guid id = Guid.NewGuid();
         SecretReference first = new(Guid.NewGuid());
@@ -124,7 +124,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
     public void FileProfileDeleteRespectsReferencesAndCleansUpAfterSave()
     {
         string path = Path.Combine(directory, "file.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Create(path);
         ConnectionDocument file = Assert.Single(session.Files).Document;
@@ -147,7 +147,7 @@ public sealed class CredentialProfileManagementTests : IDisposable
     public void LapsProfilesRoundTripAndInvalidScopesAreRejected()
     {
         string path = Path.Combine(directory, "global.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
         CredentialProfile profile = new(Guid.NewGuid(), "LAPS", laps: new("example.org", true));
         session.SaveProfile(null, profile);

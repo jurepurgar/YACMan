@@ -210,7 +210,7 @@ public sealed class CertificateSecretProtectorTests
             string app = Path.Combine(directory, "application.json");
             string path = Path.Combine(directory, "connections.yacman");
             Guid fileId = Guid.NewGuid();
-            using SecretStore secrets = new([protector], new Protector());
+            using SecretStore secrets = new([protector]);
             using SecretValue value = new([7, 8, 9]);
             ProtectedSecret secret = secrets.Protect(new(Guid.NewGuid(), fileId), SecretKind.UsernamePassword, "account", protector.Id, value, configuration: oldConfiguration);
             JsonFileStorage storage = new();

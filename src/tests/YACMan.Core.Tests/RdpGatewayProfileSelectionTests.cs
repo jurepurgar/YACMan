@@ -20,7 +20,7 @@ public sealed class RdpGatewayProfileSelectionTests
         SecretReference secret = new(Guid.NewGuid(), global ? null : fileId);
         CredentialProfile profile = new(profileId, "Gateway", secret);
         ConnectionWorkspace workspace = new([new ConnectionDocument(fileId, "File", [], profiles: global ? [] : [profile])], globalProfiles: global ? [profile] : []);
-        using SecretStore secrets = new([], new Protector());
+        using SecretStore secrets = new([]);
         secrets.Add(new(secret, kind, "Gateway"));
         RdpGatewaySettings settings = new(RdpGatewayUsage.Always, "gateway", saved, new(profileId, global ? null : fileId));
 
@@ -37,7 +37,7 @@ public sealed class RdpGatewayProfileSelectionTests
         Guid fileId = Guid.NewGuid(), profileId = Guid.NewGuid();
         CredentialProfile profile = new(profileId, "LAPS", laps: new(null, true));
         ConnectionWorkspace workspace = new([new ConnectionDocument(fileId, "File", [], profiles: [profile])]);
-        using SecretStore secrets = new([], new Protector());
+        using SecretStore secrets = new([]);
         RdpGatewaySettings active = new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.Profile, new(profileId, fileId));
         Assert.Throws<InvalidOperationException>(() => RdpGatewayCredentialsResolver.ResolveProfile(workspace, fileId, active, secrets));
         RdpGatewaySettings missing = new(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.Profile, new(Guid.NewGuid(), fileId));

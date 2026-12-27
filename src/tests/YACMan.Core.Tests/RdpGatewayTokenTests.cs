@@ -15,7 +15,7 @@ public sealed class RdpGatewayTokenTests
     public async Task TokenProfilesResolveInTheirOwnScopeAndPromptOnce(bool global)
     {
         Protector protector = new();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         Guid fileId = Guid.NewGuid(), profileId = Guid.NewGuid();
         SecretReference secret = new(Guid.NewGuid(), global ? null : fileId);
         secrets.Add(new(secret, SecretKind.GatewayToken, "Gateway"));
@@ -42,7 +42,7 @@ public sealed class RdpGatewayTokenTests
     public async Task MissingWrongScopedWrongKindAndCancelledTokensDoNotFallBack()
     {
         Protector protector = new();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         Guid fileId = Guid.NewGuid(), profileId = Guid.NewGuid();
         SecretReference reference = new(Guid.NewGuid(), fileId);
         CredentialProfile profile = new(profileId, "Gateway", reference);
@@ -75,7 +75,7 @@ public sealed class RdpGatewayTokenTests
         try
         {
             Protector protector = new();
-            using SecretStore secrets = new([protector], protector);
+            using SecretStore secrets = new([protector]);
             JsonFileStorage storage = new();
             WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
             string path = Path.Combine(directory, "file.json");

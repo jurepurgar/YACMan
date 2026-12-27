@@ -23,7 +23,7 @@ public sealed class RdpGatewayDirectTests : IDisposable
     {
         JsonFileStorage storage = new();
         string appPath = Path.Combine(directory, "app.json"), filePath = Path.Combine(directory, "file.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(appPath, storage, secrets);
         session.Create(filePath);
         ConnectionDocument file = Assert.Single(session.Files).Document;
@@ -82,7 +82,7 @@ public sealed class RdpGatewayDirectTests : IDisposable
     [Fact]
     public async Task WrongKindScopeMissingAndCancellationAreRejected()
     {
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         Guid fileId = Guid.NewGuid();
         ConnectionWorkspace workspace = new([new ConnectionDocument(fileId, "File", [])]);
         SecretReference reference = new(Guid.NewGuid(), fileId);
@@ -105,7 +105,7 @@ public sealed class RdpGatewayDirectTests : IDisposable
     public void FailedGlobalSaveRollsBackBothNewSecrets()
     {
         string path = Path.Combine(directory, "app.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(path, new JsonFileStorage(), secrets);
         SecretReference server = new(Guid.NewGuid()), gateway = new(Guid.NewGuid());
         SettingsOverrides settings = new([new RdpGatewaySettings(RdpGatewayUsage.Always, "gateway", RdpGatewayCredentials.DirectToken, directSecret: gateway)], new(null, server));
