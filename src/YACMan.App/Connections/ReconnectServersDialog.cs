@@ -32,20 +32,45 @@ internal sealed class ReconnectServersDialog : Form
             servers.Items.Add(item);
         }
         servers.ItemChecked += (_, _) => connect.Enabled = servers.CheckedItems.Count > 0;
+        Button selectAll = new() { Text = "Select &all", AutoSize = true };
+        Button clearAll = new() { Text = "C&lear all", AutoSize = true };
+        selectAll.Click += (_, _) => SetAllChecked(true);
+        clearAll.Click += (_, _) => SetAllChecked(false);
         Button cancel = new() { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        FlowLayoutPanel selectionButtons = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        selectionButtons.Controls.Add(selectAll);
+        selectionButtons.Controls.Add(clearAll);
         FlowLayoutPanel buttons = new() { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(connect);
-        TableLayoutPanel layout = new() { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 3, ColumnCount = 1 };
+        TableLayoutPanel layout = new() { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 4, ColumnCount = 1 };
+        layout.RowStyles.Add(new(SizeType.AutoSize));
         layout.RowStyles.Add(new(SizeType.AutoSize));
         layout.RowStyles.Add(new(SizeType.Percent, 100));
         layout.RowStyles.Add(new(SizeType.AutoSize));
         layout.Controls.Add(new Label { Text = "Select previously connected servers to reconnect:", AutoSize = true, Dock = DockStyle.Fill }, 0, 0);
-        layout.Controls.Add(servers, 0, 1);
-        layout.Controls.Add(buttons, 0, 2);
+        layout.Controls.Add(selectionButtons, 0, 1);
+        layout.Controls.Add(servers, 0, 2);
+        layout.Controls.Add(buttons, 0, 3);
         Controls.Add(layout);
         AcceptButton = connect;
         CancelButton = cancel;
+    }
+
+    private void SetAllChecked(bool isChecked)
+    {
+        servers.BeginUpdate();
+        try
+        {
+            foreach (ListViewItem item in servers.Items)
+            {
+                item.Checked = isChecked;
+            }
+        }
+        finally
+        {
+            servers.EndUpdate();
+        }
     }
 
     public IReadOnlyList<TreeNode> SelectedServers => [.. servers.CheckedItems.Cast<ListViewItem>().Select(item => (TreeNode)item.Tag!)];
