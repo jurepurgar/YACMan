@@ -5,6 +5,7 @@ namespace YACMan.App;
 internal sealed class OptionsDialog : Form
 {
     private readonly ComboBox sortOrder = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly CheckBox useModernVisualStyles = new() { AutoSize = true, Text = "Use modern visual styles (restart required)" };
     private readonly PictureBox connectedRdpPreview = CreatePreview("Active RDP icon color preview");
     private readonly PictureBox connectedSshPreview = CreatePreview("Active SSH icon color preview");
     private readonly PictureBox disconnectedRdpPreview = CreatePreview("Inactive RDP icon color preview");
@@ -54,11 +55,12 @@ internal sealed class OptionsDialog : Form
     private int? connectedIconColorArgb;
     private int? disconnectedIconColorArgb;
 
-    public OptionsDialog(ServerSortOrder current, int? connectedIconColorArgb, int? disconnectedIconColorArgb)
+    public OptionsDialog(ServerSortOrder current, int? connectedIconColorArgb, int? disconnectedIconColorArgb, bool useModernVisualStyles)
     {
         Text = "Options";
         this.connectedIconColorArgb = connectedIconColorArgb;
         this.disconnectedIconColorArgb = disconnectedIconColorArgb;
+        this.useModernVisualStyles.Checked = useModernVisualStyles;
         sortOrder.Items.AddRange(["Name", "Status (connected first)"]);
         sortOrder.SelectedIndex = current switch
         {
@@ -68,10 +70,11 @@ internal sealed class OptionsDialog : Form
         };
         TableLayoutPanel treeFields = DialogLayout.Fields();
         DialogLayout.AddRow(treeFields, "Server sort order:", sortOrder);
-        TableLayoutPanel colorFields = DialogLayout.Fields();
-        DialogLayout.AddRow(colorFields, "Active icon color:", CreateColorEditor(connectedRdpPreview, connectedSshPreview,
+        TableLayoutPanel appearanceFields = DialogLayout.Fields();
+        DialogLayout.AddRow(appearanceFields, "Style:", this.useModernVisualStyles);
+        DialogLayout.AddRow(appearanceFields, "Active icon color:", CreateColorEditor(connectedRdpPreview, connectedSshPreview,
             connectedColorValue, chooseConnectedColor, resetConnectedColor));
-        DialogLayout.AddRow(colorFields, "Inactive icon color:", CreateColorEditor(disconnectedRdpPreview, disconnectedSshPreview,
+        DialogLayout.AddRow(appearanceFields, "Inactive icon color:", CreateColorEditor(disconnectedRdpPreview, disconnectedSshPreview,
             disconnectedColorValue, chooseDisconnectedColor, resetDisconnectedColor));
         chooseConnectedColor.Click += (_, _) => ChooseIconColor(connected: true);
         chooseDisconnectedColor.Click += (_, _) => ChooseIconColor(connected: false);
@@ -81,13 +84,14 @@ internal sealed class OptionsDialog : Form
         DpiChanged += (_, _) => UpdateColorEditors();
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Tree", treeFields));
-        tabs.TabPages.Add(DialogLayout.Page("Colors", colorFields));
+        tabs.TabPages.Add(DialogLayout.Page("Appearance", appearanceFields));
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
     }
 
     public ServerSortOrder ServerSortOrder { get; private set; }
     public int? ConnectedIconColorArgb => connectedIconColorArgb;
     public int? DisconnectedIconColorArgb => disconnectedIconColorArgb;
+    public bool UseModernVisualStyles => useModernVisualStyles.Checked;
 
     private static PictureBox CreatePreview(string accessibleName) => new()
     {

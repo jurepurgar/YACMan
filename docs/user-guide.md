@@ -22,6 +22,8 @@ The portable executable extracts files under `%TEMP%\.net` on startup, or under 
 
 Use **Help > Online documentation** to open this guide, or **Help > About YACMan** to see the application version and license.
 
+In **Settings > Options > Appearance**, choose icon colors or opt in to modern visual styles. Visual style changes take effect after restarting YACMan; the classic appearance is the default.
+
 YACMan checks GitHub for a newer stable release at startup and offers to open its release page. Use **Help > Check for updates** to check manually. GitHub receives the request when a check is performed; no update is downloaded or installed automatically. Microsoft Store installations do not check GitHub for updates; use Microsoft Store to update them instead. A manual check reports network or other errors, while an automatic check leaves the application usable if the check fails.
 
 ## Organize connections
