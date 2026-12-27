@@ -1,4 +1,3 @@
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -8,13 +7,6 @@ namespace YACMan.Core.Tests;
 
 public sealed class RdpGatewayProfileSelectionTests
 {
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
-    }
-
     [Theory]
     [InlineData(false, RdpGatewayCredentials.Profile, SecretKind.GatewayToken, RdpGatewayCredentials.AccessToken)]
     [InlineData(false, RdpGatewayCredentials.AccessToken, SecretKind.UsernamePassword, RdpGatewayCredentials.Profile)]

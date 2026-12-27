@@ -1,4 +1,5 @@
 using YACMan.Core.ConnectionSettings.Rdp;
+using YACMan.Core.Secrets;
 
 namespace YACMan.Core.ConnectionTree;
 
@@ -43,6 +44,28 @@ public sealed class ConnectionWorkspace
     public IReadOnlyList<ConnectionDocument> Files { get; }
     public SettingsOverrides GlobalDefaults { get; }
     public IReadOnlyList<CredentialProfile> GlobalProfiles { get; }
+
+    public ProviderConfiguration? GetSecretProtectionConfiguration(ProtectedSecret secret)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        if (secret.ProviderId is not { } providerId)
+        {
+            return null;
+        }
+        if (secret.Reference.FileId is { } fileId)
+        {
+            if (!filesById.TryGetValue(fileId, out ConnectionDocument? file))
+            {
+                throw new InvalidOperationException("The secret's connection file is not open.");
+            }
+            ProviderConfiguration? local = file.Overrides.GetSection<SecretProtectionSettings>()?.GetConfiguration(providerId);
+            if (local is not null)
+            {
+                return local;
+            }
+        }
+        return GlobalDefaults.GetSection<SecretProtectionSettings>()?.GetConfiguration(providerId);
+    }
 
     public ResolvedSetting<TSection>? ResolveSection<TSection>(Guid fileId, Guid? nodeId)
         where TSection : SettingsSection

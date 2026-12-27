@@ -1,5 +1,4 @@
 using System.Text;
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -9,13 +8,6 @@ namespace YACMan.Core.Tests;
 
 public sealed class RdpGatewayPasswordTests
 {
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

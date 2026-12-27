@@ -1,5 +1,4 @@
 using System.Text;
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -115,12 +114,5 @@ public sealed class RdpGatewayDirectTests : IDisposable
             [new(server, SecretKind.UsernamePassword, "Server", username: "user"), new(gateway, SecretKind.GatewayToken, "Gateway")]));
         Assert.Empty(secrets.Snapshot());
         Assert.Empty(session.Workspace.GlobalDefaults.Sections);
-    }
-
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
     }
 }

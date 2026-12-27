@@ -1,4 +1,3 @@
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -578,12 +577,5 @@ public sealed class ConnectionEditingTests : IDisposable
         SettingsOverrides noDomain = new(credentials: new(null, laps: new(null, true)));
         storage.SaveApplication(path, new(new(noDomain, [], []), new([])));
         Assert.Null(storage.LoadApplication(path).Settings.Defaults.Credentials!.Laps!.Domain);
-    }
-
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
     }
 }

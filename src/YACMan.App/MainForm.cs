@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Security;
 using System.Text.Json;
 using System.Xml;
+using YACMan.Abstractions.Secrets;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
 using YACMan.App.Updates;
@@ -930,7 +931,7 @@ public partial class MainForm : Form
     }
 
     private static bool IsFileOperationError(Exception exception) => exception is IOException or UnauthorizedAccessException
-        or JsonException or ArgumentException or InvalidOperationException or NotSupportedException or SecurityException;
+        or JsonException or ArgumentException or InvalidOperationException or NotSupportedException or SecurityException or SecretProtectionException;
 
     private async Task ConnectSelectedAsync(ResolvedCredentials? alternateCredentials = null, TreeSelection? selectedServer = null)
     {

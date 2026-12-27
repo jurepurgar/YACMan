@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
-using YACMan.Secrets.Dpapi;
 
 namespace YACMan.App.Credentials;
 
@@ -68,9 +67,9 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         ColumnStyles.Add(new(SizeType.AutoSize));
         ColumnStyles.Add(new(SizeType.Percent, 100));
         passwordModeBox.Items.Add(new PasswordChoice("Ask when needed (do not save)", null));
-        foreach (string providerId in secrets.ProtectorIds)
+        foreach (SecretProtectorDescriptor provider in secrets.Providers)
         {
-            passwordModeBox.Items.Add(new PasswordChoice(providerId == DpapiSecretProtector.ProviderId ? "Save with DPAPI" : $"Save with {providerId}", providerId));
+            passwordModeBox.Items.Add(new PasswordChoice($"Save with {provider.DisplayName}", provider.Id));
         }
 
         passwordModeBox.SelectedIndex = 0;
@@ -467,7 +466,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         }
         if (secret.Kind == SecretKind.SshKeyFile && laps is null)
         {
-            string passphrase = secret.HasPassphrase ? (secret.ProviderId is null ? "Ask when needed" : "Saved with " + secret.ProviderId) : "None";
+            string? providerName = secrets.Providers.FirstOrDefault(provider => provider.Id == secret.ProviderId)?.DisplayName ?? secret.ProviderId;
+            string passphrase = secret.HasPassphrase ? (providerName is null ? "Ask when needed" : "Saved with " + providerName) : "None";
             return $"Username: {secret.Username}\nDomain: {secret.Domain ?? "(not set)"}\nSSH private key file: {secret.PrivateKeyPath}\nPassphrase: {passphrase}";
         }
         if (secret.Kind != SecretKind.UsernamePassword || string.IsNullOrWhiteSpace(secret.Username))
@@ -478,7 +478,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         return $"{lapsDetails}Username: {secret.Username}\nDomain: {secret.Domain ?? "(not set)"}";
     }
 
-    private static string DescribePasswordHandling(string? providerId, bool available, bool global)
+    private string DescribePasswordHandling(string? providerId, bool available, bool global)
     {
         if (!available)
         {
@@ -486,12 +486,11 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         }
         if (providerId is null)
         {
-            return "The password is not saved. You will be asked for it on first use in each application session. It is encrypted with DPAPI and kept in memory for subsequent use.";
+            return "The password is not saved. You will be asked for it on first use in each application session. It is encrypted and kept in memory for subsequent use.";
         }
         string destination = global ? "global settings" : "the connection file";
-        return providerId == DpapiSecretProtector.ProviderId
-            ? $"When saved, the password is encrypted with DPAPI for the current Windows user and stored in {destination}."
-            : $"When saved, the password is encrypted by '{providerId}' and stored in {destination}.";
+        string displayName = secrets.Providers.FirstOrDefault(provider => provider.Id == providerId)?.DisplayName ?? providerId;
+        return $"When saved, the password is encrypted by '{displayName}' and stored in {destination}.";
     }
 
     public (ProfileSelection? Selection, ProtectedSecret? NewSecret) Read(string secretName)
@@ -570,7 +569,8 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
             try
             {
                 using SecretValue value = new(bytes);
-                secret = secrets.Protect(reference, kind, secretName, providerId, value, user, domainValue, keyPath, key);
+                secret = secrets.Protect(reference, kind, secretName, providerId, value, user, domainValue, keyPath, key,
+                    context.GetSecretProtectionConfiguration(providerId));
             }
             finally { CryptographicOperations.ZeroMemory(bytes); }
         }

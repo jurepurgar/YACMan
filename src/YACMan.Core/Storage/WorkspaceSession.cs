@@ -1,3 +1,6 @@
+using System.Security;
+using System.Text.Json;
+using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
@@ -31,6 +34,7 @@ public sealed class WorkspaceSession
 
     public IReadOnlyList<RestoredConnectionFile> Files => files.AsReadOnly();
     public IReadOnlyList<FileRestoreFailure> Failures => failures.AsReadOnly();
+
     public ConnectionWorkspace Workspace
     {
         get
@@ -107,7 +111,15 @@ public sealed class WorkspaceSession
         affected.UnionWith(DirectReferences(current.Document));
         affected.UnionWith(current.Document.Profiles.Select(profile => profile.Secret).OfType<SecretReference>());
         affected.UnionWith(updatedReferences);
+        Dictionary<string, ProviderConfiguration> previous = EffectiveConfigurations(global.Defaults, current.Document.Overrides);
+        Dictionary<string, ProviderConfiguration?> changed = ChangedConfigurations(previous,
+            EffectiveConfigurations(global.Defaults, document.Overrides));
+        HashSet<SecretReference> retained = [.. updatedReferences];
+        retained.UnionWith(global.Profiles.Select(profile => profile.Secret).OfType<SecretReference>());
+        IReadOnlyList<(ProtectedSecret Original, ProtectedSecret Replacement)> replacements =
+            secrets.PrepareReprotection(FileSecrets(document.Id).Where(secret => !affected.Contains(secret.Reference) || retained.Contains(secret.Reference)), changed, previous);
         secrets.AddRange(additions);
+        secrets.ReplaceRange(replacements);
 
         files[files.IndexOf(current)] = new(current.Path, document, current.HostKeys);
         directSecrets[document.Id] = affected;
@@ -219,7 +231,8 @@ public sealed class WorkspaceSession
         }
 
         RegisterSecrets(secrets, data.Secrets);
-        files.Add(new(fullPath, data.Document, data.HostKeys));
+        RestoredConnectionFile opened = new(fullPath, data.Document, data.HostKeys);
+        files.Add(opened);
         if (!rememberedPaths.Any(saved => SamePath(saved, fullPath)))
         {
             rememberedPaths.Add(fullPath);
@@ -398,7 +411,26 @@ public sealed class WorkspaceSession
         retained.UnionWith(files.SelectMany(file => file.Document.Profiles.Select(profile => profile.Secret).OfType<SecretReference>()));
         HashSet<SecretReference> removed = [.. DirectReferences(global.Defaults).Where(reference => !retained.Contains(reference))];
         ProtectedSecret[] snapshot = [.. secrets.Snapshot().Where(secret => secret.Reference.FileId is null)];
-        ProtectedSecret[] next = [.. snapshot.Where(secret => !removed.Contains(secret.Reference)), .. additions];
+        Dictionary<string, ProviderConfiguration> previousGlobal = EffectiveConfigurations(global.Defaults, null);
+        Dictionary<string, ProviderConfiguration?> changed = ChangedConfigurations(previousGlobal, EffectiveConfigurations(defaults, null));
+        IReadOnlyList<(ProtectedSecret Original, ProtectedSecret Replacement)> replacements =
+            secrets.PrepareReprotection(snapshot.Where(secret => !removed.Contains(secret.Reference)), changed, previousGlobal);
+        List<(Guid FileId, IReadOnlyList<(ProtectedSecret Original, ProtectedSecret Replacement)> Replacements)> pending = [];
+        foreach (RestoredConnectionFile file in files)
+        {
+            Dictionary<string, ProviderConfiguration> previousFile = EffectiveConfigurations(global.Defaults, file.Document.Overrides);
+            Dictionary<string, ProviderConfiguration?> fileChanges = ChangedConfigurations(previousFile, EffectiveConfigurations(defaults, file.Document.Overrides));
+            ProtectedSecret[] unused = UnusedDirectSecrets(file.Document);
+            IReadOnlyList<(ProtectedSecret Original, ProtectedSecret Replacement)> fileReplacements =
+                secrets.PrepareReprotection(FileSecrets(file.Document.Id).Except(unused), fileChanges, previousFile);
+            if (fileReplacements.Count > 0)
+            {
+                pending.Add((file.Document.Id, fileReplacements));
+            }
+        }
+        Dictionary<SecretReference, ProtectedSecret> rotated = replacements.ToDictionary(item => item.Original.Reference, item => item.Replacement);
+        ProtectedSecret[] next = [.. snapshot.Where(secret => !removed.Contains(secret.Reference))
+            .Select(secret => rotated.GetValueOrDefault(secret.Reference, secret)), .. additions];
         GlobalData updated = new(defaults, global.Profiles, next, global.HostKeys, global.ServerSortOrder,
             global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb, global.UseModernVisualStyles);
         secrets.AddRange(additions);
@@ -406,7 +438,7 @@ public sealed class WorkspaceSession
         {
             SaveApplication(updated);
         }
-        catch
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or SecurityException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             foreach (ProtectedSecret secret in additions)
             {
@@ -414,11 +446,16 @@ public sealed class WorkspaceSession
             }
             throw;
         }
+        secrets.ReplaceRange([.. replacements, .. pending.SelectMany(item => item.Replacements)]);
         foreach (ProtectedSecret secret in snapshot.Where(secret => removed.Contains(secret.Reference)))
         {
             secrets.Remove(secret.Reference);
         }
         global = updated;
+        foreach (var item in pending)
+        {
+            dirtyFiles.Add(item.FileId);
+        }
     }
 
     public void UpdateOptions(ServerSortOrder sortOrder, int? connectedIconColorArgb, int? disconnectedIconColorArgb, bool useModernVisualStyles)
@@ -607,6 +644,38 @@ public sealed class WorkspaceSession
         Directory.CreateDirectory(directory);
         storage.SaveApplication(globalPath, new(settings, next));
         sessionData = next;
+    }
+
+    private static Dictionary<string, ProviderConfiguration> EffectiveConfigurations(SettingsOverrides global, SettingsOverrides? file)
+    {
+        Dictionary<string, ProviderConfiguration> result = new(StringComparer.Ordinal);
+        foreach ((string id, ProviderConfiguration value) in global.GetSection<SecretProtectionSettings>()?.Configurations ?? new Dictionary<string, ProviderConfiguration>())
+        {
+            result[id] = value;
+        }
+        if (file?.GetSection<SecretProtectionSettings>() is { } local)
+        {
+            foreach ((string id, ProviderConfiguration value) in local.Configurations)
+            {
+                result[id] = value;
+            }
+        }
+        return result;
+    }
+
+    private static Dictionary<string, ProviderConfiguration?> ChangedConfigurations(IReadOnlyDictionary<string, ProviderConfiguration> oldValues, IReadOnlyDictionary<string, ProviderConfiguration> newValues)
+    {
+        Dictionary<string, ProviderConfiguration?> changed = new(StringComparer.Ordinal);
+        foreach (string id in oldValues.Keys.Concat(newValues.Keys).Distinct(StringComparer.Ordinal))
+        {
+            ProviderConfiguration? before = oldValues.GetValueOrDefault(id);
+            ProviderConfiguration? after = newValues.GetValueOrDefault(id);
+            if (before is null ? after is not null : !before.HasSameValue(after))
+            {
+                changed[id] = after;
+            }
+        }
+        return changed;
     }
 
     private RestoredConnectionFile Find(Guid fileId) => files.Find(file => file.Document.Id == fileId)

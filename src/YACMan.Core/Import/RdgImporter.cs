@@ -60,6 +60,7 @@ public sealed class RdgImporter
             warnings.Add("File: servers directly under the file were placed in an 'Imported servers' group.");
         }
         WarnNode(file, "File", "properties", "group", "server");
+        warnings.Add("Saved secrets are never imported from RDCMan files, including secrets protected with certificates. Enter them again in YACMan.");
         warnings.Add("RDCMan application-wide defaults are not stored in the RDG file; YACMan global defaults apply where settings are inherited.");
         ConnectionDocument document = new(fileId, name, groups, settings, profiles.Values);
         return new(new ConnectionFileData(document, secrets), Array.AsReadOnly(warnings.ToArray()), groupCount, serverCount);

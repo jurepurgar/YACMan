@@ -1,4 +1,3 @@
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
@@ -158,12 +157,5 @@ public sealed class CredentialProfileManagementTests : IDisposable
         Assert.Throws<ArgumentException>(() => new CredentialProfile(Guid.NewGuid(), "Invalid", laps: new("example.org", false)));
         Assert.Throws<ArgumentException>(() => session.SaveProfile(null,
             new(Guid.NewGuid(), "Foreign", new(Guid.NewGuid(), Guid.NewGuid()))));
-    }
-
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
     }
 }

@@ -1,5 +1,4 @@
 using YACMan.Abstractions.Credentials;
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 using Xunit;
@@ -8,13 +7,6 @@ namespace YACMan.Core.Tests;
 
 public sealed class ConnectionCredentialsResolverTests
 {
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
-    }
-
     [Fact]
     public async Task InheritedProfilePromptsOnceAndUsesLatestProfile()
     {

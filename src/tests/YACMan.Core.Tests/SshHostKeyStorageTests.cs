@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -13,7 +12,7 @@ public sealed class SshHostKeyStorageTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "YACManSshTests-" + Guid.NewGuid().ToString("N"));
     private readonly JsonFileStorage storage = new();
-    private readonly TestProtector protector = new();
+    private readonly Protector protector = new();
 
     public SshHostKeyStorageTests() => Directory.CreateDirectory(directory);
     public void Dispose() => Directory.Delete(directory, recursive: true);
@@ -175,12 +174,5 @@ public sealed class SshHostKeyStorageTests : IDisposable
         session.SaveAs(fileId, copy);
         Assert.Equal(new byte[] { 1 }, Assert.Single(storage.LoadConnection(copy).HostKeys).GetKey());
         Assert.Equal(SshHostKeyStatus.Match, session.EvaluateHostKey(fileId, Key(1)).Status);
-    }
-
-    private sealed class TestProtector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
     }
 }

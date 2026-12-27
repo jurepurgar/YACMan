@@ -9,9 +9,15 @@ public sealed class DpapiSecretProtector : ISecretProtector
 {
     public const string ProviderId = "dpapi-current-user-v1";
     public string Id => ProviderId;
+    public string DisplayName => "DPAPI";
+    public Type ConfigurationType => typeof(EmptySecretProtectionConfiguration);
 
-    public byte[] Protect(ReadOnlySpan<byte> plaintext)
+    public byte[] Protect<TConfiguration>(ReadOnlySpan<byte> plaintext, TConfiguration configuration)
     {
+        if (configuration is not EmptySecretProtectionConfiguration)
+        {
+            throw new SecretProtectionException("DPAPI requires an empty protection configuration.");
+        }
         byte[] copy = plaintext.ToArray();
         try
         {
@@ -27,8 +33,12 @@ public sealed class DpapiSecretProtector : ISecretProtector
         }
     }
 
-    public byte[] Unprotect(ReadOnlySpan<byte> ciphertext)
+    public byte[] Unprotect<TConfiguration>(ReadOnlySpan<byte> ciphertext, TConfiguration configuration)
     {
+        if (configuration is not EmptySecretProtectionConfiguration)
+        {
+            throw new SecretProtectionException("DPAPI requires an empty protection configuration.");
+        }
         try
         {
             return ProtectedData.Unprotect(ciphertext.ToArray(), null, DataProtectionScope.CurrentUser);
