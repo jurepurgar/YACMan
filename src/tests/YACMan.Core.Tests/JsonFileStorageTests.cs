@@ -27,22 +27,25 @@ public sealed class JsonFileStorageTests : IDisposable
         const int connectedColor = unchecked((int)0xFF2468AC);
         const int disconnectedColor = unchecked((int)0xFF8B5E3C);
         ApplicationData state = new(new(SettingsOverrides.Empty, [], [], serverSortOrder: ServerSortOrder.Status,
-            connectedIconColorArgb: connectedColor, disconnectedIconColorArgb: disconnectedColor), new([]));
+            connectedIconColorArgb: connectedColor, disconnectedIconColorArgb: disconnectedColor, useModernVisualStyles: true), new([]));
         storage.SaveApplication(path, state);
         GlobalData loaded = storage.LoadApplication(path).Settings;
         Assert.Equal(ServerSortOrder.Status, loaded.ServerSortOrder);
         Assert.Equal(connectedColor, loaded.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, loaded.DisconnectedIconColorArgb);
+        Assert.True(loaded.UseModernVisualStyles);
 
         JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
         node["settings"]!.AsObject().Remove("serverSortOrder");
         node["settings"]!.AsObject().Remove("connectedIconColorArgb");
         node["settings"]!.AsObject().Remove("disconnectedIconColorArgb");
+        node["settings"]!.AsObject().Remove("useModernVisualStyles");
         File.WriteAllText(path, node.ToJsonString());
         GlobalData defaults = storage.LoadApplication(path).Settings;
         Assert.Equal(ServerSortOrder.Name, defaults.ServerSortOrder);
         Assert.Null(defaults.ConnectedIconColorArgb);
         Assert.Null(defaults.DisconnectedIconColorArgb);
+        Assert.False(defaults.UseModernVisualStyles);
 
         node["settings"]!["serverSortOrder"] = "Invalid";
         string invalid = node.ToJsonString();
@@ -51,6 +54,26 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Throws<JsonException>(() => storage.SaveApplication(path, state));
         Assert.Equal(invalid, File.ReadAllText(path));
         Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], serverSortOrder: (ServerSortOrder)42));
+    }
+
+    [Theory]
+    [InlineData("\"invalid\"")]
+    [InlineData("null")]
+    public void ModernVisualStylesDefaultIsOmittedAndInvalidValuesAreRejected(string value)
+    {
+        string path = PathFor("appearance.json");
+        ApplicationData state = new(new(SettingsOverrides.Empty, [], []), new([]));
+        storage.SaveApplication(path, state);
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.False(node["settings"]!.AsObject().ContainsKey("useModernVisualStyles"));
+        Assert.False(storage.LoadApplication(path).Settings.UseModernVisualStyles);
+
+        node["settings"]!["useModernVisualStyles"] = JsonNode.Parse(value);
+        string invalid = node.ToJsonString();
+        File.WriteAllText(path, invalid);
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
+        Assert.Throws<JsonException>(() => storage.SaveApplication(path, state));
+        Assert.Equal(invalid, File.ReadAllText(path));
     }
 
     [Fact]

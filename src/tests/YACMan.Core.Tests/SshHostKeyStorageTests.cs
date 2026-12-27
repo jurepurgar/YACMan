@@ -80,7 +80,9 @@ public sealed class SshHostKeyStorageTests : IDisposable
         WorkspaceSession session = WorkspaceSession.Load(app, storage, secrets);
         session.Create(file);
         Guid fileId = Assert.Single(session.Files).Document.Id;
+        session.UpdateOptions(ServerSortOrder.Name, null, null, true);
         session.SaveHostKey(fileId, Key(1), SshHostKeyScope.Application);
+        Assert.True(storage.LoadApplication(app).Settings.UseModernVisualStyles);
         ConnectionDocument pending = ConnectionDocumentEditor.AddGroup(session.Files[0].Document, new(Guid.NewGuid(), "Unsaved", []));
         session.UpdateDocument(pending);
         session.SaveHostKey(fileId, Key(2), SshHostKeyScope.ConnectionFile);

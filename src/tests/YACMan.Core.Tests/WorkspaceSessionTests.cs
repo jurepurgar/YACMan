@@ -1,3 +1,4 @@
+using System.Text.Json;
 using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
@@ -37,6 +38,32 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(fileId, Assert.Single(restored.Files).Document.Id);
         Assert.Equal(path, Assert.Single(restored.Files).Path);
         Assert.Empty(restored.Failures);
+    }
+
+    [Fact]
+    public void WorkspaceRestoresApplicationSettingsFilesSecretsAndFailures()
+    {
+        string applicationPath = PathFor("application.json");
+        string connectionPath = PathFor("connections.yacman");
+        string missingPath = PathFor("missing.yacman");
+        ConnectionDocument document = new(Guid.NewGuid(), "File", []);
+        ProtectedSecret globalSecret = new(new(Guid.NewGuid()), SecretKind.UsernamePassword, "Global");
+        ProtectedSecret fileSecret = new(new(Guid.NewGuid(), document.Id), SecretKind.UsernamePassword, "File");
+        storage.SaveConnection(connectionPath, new(document, [fileSecret]));
+        storage.SaveApplication(applicationPath, new(new(SettingsOverrides.Empty, [], [globalSecret], useModernVisualStyles: true),
+            new([], openFiles: [connectionPath, missingPath])));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession restored = WorkspaceSession.Load(applicationPath, storage, secrets);
+        const string invalid = "invalid data";
+        File.WriteAllText(applicationPath, invalid);
+
+        Assert.True(restored.UseModernVisualStyles);
+        Assert.Equal(document.Id, Assert.Single(restored.Files).Document.Id);
+        Assert.Equal(missingPath, Assert.Single(restored.Failures).Path);
+        Assert.Contains(secrets.Snapshot(), secret => secret.Reference == globalSecret.Reference);
+        Assert.Contains(secrets.Snapshot(), secret => secret.Reference == fileSecret.Reference);
+        Assert.ThrowsAny<JsonException>(() => restored.SaveApplication());
+        Assert.Equal(invalid, File.ReadAllText(applicationPath));
     }
 
     [Fact]
@@ -341,10 +368,12 @@ public sealed class WorkspaceSessionTests : IDisposable
         using SecretStore secrets = NewStore();
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
         Assert.Equal(ServerSortOrder.Name, session.ServerSortOrder);
-        session.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor);
+        Assert.False(session.UseModernVisualStyles);
+        session.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor, true);
         session.UpdateServerSortOrder(ServerSortOrder.Name);
         Assert.Equal(connectedColor, session.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, session.DisconnectedIconColorArgb);
+        Assert.True(session.UseModernVisualStyles);
         session.UpdateServerSortOrder(ServerSortOrder.Status);
         session.UpdateGlobalSettings(SettingsOverrides.Empty);
         session.SaveProfile(null, new CredentialProfile(Guid.NewGuid(), "Profile", null));
@@ -353,18 +382,21 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(ServerSortOrder.Status, saved.ServerSortOrder);
         Assert.Equal(connectedColor, saved.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, saved.DisconnectedIconColorArgb);
+        Assert.True(saved.UseModernVisualStyles);
         using SecretStore restoredSecrets = NewStore();
         WorkspaceSession restored = WorkspaceSession.Load(path, storage, restoredSecrets);
         Assert.Equal(ServerSortOrder.Status, restored.ServerSortOrder);
         Assert.Equal(connectedColor, restored.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, restored.DisconnectedIconColorArgb);
+        Assert.True(restored.UseModernVisualStyles);
 
         const string future = "{\"version\":3,\"kind\":\"application\"}";
         File.WriteAllText(path, future);
-        Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateOptions(ServerSortOrder.Name, null, null));
+        Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateOptions(ServerSortOrder.Name, null, null, false));
         Assert.Equal(ServerSortOrder.Status, session.ServerSortOrder);
         Assert.Equal(connectedColor, session.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, session.DisconnectedIconColorArgb);
+        Assert.True(session.UseModernVisualStyles);
         Assert.Equal(future, File.ReadAllText(path));
     }
 
@@ -376,19 +408,21 @@ public sealed class WorkspaceSessionTests : IDisposable
         const int disconnectedColor = unchecked((int)0xFF8B5E3C);
         using SecretStore secrets = NewStore();
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
-        session.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor);
+        session.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor, true);
 
-        session.UpdateOptions(ServerSortOrder.Status, null, disconnectedColor);
+        session.UpdateOptions(ServerSortOrder.Status, null, disconnectedColor, true);
         GlobalData firstReset = storage.LoadApplication(path).Settings;
         Assert.Null(firstReset.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, firstReset.DisconnectedIconColorArgb);
         Assert.Equal(ServerSortOrder.Status, firstReset.ServerSortOrder);
+        Assert.True(firstReset.UseModernVisualStyles);
 
-        session.UpdateOptions(ServerSortOrder.Status, connectedColor, null);
+        session.UpdateOptions(ServerSortOrder.Status, connectedColor, null, false);
         GlobalData secondReset = storage.LoadApplication(path).Settings;
         Assert.Equal(connectedColor, secondReset.ConnectedIconColorArgb);
         Assert.Null(secondReset.DisconnectedIconColorArgb);
         Assert.Equal(ServerSortOrder.Status, secondReset.ServerSortOrder);
+        Assert.False(secondReset.UseModernVisualStyles);
     }
 
     [Fact]
@@ -564,6 +598,22 @@ public sealed class WorkspaceSessionTests : IDisposable
         using SecretStore secrets = NewStore();
         Assert.Throws<UnsupportedFileVersionException>(() => WorkspaceSession.Load(path, storage, secrets));
         Assert.Equal(future, File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData("application.json")]
+    [InlineData("missing\\application.json")]
+    public void LoadingMissingApplicationUsesFirstRunDefaults(string relativePath)
+    {
+        string path = PathFor(relativePath);
+        using SecretStore secrets = NewStore();
+        WorkspaceSession restored = WorkspaceSession.Load(path, storage, secrets);
+
+        Assert.False(restored.UseModernVisualStyles);
+        Assert.Empty(restored.Files);
+        Assert.Empty(restored.Failures);
+        Assert.Empty(secrets.Snapshot());
+        Assert.False(File.Exists(path));
     }
 
     [Fact]

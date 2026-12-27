@@ -12,7 +12,6 @@ using YACMan.Core.ConnectionTree;
 using YACMan.Core.Import;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
-using YACMan.Secrets.Dpapi;
 
 namespace YACMan.App;
 
@@ -20,9 +19,8 @@ public partial class MainForm : Form
 {
     private const string ConnectionFileFilter = "YACMan connection files (*.yacman)|*.yacman";
     private static readonly Icon ApplicationIcon = new(typeof(MainForm), "YACMan.ico");
-    private readonly JsonFileStorage storage = new();
     private readonly string[] startupFiles;
-    private SecretStore? secrets;
+    private readonly SecretStore? secrets;
     private WorkspaceSession? workspace;
     private ProfileEditingService? profileEditing;
     private readonly SessionManager sessionManager;
@@ -34,13 +32,15 @@ public partial class MainForm : Form
     private bool reorderingTree;
     private int? rememberedTreeWidth;
 
-    public MainForm() : this([])
+    public MainForm() : this([], null, null)
     {
     }
 
-    internal MainForm(string[] startupFiles)
+    internal MainForm(string[] startupFiles, WorkspaceSession? workspace, SecretStore? secrets)
     {
         this.startupFiles = startupFiles;
+        this.workspace = workspace;
+        this.secrets = secrets;
         InitializeComponent();
         Icon = ApplicationIcon;
         sessionManager = new(sessionPanel);
@@ -114,14 +114,16 @@ public partial class MainForm : Form
             return;
         }
 
-        using OptionsDialog dialog = new(workspace.ServerSortOrder, workspace.ConnectedIconColorArgb, workspace.DisconnectedIconColorArgb);
+        using OptionsDialog dialog = new(workspace.ServerSortOrder, workspace.ConnectedIconColorArgb,
+            workspace.DisconnectedIconColorArgb, workspace.UseModernVisualStyles);
         if (dialog.ShowDialog(this) == DialogResult.OK &&
             (dialog.ServerSortOrder != workspace.ServerSortOrder ||
              dialog.ConnectedIconColorArgb != workspace.ConnectedIconColorArgb ||
-             dialog.DisconnectedIconColorArgb != workspace.DisconnectedIconColorArgb))
+             dialog.DisconnectedIconColorArgb != workspace.DisconnectedIconColorArgb ||
+             dialog.UseModernVisualStyles != workspace.UseModernVisualStyles))
         {
             if (RunFileAction(() => workspace.UpdateOptions(dialog.ServerSortOrder,
-                dialog.ConnectedIconColorArgb, dialog.DisconnectedIconColorArgb)))
+                dialog.ConnectedIconColorArgb, dialog.DisconnectedIconColorArgb, dialog.UseModernVisualStyles)))
             {
                 RebuildTreeIcons(connectionTree.DeviceDpi);
             }
@@ -343,17 +345,14 @@ public partial class MainForm : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
+        if (LicenseManager.UsageMode == LicenseUsageMode.Designtime)
+        {
+            return;
+        }
         try
         {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(local))
-            {
-                throw new InvalidOperationException("The local application data folder is unavailable.");
-            }
-            string path = Path.Combine(local, "YACMan", "application.json");
-            DpapiSecretProtector protector = new();
-            secrets = new SecretStore([protector], protector);
-            WorkspaceSession loaded = WorkspaceSession.Load(path, storage, secrets);
+            WorkspaceSession loaded = workspace ?? throw new InvalidOperationException("The workspace is unavailable.");
+            SecretStore secretStore = secrets ?? throw new InvalidOperationException("The secret store is unavailable.");
             SessionData session = loaded.Session;
             sessionManager.LoadRemembered(session);
             loaded.CaptureSession = () => sessionManager.Capture(CaptureWindowPlacement(), workspaceSplit.SplitterDistance, quickConnectEntries.Keys);
@@ -362,13 +361,13 @@ public partial class MainForm : Form
             {
                 RestoreWindowPlacement(placement);
             }
-            workspace = loaded;
             RebuildTreeIcons(connectionTree.DeviceDpi);
-            profileEditing = new(loaded, secrets, NavigateToSettingsSource);
+            profileEditing = new(loaded, secretStore, NavigateToSettingsSource);
             profileEditing.ProfileChanged += _ => RunFileAction(() => { });
         }
         catch (Exception ex) when (IsFileOperationError(ex))
         {
+            workspace = null;
             MessageBox.Show(this, $"Application state could not be loaded. No state was overwritten.\n\n{ex.Message}",
                 "YACMan startup failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
@@ -580,12 +579,6 @@ public partial class MainForm : Form
                 }
             }
         }
-    }
-
-    protected override void OnFormClosed(FormClosedEventArgs e)
-    {
-        secrets?.Dispose();
-        base.OnFormClosed(e);
     }
 
     private void NewFileMenuItem_Click(object? sender, EventArgs e)
@@ -823,8 +816,7 @@ public partial class MainForm : Form
         HashSet<TreeSelection> expanded = [.. DescendantNodes(connectionTree.Nodes)
             .Where(node => node.IsExpanded && node.Tag is TreeSelection)
             .Select(node => (TreeSelection)node.Tag!)];
-        connectionTree.BeginUpdate();
-        try
+        using (connectionTree.SuspendPainting())
         {
             connectionTree.Nodes.Clear();
             foreach (RestoredConnectionFile file in workspace.Files)
@@ -867,10 +859,6 @@ public partial class MainForm : Form
             closeFileMenuItem.Enabled = hasFile;
             sessionManager.RetainErrors(DescendantNodes(connectionTree.Nodes).Select(node => node.Tag).OfType<TreeSelection>());
             ShowSelectedSession();
-        }
-        finally
-        {
-            connectionTree.EndUpdate();
         }
     }
 

@@ -4,7 +4,7 @@ This guide explains how to install and use YACMan. For an introduction, see the 
 
 ## Install or run YACMan
 
-YACMan is a Windows x64 application. Choose one of these options:
+YACMan is a Windows x64 application. It requires an x86-64-v2 compatible processor, including SSE4.2 and POPCNT support, as required by [.NET 11](https://learn.microsoft.com/dotnet/core/compatibility/jit/11/minimum-hardware-requirements). Choose one of these options:
 
 - Install from the [Microsoft Store](https://apps.microsoft.com/detail/9MWCNW2H2JMF).
 - Install with Windows Package Manager by running `winget install YACMan` in a terminal.
@@ -21,6 +21,8 @@ The MSI creates a Start menu shortcut and registers YACMan as an **Open with** c
 The portable executable extracts files under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured. The extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable.
 
 Use **Help > Online documentation** to open this guide, or **Help > About YACMan** to see the application version and license.
+
+In **Settings > Options > Appearance**, choose icon colors or opt in to modern visual styles. Visual style changes take effect after restarting YACMan; the classic appearance is the default.
 
 YACMan checks GitHub for a newer stable release at startup and offers to open its release page. Use **Help > Check for updates** to check manually. GitHub receives the request when a check is performed; no update is downloaded or installed automatically. Microsoft Store installations do not check GitHub for updates; use Microsoft Store to update them instead. A manual check reports network or other errors, while an automatic check leaves the application usable if the check fails.
 
