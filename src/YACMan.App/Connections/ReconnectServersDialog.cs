@@ -32,14 +32,14 @@ internal sealed class ReconnectServersDialog : Form
             servers.Items.Add(item);
         }
         servers.ItemChecked += (_, _) => connect.Enabled = servers.CheckedItems.Count > 0;
-        Button selectAll = new() { Text = "Select &all", AutoSize = true };
-        Button clearAll = new() { Text = "C&lear all", AutoSize = true };
+        ToolStripButton selectAll = new("Select &all") { DisplayStyle = ToolStripItemDisplayStyle.Text };
+        ToolStripButton clearAll = new("C&lear all") { DisplayStyle = ToolStripItemDisplayStyle.Text };
         selectAll.Click += (_, _) => SetAllChecked(true);
         clearAll.Click += (_, _) => SetAllChecked(false);
         Button cancel = new() { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
-        FlowLayoutPanel selectionButtons = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        selectionButtons.Controls.Add(selectAll);
-        selectionButtons.Controls.Add(clearAll);
+        ToolStrip selectionButtons = new() { Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden, RenderMode = ToolStripRenderMode.System, TabStop = true };
+        selectionButtons.Items.Add(selectAll);
+        selectionButtons.Items.Add(clearAll);
         FlowLayoutPanel buttons = new() { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(connect);
