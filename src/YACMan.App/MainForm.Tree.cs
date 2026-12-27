@@ -181,6 +181,7 @@ public partial class MainForm
         TreeIcons? previous = treeIcons;
         treeIcons = icons;
         connectionTree.ImageList = icons.Images;
+        sessionTabs.ImageList = icons.Images;
         previous?.Dispose();
     }
 
@@ -270,6 +271,7 @@ public partial class MainForm
     private void ConnectionTree_Disposed(object? sender, EventArgs e)
     {
         treeMenu.Dispose();
+        sessionTabs.ImageList = null;
         treeIcons?.Dispose();
         treeIcons = null;
     }

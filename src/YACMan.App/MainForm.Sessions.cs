@@ -32,6 +32,10 @@ public partial class MainForm
             .All(pair => Equals(pair.First.Tag, pair.Second.Selection) && pair.First.Text == pair.Second.Text && pair.First.ImageKey == pair.Second.Icon);
         if (same)
         {
+            if (node.TreeView == connectionTree)
+            {
+                UpdateSessionTabs();
+            }
             return;
         }
         node.Nodes.Clear();
@@ -42,6 +46,10 @@ public partial class MainForm
         if (selectedChild)
         {
             connectionTree.SelectedNode = node.Nodes.Cast<TreeNode>().FirstOrDefault(item => Equals(item.Tag, previous)) ?? node;
+        }
+        if (node.TreeView == connectionTree)
+        {
+            UpdateSessionTabs();
         }
     }
 

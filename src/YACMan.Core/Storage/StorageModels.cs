@@ -23,7 +23,8 @@ public sealed class GlobalData
 {
     public GlobalData(SettingsOverrides defaults, IEnumerable<CredentialProfile> profiles,
         IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null, ServerSortOrder serverSortOrder = ServerSortOrder.Name,
-        int? connectedIconColorArgb = null, int? disconnectedIconColorArgb = null, bool useModernVisualStyles = false)
+        int? connectedIconColorArgb = null, int? disconnectedIconColorArgb = null, bool useModernVisualStyles = false,
+        bool showSessionTabs = false)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -41,6 +42,7 @@ public sealed class GlobalData
         ConnectedIconColorArgb = connectedIconColorArgb;
         DisconnectedIconColorArgb = disconnectedIconColorArgb;
         UseModernVisualStyles = useModernVisualStyles;
+        ShowSessionTabs = showSessionTabs;
     }
 
     public SettingsOverrides Defaults { get; }
@@ -51,6 +53,7 @@ public sealed class GlobalData
     public int? ConnectedIconColorArgb { get; }
     public int? DisconnectedIconColorArgb { get; }
     public bool UseModernVisualStyles { get; }
+    public bool ShowSessionTabs { get; }
 }
 
 public sealed record ApplicationData(GlobalData Settings, SessionData Session);

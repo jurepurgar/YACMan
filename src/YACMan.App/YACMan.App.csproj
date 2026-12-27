@@ -24,6 +24,7 @@
     <EmbeddedResource Update="MainForm.Tree.resx" ManifestResourceName="YACMan.App.MainForm.Tree" />
     <EmbeddedResource Update="MainForm.Ssh.resx" ManifestResourceName="YACMan.App.MainForm.Ssh" />
     <EmbeddedResource Update="MainForm.Sessions.resx" ManifestResourceName="YACMan.App.MainForm.Sessions" />
+    <EmbeddedResource Update="MainForm.SessionTabs.resx" ManifestResourceName="YACMan.App.MainForm.SessionTabs" />
     <EmbeddedResource Include="YACMan.ico" />
   </ItemGroup>
   <ItemGroup>
