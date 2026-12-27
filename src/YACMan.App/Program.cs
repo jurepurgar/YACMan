@@ -2,6 +2,7 @@ using System.Security;
 using System.Text.Json;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
+using YACMan.Secrets.Certificate;
 using YACMan.Secrets.Dpapi;
 
 namespace YACMan.App;
@@ -13,8 +14,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         Application.SetDefaultFormRevealMode(FormRevealMode.Deferred);
-        DpapiSecretProtector protector = new();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([new DpapiSecretProtector(), new CertificateSecretProtector()]);
         WorkspaceSession workspace;
         try
         {

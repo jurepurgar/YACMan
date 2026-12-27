@@ -1,5 +1,6 @@
 using YACMan.App.Credentials;
 using YACMan.Core.ConnectionTree;
+using YACMan.Core.Secrets;
 
 namespace YACMan.App;
 
@@ -9,6 +10,21 @@ internal sealed record SettingsEditingContext(ConnectionWorkspace Workspace, Gui
     ProfileEditingService? Service = null)
 {
     public ConnectionWorkspace CurrentWorkspace => Service?.Workspace ?? Workspace;
+
+    public Func<string, ProviderConfiguration?>? SecretProtectionConfigurationDraft { get; set; }
+
+    public ProviderConfiguration? GetSecretProtectionConfiguration(string providerId)
+    {
+        if (SecretProtectionConfigurationDraft is { } draft)
+        {
+            return draft(providerId);
+        }
+
+        ConnectionWorkspace workspace = CurrentWorkspace;
+        ProviderConfiguration? local = Level == SettingsEditingLevel.Global ? null : workspace.Files
+            .FirstOrDefault(file => file.Id == FileId)?.Overrides.GetSection<SecretProtectionSettings>()?.GetConfiguration(providerId);
+        return local ?? workspace.GlobalDefaults.GetSection<SecretProtectionSettings>()?.GetConfiguration(providerId);
+    }
 
     public void OpenSource(SettingsSource source)
     {

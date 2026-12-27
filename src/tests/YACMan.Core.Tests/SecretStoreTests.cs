@@ -3,51 +3,81 @@ using YACMan.Abstractions.Secrets;
 using YACMan.Core.Secrets;
 using YACMan.Secrets.Dpapi;
 using Xunit;
+using TestProtector = YACMan.Core.Tests.Protector;
 
 namespace YACMan.Core.Tests;
 
 public class SecretStoreTests
 {
-    private sealed class TestProtector(string id = "test") : ISecretProtector
-    {
-        public string Id => id;
-        public bool FailProtect { get; set; }
-        public bool FailUnprotect { get; set; }
-        public int ProtectCount { get; private set; }
-
-        public byte[] Protect(ReadOnlySpan<byte> plaintext)
-        {
-            ProtectCount++;
-            if (FailProtect)
-            {
-                throw new SecretProtectionException("Protection failed.");
-            }
-
-            return [.. plaintext.ToArray().Select(value => (byte)(value ^ 0xAA))];
-        }
-
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext)
-        {
-            if (FailUnprotect)
-            {
-                throw new SecretProtectionException("Decryption failed.");
-            }
-
-            return [.. ciphertext.ToArray().Select(value => (byte)(value ^ 0xAA))];
-        }
-    }
-
     private static SecretReference Reference() => new(Guid.NewGuid(), Guid.NewGuid());
     private static ValueTask<SecretValue?> NoPrompt(SecretPrompt prompt, CancellationToken token) =>
         throw new InvalidOperationException("Unexpected prompt.");
 
     [Fact]
+    public void TestProtectorChecksConfigurationTypeAndExtractsKeyIdentifiers()
+    {
+        TestProtector configured = new(requiresConfiguration: true);
+        TestProtector unconfigured = new();
+        TestProtectorConfiguration configuration = new("key");
+
+        Assert.Equal(typeof(TestProtectorConfiguration), configured.ConfigurationType);
+        Assert.Equal(typeof(EmptySecretProtectionConfiguration), unconfigured.ConfigurationType);
+        Assert.Throws<SecretProtectionException>(() => configured.Protect([1], EmptySecretProtectionConfiguration.Instance));
+        Assert.Throws<SecretProtectionException>(() => unconfigured.Protect([1], configuration));
+        Assert.Equal("key", configured.GetConfiguredKeyIdentifier(configuration));
+        byte[] ciphertext = configured.Protect([1], configuration);
+        Assert.Equal("key", configured.GetKeyIdentifier(ciphertext.AsSpan()));
+        Assert.Equal(new byte[] { 1 }, configured.Unprotect(ciphertext, configuration));
+        Assert.Null(unconfigured.GetConfiguredKeyIdentifier(EmptySecretProtectionConfiguration.Instance));
+    }
+
+    [Fact]
+    public void DpapiRejectsWrongConfigurationType()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        DpapiSecretProtector protector = new();
+        Assert.Equal(typeof(EmptySecretProtectionConfiguration), protector.ConfigurationType);
+        Assert.Throws<SecretProtectionException>(() =>
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                protector.Protect([1], new TestProtectorConfiguration("key"));
+            }
+        });
+    }
+
+    [Fact]
+    public async Task SessionCacheRoundTripsVariableLengthValues()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using SecretStore store = new([]);
+        foreach (int length in new[] { 0, 1, 15, 16, 17 })
+        {
+            SecretReference reference = Reference();
+            store.Add(new(reference, SecretKind.GatewayToken, "Gateway"));
+            byte[] expected = Enumerable.Range(0, length).Select(static value => (byte)value).ToArray();
+            using SecretValue? first = await store.ResolveAsync(reference,
+                (request, token) => ValueTask.FromResult<SecretValue?>(new SecretValue(expected)), TestContext.Current.CancellationToken);
+            using SecretValue? second = await store.ResolveAsync(reference, NoPrompt, TestContext.Current.CancellationToken);
+            Assert.Equal(expected, first!.Bytes.ToArray());
+            Assert.Equal(expected, second!.Bytes.ToArray());
+        }
+    }
+
+    [Fact]
     public void ProtectorIdsListsRegisteredPersistentProvidersOnly()
     {
-        TestProtector first = new("first");
-        TestProtector second = new("second");
-        TestProtector session = new("session");
-        SecretStore store = new([first, second], session);
+        TestProtector first = new("first", 0xAA);
+        TestProtector second = new("second", 0xAA);
+        SecretStore store = new([first, second]);
         Assert.Equal(new[] { "first", "second" }, store.ProtectorIds);
         store.Dispose();
         Assert.Throws<ObjectDisposedException>(() => store.ProtectorIds);
@@ -56,8 +86,8 @@ public class SecretStoreTests
     [Fact]
     public async Task ProtectedSecretRoundTripsAndDefensivelyCopiesCiphertext()
     {
-        TestProtector provider = new();
-        using SecretStore store = new([provider], provider);
+        TestProtector provider = new(mask: 0xAA);
+        using SecretStore store = new([provider]);
         SecretReference reference = Reference();
         using SecretValue input = new([1, 2, 3]);
         ProtectedSecret secret = store.Protect(reference, SecretKind.UsernamePassword, "Account", provider.Id, input, "user", "domain");
@@ -75,8 +105,12 @@ public class SecretStoreTests
     [Fact]
     public async Task MemoryOnlyPromptsOnceAndDoesNotPersistSessionCiphertext()
     {
-        TestProtector provider = new();
-        using SecretStore store = new([provider], provider);
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using SecretStore store = new([]);
         SecretReference reference = Reference();
         store.Add(new(reference, SecretKind.GatewayToken, "Gateway"));
         int prompts = 0;
@@ -92,7 +126,6 @@ public class SecretStoreTests
         Assert.Equal(new byte[] { 4, 5 }, first!.Bytes.ToArray());
         Assert.Equal(new byte[] { 4, 5 }, second!.Bytes.ToArray());
         Assert.Equal(1, prompts);
-        Assert.Equal(1, provider.ProtectCount);
         Assert.True(Assert.Single(store.Snapshot()).IsMemoryOnly);
         Assert.Null(Assert.Single(store.Snapshot()).GetCiphertext());
     }
@@ -100,16 +133,20 @@ public class SecretStoreTests
     [Fact]
     public async Task FailedDecryptionPromptsAndPreservesSavedCiphertext()
     {
-        TestProtector saved = new("saved") { FailUnprotect = true };
-        TestProtector session = new("session");
-        using SecretStore store = new([saved], session);
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        TestProtector saved = new("saved", 0xAA) { FailUnprotect = true };
+        using SecretStore store = new([saved]);
         SecretReference reference = Reference();
         byte[] original = [9, 8, 7];
         store.Add(new(reference, SecretKind.UsernamePassword, "Account", saved.Id, original));
         using SecretValue? value = await store.ResolveAsync(reference, (request, token) =>
         {
             Assert.Equal(SecretPromptReason.DecryptionFailed, request.Reason);
-            Assert.Equal("The saved secret could not be decrypted.", request.Detail);
+            Assert.Equal("Decryption failed.", request.Detail);
             return ValueTask.FromResult<SecretValue?>(new SecretValue([6]));
         }, TestContext.Current.CancellationToken);
         Assert.Equal(new byte[] { 6 }, value!.Bytes.ToArray());
@@ -121,8 +158,7 @@ public class SecretStoreTests
     [Fact]
     public async Task UnknownProviderIsReportedAndCiphertextIsPreserved()
     {
-        TestProtector session = new();
-        using SecretStore store = new([], session);
+        using SecretStore store = new([]);
         SecretReference reference = Reference();
         store.Add(new(reference, SecretKind.GatewayCookie, "Cookie", "future", [7]));
         using SecretValue? result = await store.ResolveAsync(reference, (request, token) =>
@@ -136,34 +172,40 @@ public class SecretStoreTests
     }
 
     [Fact]
-    public async Task CancellationOrProtectionFailureDoesNotCachePromptedValue()
+    public async Task SessionProtectionFailureDisposesPromptedValueAndDoesNotCacheItOutsideWindows()
     {
-        TestProtector provider = new() { FailProtect = true };
-        using SecretStore store = new([], provider);
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using SecretStore store = new([]);
         SecretReference reference = Reference();
         store.Add(new(reference, SecretKind.UsernamePassword, "Account"));
         SecretValue prompted = new([1]);
-        await Assert.ThrowsAsync<SecretProtectionException>(async () => await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(prompted), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<SecretProtectionException>(async () => await store.ResolveAsync(reference,
+            (request, token) => ValueTask.FromResult<SecretValue?>(prompted), TestContext.Current.CancellationToken));
         Assert.Throws<ObjectDisposedException>(() => prompted.Bytes);
-        provider.FailProtect = false;
+        Assert.Null(Assert.Single(store.Snapshot()).GetCiphertext());
+
         int prompts = 0;
-        using SecretValue? result = await store.ResolveAsync(reference, (request, token) =>
+        Assert.Null(await store.ResolveAsync(reference, (request, token) =>
         {
             prompts++;
             return ValueTask.FromResult<SecretValue?>(null);
-        }, TestContext.Current.CancellationToken);
-        Assert.Null(result);
+        }, TestContext.Current.CancellationToken));
         Assert.Equal(1, prompts);
-        using CancellationTokenSource cancellation = new();
-        cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await store.ResolveAsync(reference, NoPrompt, cancellation.Token));
     }
 
     [Fact]
     public async Task ConcurrentRequestsForSameSecretPromptOnlyOnce()
     {
-        TestProtector provider = new();
-        using SecretStore store = new([], provider);
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using SecretStore store = new([]);
         SecretReference reference = Reference();
         store.Add(new(reference, SecretKind.GatewayToken, "Gateway"));
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -190,8 +232,7 @@ public class SecretStoreTests
     [Fact]
     public async Task CancelAfterPromptClearsValueAndDoesNotCacheIt()
     {
-        TestProtector provider = new();
-        using SecretStore store = new([], provider);
+        using SecretStore store = new([]);
         SecretReference reference = Reference();
         store.Add(new(reference, SecretKind.GatewayCookie, "Cookie"));
         using CancellationTokenSource cancellation = new();
@@ -202,15 +243,18 @@ public class SecretStoreTests
             return ValueTask.FromResult<SecretValue?>(entered);
         }, cancellation.Token));
         Assert.Throws<ObjectDisposedException>(() => entered.Bytes);
-        Assert.Equal(0, provider.ProtectCount);
         Assert.Null(await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(null), TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task RemovingSecretClearsItsSessionAndRequiresRegistration()
     {
-        TestProtector provider = new();
-        using SecretStore store = new([], provider);
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using SecretStore store = new([]);
         SecretReference reference = Reference();
         store.Add(new(reference, SecretKind.UsernamePassword, "Account"));
         using SecretValue? value = await store.ResolveAsync(reference, (request, token) => ValueTask.FromResult<SecretValue?>(new([1])), TestContext.Current.CancellationToken);
@@ -239,7 +283,7 @@ public class SecretStoreTests
         }
 
         DpapiSecretProtector dpapi = new();
-        using SecretStore store = new([dpapi], dpapi);
+        using SecretStore store = new([dpapi]);
         SecretReference reference = Reference();
         byte[] ciphertext = [1, 2, 3];
         store.Add(new(reference, SecretKind.GatewayToken, "Gateway", dpapi.Id, ciphertext));
@@ -263,7 +307,7 @@ public class SecretStoreTests
         }
 
         DpapiSecretProtector dpapi = new();
-        using SecretStore store = new([dpapi], dpapi);
+        using SecretStore store = new([dpapi]);
         using SecretValue input = new([42, 0, 101, 255]);
         ProtectedSecret secret = store.Protect(Reference(), SecretKind.UsernamePassword, "Account", dpapi.Id, input);
         Assert.NotEqual(input.Bytes.ToArray(), secret.GetCiphertext());
@@ -276,7 +320,7 @@ public class SecretStoreTests
         {
             if (OperatingSystem.IsWindows())
             {
-                dpapi.Unprotect(broken);
+                dpapi.Unprotect(broken, EmptySecretProtectionConfiguration.Instance);
             }
         });
     }

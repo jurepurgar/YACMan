@@ -403,7 +403,7 @@ public sealed class JsonFileStorageTests : IDisposable
         }
 
         DpapiSecretProtector protector = new();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         SecretReference persistent = new(Guid.NewGuid());
         SecretReference memoryOnly = new(Guid.NewGuid());
         using SecretValue value = new("not-for-plaintext-json"u8);
@@ -419,7 +419,7 @@ public sealed class JsonFileStorageTests : IDisposable
         GlobalData loaded = storage.LoadApplication(path).Settings;
         Assert.Equal(encrypted.GetCiphertext(), loaded.Secrets.Single(secret => secret.Reference == persistent).GetCiphertext());
         Assert.Null(loaded.Secrets.Single(secret => secret.Reference == memoryOnly).GetCiphertext());
-        using SecretStore restored = new([protector], protector);
+        using SecretStore restored = new([protector]);
         foreach (ProtectedSecret record in loaded.Secrets)
         {
             restored.Add(record);

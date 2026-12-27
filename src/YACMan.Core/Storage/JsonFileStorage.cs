@@ -273,6 +273,7 @@ public sealed class JsonFileStorage
         "rdp-security" => typeof(RdpSecuritySettings),
         "ssh-connection" => typeof(SshConnectionSettings),
         "powershell-remoting" => typeof(PowerShellRemotingSettings),
+        "secret-protection" => typeof(SecretProtectionSettings),
         _ => throw new JsonException($"Unsupported settings section '{kind}'.")
     };
 
@@ -369,6 +370,7 @@ public sealed class JsonFileStorage
                 RdpSecuritySettings => "rdp-security",
                 SshConnectionSettings => "ssh-connection",
                 PowerShellRemotingSettings => "powershell-remoting",
+                SecretProtectionSettings => "secret-protection",
                 _ => throw new NotSupportedException($"Settings section '{value.GetType().FullName}' cannot be saved.")
             };
             SectionDto section = new(kind, JsonSerializer.SerializeToElement(value, value.GetType(), options));

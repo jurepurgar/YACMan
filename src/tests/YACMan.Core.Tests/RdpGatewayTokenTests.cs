@@ -1,5 +1,4 @@
 using System.Text;
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -10,20 +9,13 @@ namespace YACMan.Core.Tests;
 
 public sealed class RdpGatewayTokenTests
 {
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task TokenProfilesResolveInTheirOwnScopeAndPromptOnce(bool global)
     {
         Protector protector = new();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         Guid fileId = Guid.NewGuid(), profileId = Guid.NewGuid();
         SecretReference secret = new(Guid.NewGuid(), global ? null : fileId);
         secrets.Add(new(secret, SecretKind.GatewayToken, "Gateway"));
@@ -50,7 +42,7 @@ public sealed class RdpGatewayTokenTests
     public async Task MissingWrongScopedWrongKindAndCancelledTokensDoNotFallBack()
     {
         Protector protector = new();
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         Guid fileId = Guid.NewGuid(), profileId = Guid.NewGuid();
         SecretReference reference = new(Guid.NewGuid(), fileId);
         CredentialProfile profile = new(profileId, "Gateway", reference);
@@ -83,7 +75,7 @@ public sealed class RdpGatewayTokenTests
         try
         {
             Protector protector = new();
-            using SecretStore secrets = new([protector], protector);
+            using SecretStore secrets = new([protector]);
             JsonFileStorage storage = new();
             WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
             string path = Path.Combine(directory, "file.json");

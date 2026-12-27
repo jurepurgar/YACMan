@@ -1,5 +1,4 @@
 using System.Text.Json;
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -12,12 +11,12 @@ public sealed class WorkspaceSessionTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "YACManSessionTests-" + Guid.NewGuid().ToString("N"));
     private readonly JsonFileStorage storage = new();
-    private readonly TestProtector protector = new();
+    private readonly Protector protector = new();
 
     public WorkspaceSessionTests() => Directory.CreateDirectory(directory);
     public void Dispose() => Directory.Delete(directory, recursive: true);
     private string PathFor(string name) => Path.Combine(directory, name);
-    private SecretStore NewStore() => new([protector], protector);
+    private SecretStore NewStore() => new([protector]);
 
     [Fact]
     public void ConnectionFileRoundTripsAndRestores()
@@ -678,12 +677,5 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(replacement, saved.Overrides.Credentials!.Reference);
         Assert.Empty(saved.FindGroup(group.Id).Entries);
         Assert.Empty(session.Workspace.FindMissingProfiles());
-    }
-
-    private sealed class TestProtector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
     }
 }

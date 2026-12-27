@@ -11,6 +11,7 @@ internal sealed class DefaultConnectionSettingsDialog : Form
     private readonly RdpSettingsEditor rdp;
     private readonly SshSettingsEditor ssh;
     private readonly PowerShellSettingsEditor powerShell;
+    private readonly SecretProtectionEditor secretProtection;
     private readonly SettingsOverrides original;
 
     public DefaultConnectionSettingsDialog(ProfileEditingService service)
@@ -18,6 +19,8 @@ internal sealed class DefaultConnectionSettingsDialog : Form
         Text = "Default connection settings";
         original = service.Workspace.GlobalDefaults;
         SettingsEditingContext context = new(service.Workspace, Guid.Empty, SettingsEditingLevel.Global, null, service);
+        secretProtection = new(context, original, service.Secrets);
+        context.SecretProtectionConfigurationDraft = secretProtection.GetEffectiveConfiguration;
         credentials = new(context, original.Credentials, service.Secrets);
         rdp = new(context, original, service.Secrets);
         ssh = new(context, original);
@@ -27,6 +30,7 @@ internal sealed class DefaultConnectionSettingsDialog : Form
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
         tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
         tabs.TabPages.Add(DialogLayout.Page("PowerShell remoting", powerShell));
+        tabs.TabPages.Add(DialogLayout.Page("Secret protection", secretProtection));
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
     }
 
@@ -37,7 +41,16 @@ internal sealed class DefaultConnectionSettingsDialog : Form
     {
         try
         {
-            SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(original, original.Credentials)));
+            SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(secretProtection.Apply(original), original.Credentials)));
+            IReadOnlyDictionary<string, ProviderConfiguration> before = original.GetSection<SecretProtectionSettings>()?.Configurations ?? new Dictionary<string, ProviderConfiguration>();
+            IReadOnlyDictionary<string, ProviderConfiguration> after = sections.GetSection<SecretProtectionSettings>()?.Configurations ?? new Dictionary<string, ProviderConfiguration>();
+            bool protectionChanged = before.Any(pair => !after.TryGetValue(pair.Key, out ProviderConfiguration? value) || !pair.Value.HasSameValue(value));
+            if (protectionChanged && MessageBox.Show(this,
+                "Only open connection files using these protection settings will be updated. Open all affected files before changing the settings, then save them afterward.\n\nContinue?",
+                "Change secret protection", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            {
+                return;
+            }
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("Global credentials");
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecrets = [.. new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>()];

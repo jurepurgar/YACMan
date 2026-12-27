@@ -42,7 +42,7 @@ public sealed class ConnectionCredentialsResolver
         if (GetExternalSource(selection.Laps, selection.DirectSecret) is { } external)
         {
             externalSourceStarting?.Invoke(external.SourceId);
-            return await ResolveExternalAsync(external, host, prompt, cancellationToken).ConfigureAwait(false);
+            return await ResolveExternalAsync(workspace, external, host, prompt, cancellationToken).ConfigureAwait(false);
         }
 
         SecretReference? reference = selection.DirectSecret;
@@ -52,7 +52,7 @@ public sealed class ConnectionCredentialsResolver
             if (GetExternalSource(profile.Laps, profile.Secret) is { } profileExternal)
             {
                 externalSourceStarting?.Invoke(profileExternal.SourceId);
-                return await ResolveExternalAsync(profileExternal, host, prompt, cancellationToken).ConfigureAwait(false);
+                return await ResolveExternalAsync(workspace, profileExternal, host, prompt, cancellationToken).ConfigureAwait(false);
             }
 
             reference = profile.Secret ?? throw new InvalidOperationException("The credential profile has no secret configured.");
@@ -78,7 +78,7 @@ public sealed class ConnectionCredentialsResolver
             return new(secret.Username, secret.Domain, null, privateKeyPath: secret.PrivateKeyPath);
         }
 
-        SecretValue? value = await secrets.ResolveAsync(reference, prompt, cancellationToken).ConfigureAwait(false);
+        SecretValue? value = await secrets.ResolveAsync(reference, prompt, cancellationToken, workspace.GetSecretProtectionConfiguration(secret)).ConfigureAwait(false);
         if (value is null)
         {
             return null;
@@ -104,7 +104,7 @@ public sealed class ConnectionCredentialsResolver
     private static ExternalSourceSelection? GetExternalSource(LapsSettings? laps, SecretReference? lookupSecret) =>
         laps is null ? null : new("laps", laps, lookupSecret, !laps.UseCurrentAccount);
 
-    private async ValueTask<ResolvedCredentials?> ResolveExternalAsync(ExternalSourceSelection selection, string host,
+    private async ValueTask<ResolvedCredentials?> ResolveExternalAsync(ConnectionWorkspace workspace, ExternalSourceSelection selection, string host,
         Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, CancellationToken cancellationToken)
     {
         IExternalCredentialBinding binding = bindings.FirstOrDefault(item => item.SourceId == selection.SourceId)
@@ -124,7 +124,7 @@ public sealed class ConnectionCredentialsResolver
                     throw new InvalidOperationException("The selected secret is not a valid username and password credential.");
                 }
 
-                lookupPassword = await secrets.ResolveAsync(reference, prompt, cancellationToken).ConfigureAwait(false);
+                lookupPassword = await secrets.ResolveAsync(reference, prompt, cancellationToken, workspace.GetSecretProtectionConfiguration(secret)).ConfigureAwait(false);
                 if (lookupPassword is null)
                 {
                     return null;

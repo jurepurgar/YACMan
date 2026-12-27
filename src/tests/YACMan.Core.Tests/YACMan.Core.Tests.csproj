@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\YACMan.Core\YACMan.Core.csproj" />
+    <ProjectReference Include="..\..\YACMan.Secrets.Certificate\YACMan.Secrets.Certificate.csproj" />
     <ProjectReference Include="..\..\YACMan.Secrets.Dpapi\YACMan.Secrets.Dpapi.csproj" />
   </ItemGroup>
 </Project>

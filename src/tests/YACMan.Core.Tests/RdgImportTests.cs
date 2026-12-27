@@ -68,6 +68,7 @@ public sealed class RdgImportTests : IDisposable
         Assert.Equal(secret.Reference, workspace.ResolveCredentials(doc.Id, server.Id)!.Value.DirectSecret);
         Assert.DoesNotContain(result.Warnings, warning => warning.Contains("connectToConsole"));
         Assert.Contains(result.Warnings, warning => warning.Contains("password"));
+        Assert.Contains(result.Warnings, warning => warning.Contains("never imported") && warning.Contains("certificates"));
         Assert.DoesNotContain(result.Warnings, warning => warning.Contains("not-to-copy"));
 
         string output = Path.Combine(directory, "converted.json");

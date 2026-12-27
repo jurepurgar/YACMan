@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -11,20 +10,13 @@ namespace YACMan.Core.Tests;
 public sealed class SshPrivateKeyCredentialTests : IDisposable
 {
     private readonly string directory = Path.GetFullPath(Path.Combine("ssh-key-tests-" + Guid.NewGuid().ToString("N")));
-    private readonly Protector protector = new();
+    private readonly Protector protector = new(mask: 0x5a);
     private readonly JsonFileStorage storage = new();
 
     public SshPrivateKeyCredentialTests() => Directory.CreateDirectory(directory);
     public void Dispose() => Directory.Delete(directory, recursive: true);
 
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => [.. plaintext.ToArray().Select(value => (byte)(value ^ 0x5a))];
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => Protect(ciphertext);
-    }
-
-    private SecretStore NewStore() => new([protector], protector);
+    private SecretStore NewStore() => new([protector]);
     private static ValueTask<SecretValue?> NoPrompt(SecretPrompt prompt, CancellationToken token) => throw new Exception("Unexpected prompt");
     private static ProtectedSecret Key(SecretReference reference, bool hasPassphrase = false) =>
         new(reference, SecretKind.SshKeyFile, "Key", username: "alice", domain: "domain", privateKeyPath: @"C:\keys\id_ed25519", hasPassphrase: hasPassphrase);

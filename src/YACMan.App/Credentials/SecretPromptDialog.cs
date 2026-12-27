@@ -25,7 +25,7 @@ internal sealed class SecretPromptDialog : Form
         {
             SecretPromptReason.NotSaved => $"The {secretName} was not saved.",
             SecretPromptReason.ProviderUnavailable => prompt.Detail ?? $"The {secretName} provider is unavailable.",
-            SecretPromptReason.DecryptionFailed => $"The saved {secretName} could not be decrypted.",
+            SecretPromptReason.DecryptionFailed => $"The saved {secretName} could not be decrypted.\n{prompt.Detail}",
             _ => throw new ArgumentOutOfRangeException(nameof(prompt))
         };
         string account = string.IsNullOrEmpty(prompt.Secret.Domain) ? prompt.Secret.Username ?? ""

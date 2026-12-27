@@ -1,4 +1,3 @@
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -21,7 +20,7 @@ public sealed class ConnectionEditingTests : IDisposable
     {
         string path = Path.Combine(directory, "connections.json");
         string copyPath = Path.Combine(directory, "another-path.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         Guid fileId = Guid.NewGuid();
         ConnectionGroup group = new(Guid.NewGuid(), "Group", []);
@@ -97,7 +96,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionEntry overridden = new(Guid.NewGuid(), "Override", ConnectionType.Rdp, "host", new([new RdpConnectionSettings(3395)]));
         ConnectionGroup group = new(Guid.NewGuid(), "Group", [inherited, overridden]);
         storage.SaveConnection(filePath, new(new ConnectionDocument(fileId, "File", [group]), []));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(globalPath, storage, secrets);
         session.Open(filePath);
         SecretReference reference = new(Guid.NewGuid());
@@ -118,7 +117,7 @@ public sealed class ConnectionEditingTests : IDisposable
         Assert.Equal(security, saved.Defaults.GetSection<RdpSecuritySettings>());
         Assert.Equal(reference, saved.Defaults.Credentials!.DirectSecret);
         Assert.Equal(reference, Assert.Single(saved.Secrets).Reference);
-        using SecretStore reopenedSecrets = new([protector], protector);
+        using SecretStore reopenedSecrets = new([protector]);
         WorkspaceSession reopened = WorkspaceSession.Load(globalPath, storage, reopenedSecrets);
         Assert.Equal(3391, reopened.Workspace.ResolveSection<RdpConnectionSettings>(fileId, inherited.Id)!.Value.Port);
     }
@@ -137,7 +136,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionDocument original = new(fileId, "File", [group], fileSettings, [profile]);
         ProtectedSecret secret = new(new(Guid.NewGuid(), fileId), SecretKind.GatewayToken, "Token", "provider", [1, 2, 3]);
         storage.SaveConnection(path, new(original, [secret]));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         ConnectionDocument document = Assert.Single(session.Files).Document;
@@ -179,7 +178,7 @@ public sealed class ConnectionEditingTests : IDisposable
     public void DirtyFileRequiresExplicitDiscardAndFailedSaveKeepsChanges()
     {
         string path = Path.Combine(directory, "file.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Create(path);
         ConnectionDocument document = Assert.Single(session.Files).Document;
@@ -199,7 +198,7 @@ public sealed class ConnectionEditingTests : IDisposable
     {
         string firstPath = Path.Combine(directory, "first.json");
         string secondPath = Path.Combine(directory, "second.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Create(firstPath);
         session.Create(secondPath);
@@ -224,7 +223,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry]);
         ConnectionDocument document = new(Guid.NewGuid(), "File", [group]);
         storage.SaveConnection(path, new(document, []));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         document = Assert.Single(session.Files).Document;
@@ -244,7 +243,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionGroup group = new(Guid.NewGuid(), "Group", []);
         ConnectionDocument document = new(Guid.NewGuid(), "File", [group]);
         storage.SaveConnection(path, new(document, []));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         document = Assert.Single(session.Files).Document;
@@ -289,7 +288,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], color: GroupColor.Blue);
         ConnectionDocument document = new(Guid.NewGuid(), "File", [group]);
         storage.SaveConnection(path, new(document, []));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         document = Assert.Single(session.Files).Document;
@@ -339,7 +338,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionDocument document = new(fileId, "File", [group]);
         ProtectedSecret oldSecret = new(first, SecretKind.UsernamePassword, "Old", "test", [1, 2], "user");
         storage.SaveConnection(path, new(document, [oldSecret]));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         Assert.Equal(first, session.Workspace.ResolveCredentials(fileId, entry.Id)!.Value.DirectSecret);
@@ -375,7 +374,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionDocument document = new(fileId, "File", [group]);
         storage.SaveConnection(path, new(document, [new(first, SecretKind.UsernamePassword, "Old", "test", [1])]));
         string original = File.ReadAllText(path);
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         document = ConnectionDocumentEditor.EditEntry(Assert.Single(session.Files).Document, group.Id, entry.Id,
@@ -419,7 +418,7 @@ public sealed class ConnectionEditingTests : IDisposable
         CredentialProfile profile = new(Guid.NewGuid(), "Profile", sharedRef);
         ConnectionDocument document = new(fileId, "File", [group], profiles: [profile]);
         storage.SaveConnection(path, new(document, [new(privateRef, SecretKind.UsernamePassword, "Private"), new(sharedRef, SecretKind.UsernamePassword, "Shared")]));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         session.UpdateDocument(ConnectionDocumentEditor.DeleteGroup(Assert.Single(session.Files).Document, group.Id));
@@ -440,7 +439,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Rdp, "host", new(credentials: new(null, direct)));
         ConnectionGroup group = new(Guid.NewGuid(), "Group", []);
         storage.SaveConnection(path, new(new ConnectionDocument(fileId, "File", [group]), []));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         ConnectionDocument before = Assert.Single(session.Files).Document;
@@ -461,7 +460,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionGroup group = new(Guid.NewGuid(), "Group", [inherited, overridden]);
         ConnectionDocument file = new(fileId, "File", [group]);
         storage.SaveConnection(path, new(file, []));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
 
@@ -497,7 +496,7 @@ public sealed class ConnectionEditingTests : IDisposable
         ConnectionGroup group = new(Guid.NewGuid(), "Group", [entry], new([new RdpConnectionSettings(3392)]));
         ConnectionDocument initial = new(fileId, "File", [group], new([new RdpConnectionSettings(3391)]), [fileProfile, groupProfile]);
         storage.SaveConnection(path, new(initial, []));
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Open(path);
         ConnectionDocument document = Assert.Single(session.Files).Document;
@@ -530,7 +529,7 @@ public sealed class ConnectionEditingTests : IDisposable
     public void FileAndGroupDirectSecretsInheritRoundTripAndCleanUpAfterSave()
     {
         string path = Path.Combine(directory, "direct-levels.json");
-        using SecretStore secrets = new([protector], protector);
+        using SecretStore secrets = new([protector]);
         WorkspaceSession session = WorkspaceSession.Load(Path.Combine(directory, "global.json"), storage, secrets);
         session.Create(path);
         ConnectionDocument file = Assert.Single(session.Files).Document;
@@ -578,12 +577,5 @@ public sealed class ConnectionEditingTests : IDisposable
         SettingsOverrides noDomain = new(credentials: new(null, laps: new(null, true)));
         storage.SaveApplication(path, new(new(noDomain, [], []), new([])));
         Assert.Null(storage.LoadApplication(path).Settings.Defaults.Credentials!.Laps!.Domain);
-    }
-
-    private sealed class Protector : ISecretProtector
-    {
-        public string Id => "test";
-        public byte[] Protect(ReadOnlySpan<byte> plaintext) => plaintext.ToArray();
-        public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray();
     }
 }

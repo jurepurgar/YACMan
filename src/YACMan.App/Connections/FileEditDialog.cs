@@ -12,6 +12,7 @@ internal sealed class FileEditDialog : Form
     private readonly RdpSettingsEditor rdp;
     private readonly SshSettingsEditor ssh;
     private readonly PowerShellSettingsEditor powerShell;
+    private readonly SecretProtectionEditor secretProtection;
     private readonly SettingsOverrides original;
 
     public FileEditDialog(ProfileEditingService service, ConnectionDocument file)
@@ -19,6 +20,8 @@ internal sealed class FileEditDialog : Form
         Text = "Edit file";
         original = file.Overrides;
         SettingsEditingContext context = new(service.Workspace, file.Id, SettingsEditingLevel.File, null, service);
+        secretProtection = new(context, original, service.Secrets);
+        context.SecretProtectionConfigurationDraft = secretProtection.GetEffectiveConfiguration;
         credentials = new(context, original.Credentials, service.Secrets);
         rdp = new(context, original, service.Secrets);
         ssh = new(context, original);
@@ -31,6 +34,7 @@ internal sealed class FileEditDialog : Form
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
         tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
         tabs.TabPages.Add(DialogLayout.Page("PowerShell remoting", powerShell));
+        tabs.TabPages.Add(DialogLayout.Page("Secret protection", secretProtection));
         DialogLayout.Initialize(this, tabs, identity, Confirm_Click);
     }
 
@@ -47,7 +51,7 @@ internal sealed class FileEditDialog : Form
         }
         try
         {
-            SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(original, original.Credentials)));
+            SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(secretProtection.Apply(original), original.Credentials)));
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("File credentials");
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecrets = [.. new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>()];

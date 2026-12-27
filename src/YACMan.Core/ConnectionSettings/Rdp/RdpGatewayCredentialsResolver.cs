@@ -46,7 +46,7 @@ public static class RdpGatewayCredentialsResolver
         {
             throw new InvalidOperationException("The gateway credentials do not contain a valid username and password.");
         }
-        SecretValue? value = await secrets.ResolveAsync(secretReference, prompt, cancellationToken).ConfigureAwait(false);
+        SecretValue? value = await secrets.ResolveAsync(secretReference, prompt, cancellationToken, workspace.GetSecretProtectionConfiguration(secret)).ConfigureAwait(false);
         if (value is null)
         {
             return null;
@@ -103,7 +103,7 @@ public static class RdpGatewayCredentialsResolver
                 throw;
             }
         }
-        SecretValue? value = await secrets.ResolveAsync(secretReference, PromptValidToken, cancellationToken).ConfigureAwait(false);
+        SecretValue? value = await secrets.ResolveAsync(secretReference, PromptValidToken, cancellationToken, workspace.GetSecretProtectionConfiguration(secret)).ConfigureAwait(false);
         if (value is null)
         {
             return null;
