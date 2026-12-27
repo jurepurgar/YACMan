@@ -368,11 +368,13 @@ public sealed class WorkspaceSessionTests : IDisposable
         WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
         Assert.Equal(ServerSortOrder.Name, session.ServerSortOrder);
         Assert.False(session.UseModernVisualStyles);
-        session.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor, true);
+        Assert.False(session.ShowSessionTabs);
+        session.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor, true, showSessionTabs: true);
         session.UpdateServerSortOrder(ServerSortOrder.Name);
         Assert.Equal(connectedColor, session.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, session.DisconnectedIconColorArgb);
         Assert.True(session.UseModernVisualStyles);
+        Assert.True(session.ShowSessionTabs);
         session.UpdateServerSortOrder(ServerSortOrder.Status);
         session.UpdateGlobalSettings(SettingsOverrides.Empty);
         session.SaveProfile(null, new CredentialProfile(Guid.NewGuid(), "Profile", null));
@@ -382,12 +384,16 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(connectedColor, saved.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, saved.DisconnectedIconColorArgb);
         Assert.True(saved.UseModernVisualStyles);
+        Assert.True(saved.ShowSessionTabs);
         using SecretStore restoredSecrets = NewStore();
         WorkspaceSession restored = WorkspaceSession.Load(path, storage, restoredSecrets);
         Assert.Equal(ServerSortOrder.Status, restored.ServerSortOrder);
         Assert.Equal(connectedColor, restored.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, restored.DisconnectedIconColorArgb);
         Assert.True(restored.UseModernVisualStyles);
+        Assert.True(restored.ShowSessionTabs);
+        restored.UpdateOptions(ServerSortOrder.Status, connectedColor, disconnectedColor, true, showSessionTabs: false);
+        Assert.False(storage.LoadApplication(path).Settings.ShowSessionTabs);
 
         const string future = "{\"version\":3,\"kind\":\"application\"}";
         File.WriteAllText(path, future);
@@ -396,6 +402,7 @@ public sealed class WorkspaceSessionTests : IDisposable
         Assert.Equal(connectedColor, session.ConnectedIconColorArgb);
         Assert.Equal(disconnectedColor, session.DisconnectedIconColorArgb);
         Assert.True(session.UseModernVisualStyles);
+        Assert.True(session.ShowSessionTabs);
         Assert.Equal(future, File.ReadAllText(path));
     }
 

@@ -47,6 +47,7 @@ public partial class MainForm : Form
         sessionManager = new(sessionPanel);
         sessionManager.ConnectionChanged += SessionManager_ConnectionChanged;
         sessionManager.Message += SessionManager_Message;
+        InitializeSessionTabs();
         InitializeTreeIcons();
         InitializeTreeCommands();
         ToolStripMenuItem importItem = new("&Import RDCMan file...");
@@ -116,17 +117,19 @@ public partial class MainForm : Form
         }
 
         using OptionsDialog dialog = new(workspace.ServerSortOrder, workspace.ConnectedIconColorArgb,
-            workspace.DisconnectedIconColorArgb, workspace.UseModernVisualStyles);
+            workspace.DisconnectedIconColorArgb, workspace.UseModernVisualStyles, workspace.ShowSessionTabs);
         if (dialog.ShowDialog(this) == DialogResult.OK &&
             (dialog.ServerSortOrder != workspace.ServerSortOrder ||
              dialog.ConnectedIconColorArgb != workspace.ConnectedIconColorArgb ||
              dialog.DisconnectedIconColorArgb != workspace.DisconnectedIconColorArgb ||
-             dialog.UseModernVisualStyles != workspace.UseModernVisualStyles))
+             dialog.UseModernVisualStyles != workspace.UseModernVisualStyles ||
+             dialog.ShowSessionTabs != workspace.ShowSessionTabs))
         {
             if (RunFileAction(() => workspace.UpdateOptions(dialog.ServerSortOrder,
-                dialog.ConnectedIconColorArgb, dialog.DisconnectedIconColorArgb, dialog.UseModernVisualStyles)))
+                dialog.ConnectedIconColorArgb, dialog.DisconnectedIconColorArgb, dialog.UseModernVisualStyles, dialog.ShowSessionTabs)))
             {
                 RebuildTreeIcons(connectionTree.DeviceDpi);
+                UpdateSessionTabs();
             }
         }
     }
@@ -363,6 +366,7 @@ public partial class MainForm : Form
                 RestoreWindowPlacement(placement);
             }
             RebuildTreeIcons(connectionTree.DeviceDpi);
+            UpdateSessionTabs();
             profileEditing = new(loaded, secretStore, NavigateToSettingsSource);
             profileEditing.ProfileChanged += _ => RunFileAction(() => { });
         }
@@ -975,7 +979,11 @@ public partial class MainForm : Form
         }, token);
     }
 
-    private void ShowSelectedSession() => DisplaySelectedSession();
+    private void ShowSelectedSession()
+    {
+        DisplaySelectedSession();
+        UpdateSessionTabs();
+    }
 
     private void SessionManager_Message(string message, string title, MessageBoxIcon icon)
     {
