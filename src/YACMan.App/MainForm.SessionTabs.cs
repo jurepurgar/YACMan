@@ -70,7 +70,7 @@ public partial class MainForm
                 button.Click += SessionTab_Click;
                 sessionTabs.Items.Add(button);
             }
-            button.Text = text;
+            button.Text = text.Replace("&", "&&");
             button.ImageKey = icon;
             button.ToolTipText = toolTip;
             button.Checked = Equals(selection, selected);
