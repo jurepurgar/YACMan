@@ -31,10 +31,16 @@ public sealed class PowerShellInteractiveSessionTests
         await WaitForAsync(() => CountOccurrences(string.Concat(output), "\u001b[36m") >= 2);
         output.Clear();
         session.Send("$global:Example + 22\r");
-        await WaitForAsync(() => string.Concat(output).Contains("42"));
+        await WaitForAsync(() =>
+        {
+            string rendered = string.Concat(output);
+            int resultIndex = rendered.IndexOf("42", StringComparison.Ordinal);
+            return resultIndex >= 0 && rendered.IndexOf("\u001b[36m", resultIndex + 2, StringComparison.Ordinal) >= 0;
+        });
 
-        Assert.Contains("42", string.Concat(output));
-        Assert.Contains("\u001b[36m", string.Concat(output));
+        string result = string.Concat(output);
+        Assert.Contains("42", result);
+        Assert.Contains("\u001b[36m", result[(result.IndexOf("42", StringComparison.Ordinal) + 2)..]);
     }
 
     [Fact]
