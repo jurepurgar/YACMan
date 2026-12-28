@@ -1,6 +1,4 @@
-using System.Management.Automation;
 using System.Management.Automation.Runspaces;
-using YACMan.PowerShell;
 using Xunit;
 
 namespace YACMan.PowerShell.Tests;

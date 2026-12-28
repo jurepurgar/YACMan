@@ -1,7 +1,7 @@
+using SkiaSharp;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
-using SkiaSharp;
 
 namespace TerminalView;
 
@@ -167,11 +167,20 @@ public sealed partial class TerminalControl : Control
         base.OnKeyDown(e);
         TerminalKey? key = e.KeyCode switch
         {
-            Keys.Enter => TerminalKey.Enter, Keys.Tab => TerminalKey.Tab, Keys.Back => TerminalKey.Backspace,
-            Keys.Escape => TerminalKey.Escape, Keys.Up => TerminalKey.Up, Keys.Down => TerminalKey.Down,
-            Keys.Left => TerminalKey.Left, Keys.Right => TerminalKey.Right, Keys.Home => TerminalKey.Home,
-            Keys.End => TerminalKey.End, Keys.PageUp => TerminalKey.PageUp, Keys.PageDown => TerminalKey.PageDown,
-            Keys.Insert => TerminalKey.Insert, Keys.Delete => TerminalKey.Delete,
+            Keys.Enter => TerminalKey.Enter,
+            Keys.Tab => TerminalKey.Tab,
+            Keys.Back => TerminalKey.Backspace,
+            Keys.Escape => TerminalKey.Escape,
+            Keys.Up => TerminalKey.Up,
+            Keys.Down => TerminalKey.Down,
+            Keys.Left => TerminalKey.Left,
+            Keys.Right => TerminalKey.Right,
+            Keys.Home => TerminalKey.Home,
+            Keys.End => TerminalKey.End,
+            Keys.PageUp => TerminalKey.PageUp,
+            Keys.PageDown => TerminalKey.PageDown,
+            Keys.Insert => TerminalKey.Insert,
+            Keys.Delete => TerminalKey.Delete,
             >= Keys.F1 and <= Keys.F12 => TerminalKey.F1 + (e.KeyCode - Keys.F1),
             _ => null
         };

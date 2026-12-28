@@ -76,7 +76,7 @@ internal sealed class CredentialSettingsEditor : TableLayoutPanel
         lapsIdentity.Items.AddRange(["Current Windows account", "Specified lookup account"]);
         lapsIdentity.SelectedIndex = 0;
         PopulateCredentials();
-        Label credentialLabel =        DialogLayout.AddRow(this, "Credentials:", credentialBox);
+        Label credentialLabel = DialogLayout.AddRow(this, "Credentials:", credentialBox);
         credentialLabel.Visible = credentialBox.Visible = fixedKind is null;
         credentialSourcePanel.Controls.Add(credentialSource);
         credentialSourcePanel.Controls.Add(credentialSourceLink);

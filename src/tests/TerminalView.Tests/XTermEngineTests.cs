@@ -1,5 +1,4 @@
 using System.Text;
-using TerminalView;
 using Xunit;
 
 namespace TerminalView.Tests;

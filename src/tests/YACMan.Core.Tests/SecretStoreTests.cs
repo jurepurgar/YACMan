@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
+using Xunit;
 using YACMan.Abstractions.Secrets;
 using YACMan.Core.Secrets;
 using YACMan.Secrets.Dpapi;
-using Xunit;
 using TestProtector = YACMan.Core.Tests.Protector;
 
 namespace YACMan.Core.Tests;

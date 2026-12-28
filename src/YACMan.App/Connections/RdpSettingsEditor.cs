@@ -319,7 +319,7 @@ internal sealed class RdpSettingsEditor : TabControl
             bool enabled = usage.SelectedItem is RdpGatewayUsage selected && selected != RdpGatewayUsage.Never;
             hostname.Enabled = credentials.Enabled = enabled;
             profile.Enabled = enabled && credentials.SelectedItem is GatewayCredentialOption
-                { Value: RdpGatewayCredentials.Profile or RdpGatewayCredentials.AccessToken };
+            { Value: RdpGatewayCredentials.Profile or RdpGatewayCredentials.AccessToken };
             editProfile.Visible = profile.Enabled && context.Service is not null && profile.SelectedItem is ProfileOption option &&
                 (option.Reference.FileId is null
                     ? context.CurrentWorkspace.GlobalProfiles.Any(item => item.Id == option.Reference.ProfileId)

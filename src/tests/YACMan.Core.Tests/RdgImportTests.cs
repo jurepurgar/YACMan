@@ -1,10 +1,10 @@
 using System.Xml;
+using Xunit;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Import;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
-using Xunit;
 
 namespace YACMan.Core.Tests;
 

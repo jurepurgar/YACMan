@@ -1,6 +1,5 @@
 using System.Security;
 using System.Text.Json;
-using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;

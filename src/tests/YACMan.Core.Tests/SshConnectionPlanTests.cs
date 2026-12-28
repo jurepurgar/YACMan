@@ -1,6 +1,6 @@
+using Xunit;
 using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
-using Xunit;
 
 namespace YACMan.Core.Tests;
 

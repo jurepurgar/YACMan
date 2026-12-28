@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Management.Automation.Runspaces;
-using YACMan.PowerShell;
 using Xunit;
 
 namespace YACMan.PowerShell.Tests;

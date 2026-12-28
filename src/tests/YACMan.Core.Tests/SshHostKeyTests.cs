@@ -1,5 +1,5 @@
-using YACMan.Core.ConnectionSettings.Ssh;
 using Xunit;
+using YACMan.Core.ConnectionSettings.Ssh;
 
 namespace YACMan.Core.Tests;
 

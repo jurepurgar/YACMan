@@ -888,9 +888,14 @@ public partial class MainForm : Form
             bool temporary = quickConnectEntries.ContainsKey(entrySelection);
             sessionManager.UpdateDisplayName(entrySelection, $"{entry.Name} ({groupPath})");
             string entryIcon = TreeIcons.EntryKey(entry.ConnectionType, active);
-            TreeNode entryNode = new(temporary ? $"{entry.Name} (quick)" : entry.Name) { Tag = entrySelection, ImageKey = entryIcon, SelectedImageKey = entryIcon,
+            TreeNode entryNode = new(temporary ? $"{entry.Name} (quick)" : entry.Name)
+            {
+                Tag = entrySelection,
+                ImageKey = entryIcon,
+                SelectedImageKey = entryIcon,
                 ToolTipText = temporary ? "Temporary Quick Connect entry. It is not saved and is removed when disconnected." :
-                    hasError ? "Connection error. Select this server for details." : "" };
+                    hasError ? "Connection error. Select this server for details." : ""
+            };
             SyncSessionNodes(entrySelection, entryNode);
             node.Nodes.Add(entryNode);
         }

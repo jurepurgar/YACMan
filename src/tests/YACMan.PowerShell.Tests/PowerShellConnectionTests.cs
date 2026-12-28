@@ -1,9 +1,8 @@
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
+using Xunit;
 using YACMan.Core.ConnectionSettings.PowerShell;
 using YACMan.Core.ConnectionTree;
-using YACMan.PowerShell;
-using Xunit;
 
 namespace YACMan.PowerShell.Tests;
 

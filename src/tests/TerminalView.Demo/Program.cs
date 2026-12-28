@@ -1,5 +1,3 @@
-using TerminalView;
-
 namespace TerminalView.Demo;
 
 internal static class Program

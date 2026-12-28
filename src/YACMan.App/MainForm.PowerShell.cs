@@ -1,8 +1,8 @@
+using TerminalView;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
 using YACMan.Core.ConnectionSettings.PowerShell;
 using YACMan.Core.ConnectionTree;
-using TerminalView;
 using YACMan.PowerShell;
 
 namespace YACMan.App;

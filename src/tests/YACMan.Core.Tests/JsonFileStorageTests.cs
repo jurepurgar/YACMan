@@ -1,11 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Xunit;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
 using YACMan.Secrets.Dpapi;
-using Xunit;
 
 namespace YACMan.Core.Tests;
 

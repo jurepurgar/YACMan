@@ -1,5 +1,3 @@
-using YACMan.App;
-
 namespace YACMan.App.Connections;
 
 internal sealed class QuickConnectDialog : Form

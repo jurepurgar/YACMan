@@ -1,5 +1,5 @@
-using YACMan.Core.ConnectionTree;
 using Xunit;
+using YACMan.Core.ConnectionTree;
 
 namespace YACMan.Core.Tests;
 

@@ -1,8 +1,8 @@
+using Xunit;
 using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
-using Xunit;
 
 namespace YACMan.Core.Tests;
 

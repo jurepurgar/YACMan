@@ -1,12 +1,12 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Xunit;
 using YACMan.Abstractions.Secrets;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
 using YACMan.Secrets.Certificate;
-using Xunit;
 
 namespace YACMan.Core.Tests;
 

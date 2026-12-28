@@ -1,5 +1,3 @@
-using YACMan.Core.ConnectionTree;
-
 namespace YACMan.App;
 
 public partial class MainForm

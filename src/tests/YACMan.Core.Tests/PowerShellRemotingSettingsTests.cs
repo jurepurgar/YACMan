@@ -1,9 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Xunit;
 using YACMan.Core.ConnectionSettings.PowerShell;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Storage;
-using Xunit;
 
 namespace YACMan.Core.Tests;
 

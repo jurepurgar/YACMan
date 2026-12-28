@@ -2,9 +2,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using YACMan.Core.ConnectionSettings.Ssh;
-using YACMan.Ssh;
 using Xunit;
+using YACMan.Core.ConnectionSettings.Ssh;
 
 namespace YACMan.Ssh.Tests;
 

@@ -1,7 +1,7 @@
+using Xunit;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
-using Xunit;
 
 namespace YACMan.Core.Tests;
 
