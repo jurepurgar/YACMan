@@ -452,9 +452,9 @@ public sealed class WorkspaceSession
             secrets.Remove(secret.Reference);
         }
         global = updated;
-        foreach (var item in pending)
+        foreach (var (fileId, _) in pending)
         {
-            dirtyFiles.Add(item.FileId);
+            dirtyFiles.Add(fileId);
         }
     }
 
@@ -649,7 +649,7 @@ public sealed class WorkspaceSession
 
     private static Dictionary<string, ProviderConfiguration> EffectiveConfigurations(SettingsOverrides global, SettingsOverrides? file)
     {
-        Dictionary<string, ProviderConfiguration> result = new(StringComparer.Ordinal);
+        Dictionary<string, ProviderConfiguration> result = [with(StringComparer.Ordinal)];
         foreach ((string id, ProviderConfiguration value) in global.GetSection<SecretProtectionSettings>()?.Configurations ?? new Dictionary<string, ProviderConfiguration>())
         {
             result[id] = value;
@@ -666,7 +666,7 @@ public sealed class WorkspaceSession
 
     private static Dictionary<string, ProviderConfiguration?> ChangedConfigurations(IReadOnlyDictionary<string, ProviderConfiguration> oldValues, IReadOnlyDictionary<string, ProviderConfiguration> newValues)
     {
-        Dictionary<string, ProviderConfiguration?> changed = new(StringComparer.Ordinal);
+        Dictionary<string, ProviderConfiguration?> changed = [with(StringComparer.Ordinal)];
         foreach (string id in oldValues.Keys.Concat(newValues.Keys).Distinct(StringComparer.Ordinal))
         {
             ProviderConfiguration? before = oldValues.GetValueOrDefault(id);

@@ -8,7 +8,7 @@ public sealed record SecretProtectionSettings : SettingsSection
     public SecretProtectionSettings(IReadOnlyDictionary<string, ProviderConfiguration> configurations)
     {
         ArgumentNullException.ThrowIfNull(configurations);
-        Dictionary<string, ProviderConfiguration> copy = new(StringComparer.Ordinal);
+        Dictionary<string, ProviderConfiguration> copy = [with(StringComparer.Ordinal)];
         foreach ((string provider, ProviderConfiguration configuration) in configurations)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(provider);

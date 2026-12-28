@@ -18,7 +18,7 @@ public sealed partial class SecretStore : IDisposable
     private readonly SemaphoreSlim resolveGate = new(1, 1);
     private readonly Dictionary<SecretReference, ProtectedSecret> secrets = [];
     private readonly Dictionary<SecretReference, byte[]> sessionCiphertexts = [];
-    private readonly Dictionary<string, ISecretProtector> providers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ISecretProtector> providers = [with(StringComparer.Ordinal)];
     private bool disposed;
 
     public SecretStore(IEnumerable<ISecretProtector> providers)
