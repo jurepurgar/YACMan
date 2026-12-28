@@ -54,7 +54,7 @@ YACMan would not be here without this amazing software and the people behind it:
 - [PowerShell](https://github.com/PowerShell/PowerShell).
 - [SSH.NET](https://github.com/sshnet/SSH.NET) for SSH connections.
 - [XTerm.NET](https://www.nuget.org/packages/XTerm.NET) for terminal emulation.
-- [SkiaSharp](https://github.com/mono/SkiaSharp) for rendering.
+- [SkiaSharp](https://github.com/mono/SkiaSharp) for terminal rendering.
 - [WiX Toolset](https://wixtoolset.org/) for building the MSI installer.
 
 ## More information
