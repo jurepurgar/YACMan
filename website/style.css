@@ -66,11 +66,14 @@ figcaption { display: flex; justify-content: space-between; gap: 15px; padding: 
 .download-row { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 25px 0; border-top: 1px solid var(--line); }
 .download-row p { margin: 0; color: var(--muted); font-size: .86rem; line-height: 1.5; }
 .download-row h2 { margin-bottom: 9px; font-size: 1.1rem; }
-.download-row a, .copy-command { flex-shrink: 0; color: var(--teal); font-size: .88rem; font-weight: 700; }
-.copy-command { padding: 8px 12px; border: 1px solid var(--teal); background: transparent; font-family: inherit; cursor: pointer; }
+.download-row a { flex-shrink: 0; color: var(--teal); font-size: .88rem; font-weight: 700; }
+.command-box { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; background: white; }
+.command-box code { min-width: 0; padding: 10px 14px; overflow-x: auto; color: var(--ink); font-size: .88rem; white-space: nowrap; }
+.copy-command { flex-shrink: 0; padding: 10px 12px; border: 0; border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; color: var(--teal); background: transparent; line-height: 0; cursor: pointer; }
 .copy-command:hover { color: white; background: var(--teal); }
-.copy-command:focus-visible { outline: 3px solid var(--teal); outline-offset: 4px; }
-.download-options > .release-status { margin-top: 25px; }
+.copy-command:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.download-options > .release-status:not(:empty) { margin-top: 25px; }
+.download-options > .release-status:empty { display: none; }
 .download-more { display: flex; flex-wrap: wrap; gap: 14px; margin: 25px 0 0; font-size: .85rem; font-weight: 600; }
 .download-more span { color: #9fb3b2; }
 @media (max-width: 760px) {

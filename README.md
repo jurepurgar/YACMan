@@ -4,6 +4,8 @@
 
 YACMan is actively being developed, and new features are being added.
 
+<a href="https://apps.microsoft.com/detail/9MWCNW2H2JMF?hl=en-us&gl=US"><picture><source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20dark.svg"><img src="https://get.microsoft.com/images/en-us%20light.svg" alt="Get it from Microsoft" height="44"></picture></a>
+
 ## Download and install
 
 YACMan is a native **Windows x64 application**. Choose an option:

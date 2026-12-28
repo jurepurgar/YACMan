@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="releases.js" defer></script>
   <script src="download.js" defer></script>
+  <script type="module" src="https://get.microsoft.com/badge/ms-store-badge.bundled.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -30,9 +31,21 @@
       <p>If these options are difficult to deploy in your environment, please let us know via <a href="https://github.com/jurepurgar/YACMan/issues" target="_blank" rel="noopener noreferrer">GitHub Issues<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
     </div>
     <div class="download-options">
-      <div class="download-row"><div><h2>Microsoft Store</h2><p>Install and update YACMan through Microsoft Store</p></div><a href="https://apps.microsoft.com/detail/9MWCNW2H2JMF">Get it from Microsoft Store</a></div>
-      <div class="download-row"><div><h2>Windows Package Manager</h2><p>Run <code id="winget-command">winget install YACMan</code> in a terminal.</p><p id="copy-status" role="status"></p></div><button class="copy-command" id="copy-command" type="button" hidden>Copy command</button></div>
-      <p class="release-status" id="release-status" aria-live="polite">Find the latest available downloads on GitHub Releases.</p>
+      <div class="download-row"><div>
+          <h2>Microsoft Store</h2><p>Install and update YACMan through Microsoft Store</p>
+          </div>
+            <ms-store-badge productid="9MWCNW2H2JMF" productname="YACMan" window-mode="direct" theme="dark" size="small" language="en" animation="on"></ms-store-badge>
+          </div>
+      <div class="download-row">
+        <div><h2>Windows Package Manager</h2><p>Run this command in a terminal.</p><p id="copy-status" role="status"></p></div>
+        <div class="command-box">
+          <code id="winget-command">winget install YACMan</code>
+          <button class="copy-command" id="copy-command" type="button" aria-label="Copy winget command" title="Copy command" hidden>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg>
+          </button>
+        </div>
+      </div>
+      <p class="release-status" id="release-status" aria-live="polite"></p>
       <div class="download-row"><div><h2>MSI installer</h2><p>Install YACMan on your PC</p></div><a id="download-msi" href="https://github.com/jurepurgar/YACMan/releases" target="_blank" rel="noopener noreferrer">Find MSI on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a></div>
       <div class="download-row"><div><h2>Portable</h2><p>Run the executable without an installer</p></div><a id="download-exe" href="https://github.com/jurepurgar/YACMan/releases" target="_blank" rel="noopener noreferrer">Find EXE on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a></div>
     </div>

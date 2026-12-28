@@ -34,7 +34,6 @@ async function loadLatestRelease() {
     }
     setDownload(release, 'download-msi', /^YACMan-\d+\.\d+\.\d+-win-x64\.msi$/, 'Download MSI');
     setDownload(release, 'download-exe', /^YACMan\.exe$/, 'Download EXE');
-    releaseStatus.textContent = `Latest stable release: ${release.tag_name}. For any other downloads, visit GitHub Releases.`;
   } catch (error) {
     console.warn('Could not load the latest release:', error);
     releaseStatus.textContent = 'Latest release details are unavailable. Find available downloads on GitHub Releases.';
