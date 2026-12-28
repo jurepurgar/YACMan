@@ -173,7 +173,8 @@ public partial class MainForm
     private Task ListPowerShellSessionsAsync(TreeSelection selection) =>
         RunPowerShellScriptAsync(selection, PowerShellServerOperations.ListSessions);
 
-    private async Task LogOffPowerShellSessionAsync(TreeSelection selection, bool confirm = true, bool requireConnected = false)
+    private async Task LogOffPowerShellSessionAsync(TreeSelection selection, bool confirm = true, bool requireConnected = false,
+        Action<string>? reportError = null)
     {
         if (confirm && MessageBox.Show(this, $"Log off the active RDP session on '{GetServerName(selection)}' for the configured user?",
             "Confirm session logoff", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -197,11 +198,11 @@ public partial class MainForm
                 using PowerShellOutputDialog dialog = new(PowerShellServerOperations.LogOffSession.Name, output);
                 dialog.ShowDialog(this);
             }
-        });
+        }, reportError);
     }
 
     private async Task RunPowerShellOperationAsync(TreeSelection selection, string operation,
-        Func<PowerShellConnection, ResolvedCredentials, Task> action)
+        Func<PowerShellConnection, ResolvedCredentials, Task> action, Action<string>? reportError = null)
     {
         if (workspace is null || secrets is null || selection.EntryId is not { } entryId ||
             !pendingPowerShellOperations.Add(selection))
@@ -227,8 +228,16 @@ public partial class MainForm
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"{GetServerName(selection)}: {ex.Message}", $"PowerShell: {operation} failed",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            string message = $"{GetServerName(selection)}: {ex.Message}";
+            if (reportError is not null)
+            {
+                reportError(message);
+            }
+            else
+            {
+                MessageBox.Show(this, message, $"PowerShell: {operation} failed",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
         finally
         {

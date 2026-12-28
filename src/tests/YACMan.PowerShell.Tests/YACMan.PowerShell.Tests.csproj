@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\YACMan.PowerShell\YACMan.PowerShell.csproj" />
+    <Compile Include="..\..\YACMan.App\Connections\GroupOperationRunner.cs" Link="GroupOperationRunner.cs" />
   </ItemGroup>
 </Project>

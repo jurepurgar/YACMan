@@ -66,12 +66,12 @@ public sealed class RdpSessionView : UserControl
         ?? throw new InvalidOperationException("The RDP control does not support the required client 9 interface.");
 
     public void Connect(RdpConnectionPlan plan, ResolvedCredentials credentials, SecretValue? gatewayToken = null,
-        ResolvedCredentials? gatewayCredentials = null)
+        ResolvedCredentials? gatewayCredentials = null, Size? initialDisplaySize = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(credentials);
         IMsRdpClient9 client = Client;
-        Size size = GetDesktopSize();
+        Size size = RdpDesktopSize.Initial(initialDisplaySize, host.ClientSize);
         client.DesktopWidth = size.Width;
         client.DesktopHeight = size.Height;
         lastRequestedSize = size;
@@ -294,11 +294,5 @@ public sealed class RdpSessionView : UserControl
         }
     }
 
-    private Size GetDesktopSize()
-    {
-        // RDP display updates require an even width and dimensions between 200 and 8192.
-        int width = Math.Clamp(host.ClientSize.Width, 200, 8192) & ~1;
-        int height = Math.Clamp(host.ClientSize.Height, 200, 8192);
-        return new Size(width, height);
-    }
+    private Size GetDesktopSize() => RdpDesktopSize.Normalize(host.ClientSize);
 }

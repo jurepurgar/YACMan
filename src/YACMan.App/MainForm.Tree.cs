@@ -527,21 +527,30 @@ public partial class MainForm
         groupOperationInProgress = true;
         try
         {
-            foreach (TreeSelection entry in entries)
+            List<string> errors = [];
+            await GroupOperationRunner.RunAsync(entries, 10, async entry =>
             {
                 if (FindEntryNode(entry) is not null && HasConnectedRdpSession(entry))
                 {
                     if (HasPendingPowerShellOperation(entry))
                     {
-                        MessageBox.Show(this, $"{GetServerName(entry)}: wait for the pending PowerShell operation before logging off.",
-                            "Group logoff", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        errors.Add($"{GetServerName(entry)}: wait for the pending PowerShell operation before logging off.");
                     }
                     else
                     {
-                        await LogOffPowerShellSessionAsync(entry, confirm: false, requireConnected: true);
+                        await LogOffPowerShellSessionAsync(entry, confirm: false, requireConnected: true, reportError: errors.Add);
                     }
                 }
+            });
+            if (errors.Count > 0)
+            {
+                MessageBox.Show(this, string.Join(Environment.NewLine + Environment.NewLine, errors),
+                    "Group logoff", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Group logoff failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {

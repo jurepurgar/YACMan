@@ -285,7 +285,7 @@ internal sealed class SessionManager
             {
                 Message?.Invoke($"{name}: {view.ClientWarning}", "RDP client selection", MessageBoxIcon.Warning);
             }
-            view.Connect(plan, credentials, gatewayToken, gatewayCredentials);
+            view.Connect(plan, credentials, gatewayToken, gatewayCredentials, panel.ClientSize);
             awaitingRdpConnection = true;
         }
         catch (SshHostKeyRejectedException ex)
