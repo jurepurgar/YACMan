@@ -678,7 +678,15 @@ public partial class MainForm
     private async void ReconnectItem_Click(object? sender, EventArgs e)
     {
         TreeSelection? selection = connectionTree.SelectedNode?.Tag as TreeSelection ?? (connectionTree.SelectedNode?.Tag as SessionNodeSelection)?.Server;
-        if (workspace is not null && secrets is not null && selection is not null &&
+        if (selection is not null)
+        {
+            await ReconnectSelectedAsync(selection);
+        }
+    }
+
+    private async Task ReconnectSelectedAsync(TreeSelection selection)
+    {
+        if (workspace is not null && secrets is not null && sessionManager.CanReconnect(selection) &&
             !OfferRepairForMissingCredentials(selection, includeGateway: true))
         {
             await sessionManager.ReconnectAsync(selection, workspace, secrets, PromptForSecretAsync);
@@ -728,13 +736,20 @@ public partial class MainForm
 
     private async void ConnectionTree_NodeMouseDoubleClick(object? sender, TreeNodeMouseClickEventArgs e)
     {
-        if (e.Button != MouseButtons.Left || e.Node is not { Tag: TreeSelection { EntryId: not null } } node)
+        if (e.Button != MouseButtons.Left || e.Node is not { Tag: TreeSelection { EntryId: not null } selection } node)
         {
             return;
         }
 
         connectionTree.SelectedNode = node;
-        await ConnectSelectedAsync();
+        if (sessionManager.CanReconnect(selection))
+        {
+            await ReconnectSelectedAsync(selection);
+        }
+        else
+        {
+            await ConnectSelectedAsync();
+        }
     }
 
     private ConnectionEntry? GetConnectionEntry(TreeSelection selection)
