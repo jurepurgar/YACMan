@@ -2,15 +2,14 @@ using System.Collections.Concurrent;
 using Xunit;
 using YACMan.App.Connections;
 
-namespace YACMan.PowerShell.Tests;
+namespace YACMan.App.Tests;
 
 public sealed class GroupOperationRunnerTests
 {
     [Fact]
     public async Task RunsAtMostTenOperationsAndStartsNextWhenOneFinishes()
     {
-        TaskCompletionSource[] releases = Enumerable.Range(0, 25)
-            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        TaskCompletionSource[] releases = [.. Enumerable.Range(0, 25).Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))];
         TaskCompletionSource eleventhStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ConcurrentBag<int> started = [];
         int active = 0;

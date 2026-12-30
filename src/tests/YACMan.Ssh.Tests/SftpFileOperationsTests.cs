@@ -1,0 +1,139 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+using Xunit;
+
+namespace YACMan.Ssh.Tests;
+
+public sealed class SftpFileOperationsTests
+{
+    [Fact]
+    public async Task DirectoryListingSupportsRecursionPagingAndDoesNotFollowLinks()
+    {
+        Dictionary<string, SftpDirectoryEntry[]> directories = new()
+        {
+            ["/root"] = [new("/root/.", ".", true, false, 0), new("/root/..", "..", true, false, 0),
+                new("/root/file", "file", false, false, 5), new("/root/folder", "folder", true, false, 0),
+                new("/root/link", "link", true, true, 0)],
+            ["/root/folder"] = [new("/root/folder/child", "child", false, false, 12)]
+        };
+        List<string> visited = [];
+        async IAsyncEnumerable<SftpDirectoryEntry> Enumerate(string path, [EnumeratorCancellation] CancellationToken token)
+        {
+            visited.Add(path);
+            foreach (SftpDirectoryEntry entry in directories[path])
+            {
+                token.ThrowIfCancellationRequested();
+                yield return entry;
+            }
+            await Task.CompletedTask;
+        }
+
+        SftpFileResult flat = await SftpFileOperations.ListAsync(Enumerate, new("/root", false, 0, 10), TestContext.Current.CancellationToken);
+        Assert.Equal(3, flat.Items.Count);
+        Assert.Equal(["/root"], visited);
+        visited.Clear();
+        SftpFileResult all = await SftpFileOperations.ListAsync(Enumerate, new("/root", true, 0, 10), TestContext.Current.CancellationToken);
+        SftpFileResult page = await SftpFileOperations.ListAsync(Enumerate, new("/root", true, 1, 2), TestContext.Current.CancellationToken);
+        Assert.Equal(["file", "folder", "link", "child"], all.Items.Select(item => item["Name"]));
+        Assert.Equal(["folder", "link"], page.Items.Select(item => item["Name"]));
+        Assert.Equal(5L, all.Items[0]["Size"]);
+        Assert.Null(all.Items[1]["Size"]);
+        Assert.DoesNotContain("/root/link", visited);
+    }
+
+    [Fact]
+    public async Task DirectoryScanLimitAndInvalidRemoteNamesFailExplicitly()
+    {
+        static async IAsyncEnumerable<SftpDirectoryEntry> Entries(string path, [EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Yield();
+            if (path == "/bad")
+            {
+                yield return new("/bad/../other", "../other", true, false, 0);
+                yield break;
+            }
+            for (int index = 0; index < 100_001; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                yield return new($"/root/{index}", $"{index}", false, false, 0);
+            }
+        }
+        InvalidOperationException invalid = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SftpFileOperations.ListAsync(Entries, new("/bad", true, 0, 1), TestContext.Current.CancellationToken));
+        Assert.Contains("invalid directory entry", invalid.Message);
+        InvalidOperationException limit = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SftpFileOperations.ListAsync(Entries, new("/root", false, 100_001, 1), TestContext.Current.CancellationToken));
+        Assert.Contains("scan limit", limit.Message);
+    }
+
+    [Theory]
+    [InlineData("first\nsecond\nthird", 2, 2, "second", "third")]
+    [InlineData("first\r\nsecond\r\nthird", 2, 2, "second", "third")]
+    [InlineData("first\rsecond\rthird", 2, 2, "second", "third")]
+    [InlineData("first\n\nthird\n", 2, 2, "", "third")]
+    public async Task ReadsRequestedLinesAndHandlesLineEndings(string content, int start, int limit, string first, string second)
+    {
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes(content));
+        SftpFileResult result = await SftpFileOperations.ReadAsync(stream, new("/file", start, limit), TestContext.Current.CancellationToken);
+        Assert.Equal(2, result.Items.Count);
+        Assert.Equal(start, result.Items[0]["LineNumber"]);
+        Assert.Equal(first, result.Items[0]["Text"]);
+        Assert.Equal(second, result.Items[1]["Text"]);
+    }
+
+    [Fact]
+    public async Task LongLinesAreBoundedAndTruncatedWithoutLosingFollowingLine()
+    {
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes(new string('x', 5000) + "\nend"));
+        SftpFileResult result = await SftpFileOperations.ReadAsync(stream, new("/file", 1, 2), TestContext.Current.CancellationToken);
+        Assert.Equal(4096, ((string)result.Items[0]["Text"]!).Length);
+        Assert.Equal(true, result.Items[0]["Truncated"]);
+        Assert.Equal("end", result.Items[1]["Text"]);
+        Assert.Equal(false, result.Items[1]["Truncated"]);
+    }
+
+    [Fact]
+    public async Task EmptyFilesAndRangesBeyondEndReturnNoLines()
+    {
+        using MemoryStream empty = new();
+        using MemoryStream shortFile = new(Encoding.UTF8.GetBytes("a\nb\n"));
+        Assert.Empty((await SftpFileOperations.ReadAsync(empty, new("/file", 1, 10), TestContext.Current.CancellationToken)).Items);
+        Assert.Empty((await SftpFileOperations.ReadAsync(shortFile, new("/file", 3, 10), TestContext.Current.CancellationToken)).Items);
+    }
+
+    [Fact]
+    public async Task InvalidTextAndExcessiveScansAreReported()
+    {
+        using MemoryStream invalid = new([0x61, 0xff]);
+        await Assert.ThrowsAnyAsync<DecoderFallbackException>(() => SftpFileOperations.ReadAsync(invalid, new("/file", 1, 10), TestContext.Current.CancellationToken));
+        using MemoryStream large = new(Encoding.UTF8.GetBytes(new string('x', 8 * 1024 * 1024 + 1)));
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => SftpFileOperations.ReadAsync(large, new("/file", 1, 10), TestContext.Current.CancellationToken));
+        Assert.Contains("scan limit", error.Message);
+    }
+
+    [Fact]
+    public void InvalidRequestsAreRejected()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SftpListRequest("/root", true, -1, 1).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SftpListRequest("/root", true, 0, 502).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SftpReadRequest("/file", 0, 1).Validate());
+        Assert.Throws<ArgumentException>(() => new SftpReadRequest("bad\0path", 1, 1).Validate());
+    }
+
+    [Fact]
+    public async Task EnumerationErrorsAndCancellationAreNotSwallowed()
+    {
+        static async IAsyncEnumerable<SftpDirectoryEntry> Fail(string path, [EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            yield return new("/root/file", "file", false, false, 1);
+            throw new IOException("access denied");
+        }
+        IOException error = await Assert.ThrowsAsync<IOException>(() => SftpFileOperations.ListAsync(Fail, new("/root", true, 0, 10), TestContext.Current.CancellationToken));
+        Assert.Equal("access denied", error.Message);
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SftpFileOperations.ListAsync(Fail, new("/root", true, 0, 10), cancellation.Token));
+    }
+}

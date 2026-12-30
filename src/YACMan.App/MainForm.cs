@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Security;
 using System.Text.Json;
@@ -7,12 +8,16 @@ using System.Xml;
 using YACMan.Abstractions.Secrets;
 using YACMan.App.Connections;
 using YACMan.App.Credentials;
+using YACMan.App.Mcp;
+using YACMan.App.Mcp.Tools;
 using YACMan.App.Updates;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Import;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
+using YACMan.PowerShell;
+using YACMan.Ssh;
 
 namespace YACMan.App;
 
@@ -26,6 +31,9 @@ public partial class MainForm : Form
     private ProfileEditingService? profileEditing;
     private readonly SessionManager sessionManager;
     private readonly UpdateService updateService;
+    private readonly McpServerService mcpServer;
+    private readonly PowerShellCommandService powerShellCommands = new();
+    private readonly SshCommandService sshCommands = new();
     private TreeIcons? treeIcons;
     private bool lastWindowStateMaximized;
     private bool shutdownComplete;
@@ -45,6 +53,12 @@ public partial class MainForm : Form
         InitializeComponent();
         Icon = ApplicationIcon;
         sessionManager = new(sessionPanel);
+        McpPowerShellTargets mcpTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, powerShellCommands);
+        McpPowerShellRunner powerShellRunner = new(mcpTargets);
+        McpSshTargets sshTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, EvaluateMcpSshHostKey,
+            ApproveMcpSshHostKeyAsync, sshCommands);
+        McpFileRunner fileRunner = new(CaptureMcpWorkspaceAsync, powerShellRunner, sshTargets);
+        mcpServer = new(new McpConnectionTreeTool(CaptureMcpTreeAsync), new McpEventLogTools(powerShellRunner), new McpFileTools(fileRunner));
         sessionManager.ConnectionChanged += SessionManager_ConnectionChanged;
         sessionManager.Message += SessionManager_Message;
         InitializeSessionTabs();
@@ -117,20 +131,27 @@ public partial class MainForm : Form
         }
 
         using OptionsDialog dialog = new(workspace.ServerSortOrder, workspace.ConnectedIconColorArgb,
-            workspace.DisconnectedIconColorArgb, workspace.UseModernVisualStyles, workspace.ShowSessionTabs);
-        if (dialog.ShowDialog(this) == DialogResult.OK &&
-            (dialog.ServerSortOrder != workspace.ServerSortOrder ||
-             dialog.ConnectedIconColorArgb != workspace.ConnectedIconColorArgb ||
-             dialog.DisconnectedIconColorArgb != workspace.DisconnectedIconColorArgb ||
-             dialog.UseModernVisualStyles != workspace.UseModernVisualStyles ||
-             dialog.ShowSessionTabs != workspace.ShowSessionTabs))
+            workspace.DisconnectedIconColorArgb, workspace.UseModernVisualStyles, workspace.ShowSessionTabs,
+            workspace, mcpServer);
+        if (dialog.ShowDialog(this) != DialogResult.OK)
         {
-            if (RunFileAction(() => workspace.UpdateOptions(dialog.ServerSortOrder,
+            return;
+        }
+
+        bool optionsChanged = dialog.ServerSortOrder != workspace.ServerSortOrder ||
+            dialog.ConnectedIconColorArgb != workspace.ConnectedIconColorArgb ||
+            dialog.DisconnectedIconColorArgb != workspace.DisconnectedIconColorArgb ||
+            dialog.UseModernVisualStyles != workspace.UseModernVisualStyles ||
+            dialog.ShowSessionTabs != workspace.ShowSessionTabs;
+        if (optionsChanged)
+        {
+            if (!RunFileAction(() => workspace.UpdateOptions(dialog.ServerSortOrder,
                 dialog.ConnectedIconColorArgb, dialog.DisconnectedIconColorArgb, dialog.UseModernVisualStyles, dialog.ShowSessionTabs)))
             {
-                RebuildTreeIcons(connectionTree.DeviceDpi);
-                UpdateSessionTabs();
+                return;
             }
+            RebuildTreeIcons(connectionTree.DeviceDpi);
+            UpdateSessionTabs();
         }
     }
 
@@ -443,6 +464,18 @@ public partial class MainForm : Form
             return;
         }
         RefreshTree();
+        if (workspace.McpEnabled)
+        {
+            try
+            {
+                await mcpServer.StartAsync(workspace.McpPort);
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+            {
+                MessageBox.Show(this, $"The configured MCP server could not start. No MCP endpoint is available.\n\n{ex.Message}\n\nOpen Settings > Options > MCP to choose another port.",
+                    "MCP server unavailable", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
         foreach (string path in startupFiles)
         {
             RunFileAction(() =>
@@ -512,7 +545,8 @@ public partial class MainForm : Form
             e.Cancel = true;
             return;
         }
-        if (groupOperationInProgress || sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup || pendingPowerShellOperations.Count > 0 ||
+        if (groupOperationInProgress || sessionManager.HasPendingOperations || sessionManager.HasPendingCleanup ||
+
             HasPendingPowerShellCleanup() || HasPendingSshChildren())
         {
             e.Cancel = true;
@@ -559,9 +593,15 @@ public partial class MainForm : Form
             try
             {
                 await Task.Yield();
+                // Stop accepting MCP requests first; cancelling commands lets the running requests finish.
+                Task stoppingMcp = mcpServer.StopAsync();
+                await Task.WhenAll(powerShellCommands.ResetAsync(), sshCommands.ResetAsync());
+                await stoppingMcp;
                 await ShutdownPowerShellAsync();
                 if (await ShutdownSshChildrenAsync() && await sessionManager.ShutdownSshAsync())
                 {
+                    await powerShellCommands.DisposeAsync();
+                    await sshCommands.DisposeAsync();
                     shutdownComplete = true;
                     Close();
                 }
@@ -713,7 +753,7 @@ public partial class MainForm : Form
         {
             if (sessionManager.Selections.Any(item => item.FileId == file.Document.Id) || sessionManager.HasOperationsInFile(file.Document.Id)
                 || powerShellSessions.Keys.Any(item => item.FileId == file.Document.Id) || sshChildSessions.Keys.Any(item => item.FileId == file.Document.Id)
-                || groupReconnectEntries.Any(item => item.FileId == file.Document.Id) || HasPowerShellOperationsInFile(file.Document.Id))
+                || groupReconnectEntries.Any(item => item.FileId == file.Document.Id))
             {
                 MessageBox.Show(this, "Disconnect active servers and wait for pending connections in this file before closing it.", "Active connections", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;

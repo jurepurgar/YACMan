@@ -55,7 +55,7 @@ internal sealed class CertificateProtectionSettingsControl : UserControl
             using X509Store store = new(StoreName.My, StoreLocation.CurrentUser);
             store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
             X509Certificate2Collection certificates = store.Certificates;
-            X509Certificate2Collection eligible = new();
+            X509Certificate2Collection eligible = [];
             X509Certificate2Collection? selected = null;
             try
             {
@@ -114,7 +114,7 @@ internal sealed class CertificateProtectionSettingsControl : UserControl
             X509Certificate2Collection certificates = store.Certificates;
             try
             {
-                string normalized = new(thumbprint.Where(Uri.IsHexDigit).Select(char.ToUpperInvariant).ToArray());
+                string normalized = new([.. thumbprint.Where(Uri.IsHexDigit).Select(char.ToUpperInvariant)]);
                 X509Certificate2? certificate = certificates.Cast<X509Certificate2>().FirstOrDefault(item => item.Thumbprint == normalized);
                 if (certificate is null)
                 {

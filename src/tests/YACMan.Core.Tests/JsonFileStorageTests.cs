@@ -28,7 +28,7 @@ public sealed class JsonFileStorageTests : IDisposable
         const int disconnectedColor = unchecked((int)0xFF8B5E3C);
         ApplicationData state = new(new(SettingsOverrides.Empty, [], [], serverSortOrder: ServerSortOrder.Status,
             connectedIconColorArgb: connectedColor, disconnectedIconColorArgb: disconnectedColor, useModernVisualStyles: true,
-            showSessionTabs: true), new([]));
+            showSessionTabs: true, mcpEnabled: true, mcpPort: 5099), new([]));
         storage.SaveApplication(path, state);
         GlobalData loaded = storage.LoadApplication(path).Settings;
         Assert.Equal(ServerSortOrder.Status, loaded.ServerSortOrder);
@@ -36,6 +36,8 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Equal(disconnectedColor, loaded.DisconnectedIconColorArgb);
         Assert.True(loaded.UseModernVisualStyles);
         Assert.True(loaded.ShowSessionTabs);
+        Assert.True(loaded.McpEnabled);
+        Assert.Equal(5099, loaded.McpPort);
 
         JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
         node["settings"]!.AsObject().Remove("serverSortOrder");
@@ -43,6 +45,8 @@ public sealed class JsonFileStorageTests : IDisposable
         node["settings"]!.AsObject().Remove("disconnectedIconColorArgb");
         node["settings"]!.AsObject().Remove("useModernVisualStyles");
         node["settings"]!.AsObject().Remove("showSessionTabs");
+        node["settings"]!.AsObject().Remove("mcpEnabled");
+        node["settings"]!.AsObject().Remove("mcpPort");
         File.WriteAllText(path, node.ToJsonString());
         GlobalData defaults = storage.LoadApplication(path).Settings;
         Assert.Equal(ServerSortOrder.Name, defaults.ServerSortOrder);
@@ -50,6 +54,8 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Null(defaults.DisconnectedIconColorArgb);
         Assert.False(defaults.UseModernVisualStyles);
         Assert.False(defaults.ShowSessionTabs);
+        Assert.False(defaults.McpEnabled);
+        Assert.Equal(0, defaults.McpPort);
 
         node["settings"]!["serverSortOrder"] = "Invalid";
         string invalid = node.ToJsonString();
@@ -58,6 +64,26 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Throws<JsonException>(() => storage.SaveApplication(path, state));
         Assert.Equal(invalid, File.ReadAllText(path));
         Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], serverSortOrder: (ServerSortOrder)42));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpPort: 65536));
+    }
+
+    [Fact]
+    public void McpSettingsDefaultToDisabledAndRequirePortWhenEnabled()
+    {
+        string path = PathFor("mcp-settings.json");
+        ApplicationData state = new(new(SettingsOverrides.Empty, [], []), new([]));
+        storage.SaveApplication(path, state);
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.False(node["settings"]!.AsObject().ContainsKey("mcpEnabled"));
+        Assert.False(node["settings"]!.AsObject().ContainsKey("mcpPort"));
+        Assert.False(storage.LoadApplication(path).Settings.McpEnabled);
+        Assert.Equal(0, storage.LoadApplication(path).Settings.McpPort);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpEnabled: true));
+
+        node["settings"]!["mcpEnabled"] = true;
+        node["settings"]!["mcpPort"] = 0;
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadApplication(path));
     }
 
     [Theory]

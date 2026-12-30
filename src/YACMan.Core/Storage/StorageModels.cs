@@ -24,13 +24,17 @@ public sealed class GlobalData
     public GlobalData(SettingsOverrides defaults, IEnumerable<CredentialProfile> profiles,
         IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null, ServerSortOrder serverSortOrder = ServerSortOrder.Name,
         int? connectedIconColorArgb = null, int? disconnectedIconColorArgb = null, bool useModernVisualStyles = false,
-        bool showSessionTabs = false)
+        bool showSessionTabs = false, bool mcpEnabled = false, int mcpPort = 0)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(profiles);
         if (!Enum.IsDefined(serverSortOrder))
         {
             throw new ArgumentOutOfRangeException(nameof(serverSortOrder));
+        }
+        if (mcpPort is < 0 or > 65535 || (mcpEnabled && mcpPort == 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(mcpPort));
         }
         // Reuse workspace validation for global profile scope and duplicate identities.
         ConnectionWorkspace workspace = new([], defaults, profiles);
@@ -43,6 +47,8 @@ public sealed class GlobalData
         DisconnectedIconColorArgb = disconnectedIconColorArgb;
         UseModernVisualStyles = useModernVisualStyles;
         ShowSessionTabs = showSessionTabs;
+        McpEnabled = mcpEnabled;
+        McpPort = mcpPort;
     }
 
     public SettingsOverrides Defaults { get; }
@@ -54,6 +60,8 @@ public sealed class GlobalData
     public int? DisconnectedIconColorArgb { get; }
     public bool UseModernVisualStyles { get; }
     public bool ShowSessionTabs { get; }
+    public bool McpEnabled { get; }
+    public int McpPort { get; }
 }
 
 public sealed record ApplicationData(GlobalData Settings, SessionData Session);

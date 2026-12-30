@@ -49,6 +49,7 @@
     <Project Path="src/tests/YACMan.Ssh.Tests/YACMan.Ssh.Tests.csproj" />
   </Folder>
   <Project Path="src/TerminalView/TerminalView.csproj" />
+  <Project Path="src/tests/YACMan.App.Tests/YACMan.App.Tests.csproj" />
   <Project Path="src/YACMan.Abstractions/YACMan.Abstractions.csproj" />
   <Project Path="src/YACMan.App/YACMan.App.csproj">
     <Platform Solution="*|x64" Project="x64" />

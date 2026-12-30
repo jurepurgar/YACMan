@@ -10,7 +10,6 @@ namespace YACMan.App;
 public partial class MainForm
 {
     private readonly Dictionary<TreeSelection, List<PowerShellSessionState>> powerShellSessions = [];
-    private readonly HashSet<TreeSelection> pendingPowerShellOperations = [];
     private int nextPowerShellNumber;
 
     private sealed class PowerShellSessionState(TreeSelection server, Guid id, int number, TerminalControl terminal)
@@ -155,12 +154,8 @@ public partial class MainForm
         }
     }
 
-    private bool HasPendingPowerShellOperation(TreeSelection selection) => pendingPowerShellOperations.Contains(selection);
-
     private bool HasPendingPowerShellCleanup() => powerShellSessions.Values.SelectMany(items => items)
         .Any(state => state.CleanupPending || (!state.Connected && state.Error is null));
-
-    private bool HasPowerShellOperationsInFile(Guid fileId) => pendingPowerShellOperations.Any(item => item.FileId == fileId);
 
     private async Task ShutdownPowerShellAsync()
     {
@@ -181,83 +176,73 @@ public partial class MainForm
         {
             return;
         }
-        await RunPowerShellOperationAsync(selection, PowerShellServerOperations.LogOffSession.Name, async (connection, credentials) =>
-        {
-            if (requireConnected && !HasConnectedRdpSession(selection))
+        await RunPowerShellScriptAsync(selection, PowerShellServerOperations.LogOffSession,
+            createParameters: credentials => new Dictionary<string, object?>
             {
-                throw new InvalidOperationException("The RDP session disconnected before logoff could be started.");
-            }
-            string username = credentials.Username
-                ?? throw new InvalidOperationException("Configure RDP credentials so YACMan can safely identify the active session.");
-            PowerShellScriptResult result = await PowerShellScriptExecutor.ExecuteAsync(connection,
-                PowerShellServerOperations.LogOffSession,
-                new Dictionary<string, object?> { ["UserName"] = username });
-            if (PowerShellServerOperations.LogOffSession.ShowsOutput)
+                ["UserName"] = credentials.Username
+                    ?? throw new InvalidOperationException("Configure RDP credentials so YACMan can safely identify the active session.")
+            },
+            verify: () =>
             {
-                string output = PowerShellServerOperations.FormatOutput(result);
-                using PowerShellOutputDialog dialog = new(PowerShellServerOperations.LogOffSession.Name, output);
-                dialog.ShowDialog(this);
-            }
-        }, reportError);
+                if (requireConnected && !HasConnectedRdpSession(selection))
+                {
+                    throw new InvalidOperationException("The RDP session disconnected before logoff could be started.");
+                }
+            },
+            reportError);
     }
 
-    private async Task RunPowerShellOperationAsync(TreeSelection selection, string operation,
-        Func<PowerShellConnection, ResolvedCredentials, Task> action, Action<string>? reportError = null)
+    private async Task RunPowerShellScriptAsync(TreeSelection selection, PowerShellScriptDefinition script,
+        Func<ResolvedCredentials, IReadOnlyDictionary<string, object?>>? createParameters = null,
+        Action? verify = null, Action<string>? reportError = null)
     {
-        if (workspace is null || secrets is null || selection.EntryId is not { } entryId ||
-            !pendingPowerShellOperations.Add(selection))
+        if (workspace is null || secrets is null || selection.EntryId is not { } entryId)
         {
             return;
         }
+        // The server can be moved or its file closed while the script runs.
+        string serverName = GetServerName(selection);
         try
         {
             if (OfferRepairForMissingCredentials(selection, includeGateway: false))
             {
                 return;
             }
-            PowerShellRemotingPlan plan = PowerShellRemotingPlan.Create(workspace.Workspace, selection.FileId, entryId);
+            ConnectionWorkspace current = workspace.Workspace;
+            PowerShellRemotingPlan plan = PowerShellRemotingPlan.Create(current, selection.FileId, entryId);
             ConnectionCredentialsResolver resolver = new(secrets, ExternalCredentialSources.Bindings);
-            using ResolvedCredentials? credentials = await resolver.ResolveAsync(workspace.Workspace, selection.FileId, entryId,
+            using ResolvedCredentials? credentials = await resolver.ResolveAsync(current, selection.FileId, entryId,
                 PromptForSecretAsync);
             if (credentials is null)
             {
                 return;
             }
-            await using PowerShellConnection connection = await PowerShellConnection.ConnectAsync(plan, credentials);
-            await action(connection, credentials);
+            PowerShellScriptResult result = await powerShellCommands.ExecuteAsync(plan, credentials, script,
+                createParameters?.Invoke(credentials), verify is null ? null : token => InvokeAsync(verify, token));
+            if (script.ShowsOutput && !shutdownInProgress && !IsDisposed)
+            {
+                string output = PowerShellServerOperations.FormatOutput(result);
+                using PowerShellOutputDialog dialog = new(script.Name, string.IsNullOrWhiteSpace(output) ? "The command produced no output." : output);
+                dialog.ShowDialog(this);
+            }
         }
         catch (Exception ex)
         {
-            string message = $"{GetServerName(selection)}: {ex.Message}";
+            if (shutdownInProgress || IsDisposed)
+            {
+                return;
+            }
+            string message = $"{serverName}: {ex.Message}";
             if (reportError is not null)
             {
                 reportError(message);
             }
             else
             {
-                MessageBox.Show(this, message, $"PowerShell: {operation} failed",
+                MessageBox.Show(this, message, $"PowerShell: {script.Name} failed",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
-        finally
-        {
-            pendingPowerShellOperations.Remove(selection);
-        }
-    }
-
-    private async Task RunPowerShellScriptAsync(TreeSelection selection, PowerShellScriptDefinition script,
-        IReadOnlyDictionary<string, object?>? parameters = null)
-    {
-        await RunPowerShellOperationAsync(selection, script.Name, async (connection, _) =>
-        {
-            PowerShellScriptResult result = await PowerShellScriptExecutor.ExecuteAsync(connection, script, parameters);
-            if (script.ShowsOutput)
-            {
-                string output = PowerShellServerOperations.FormatOutput(result);
-                using PowerShellOutputDialog dialog = new(script.Name, string.IsNullOrWhiteSpace(output) ? "The command produced no output." : output);
-                dialog.ShowDialog(this);
-            }
-        });
     }
 
     private PowerShellSessionState? FindPowerShellState(SessionNodeSelection selection) =>

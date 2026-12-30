@@ -1,0 +1,68 @@
+using YACMan.App.Connections;
+using YACMan.App.Mcp;
+using YACMan.Core.ConnectionSettings.Mcp;
+using YACMan.Core.ConnectionSettings.Ssh;
+using YACMan.Ssh;
+
+namespace YACMan.App;
+
+public partial class MainForm
+{
+    private Task<McpWorkspaceState> CaptureMcpWorkspaceAsync(CancellationToken cancellationToken) =>
+        InvokeAsync(() => workspace is null || secrets is null || shutdownInProgress
+            ? throw new InvalidOperationException("The workspace is unavailable.")
+            : new McpWorkspaceState(workspace.Workspace, secrets), cancellationToken);
+
+    private SshHostKeyDecision EvaluateMcpSshHostKey(Guid fileId, SshHostKey key) =>
+        Invoke(() => workspace is null || shutdownInProgress
+            ? throw new InvalidOperationException("The workspace is unavailable.")
+            : workspace.EvaluateHostKey(fileId, key));
+
+    private Task<bool> ApproveMcpSshHostKeyAsync(Guid fileId, SshHostKeyRejectedException rejected, CancellationToken token) =>
+        InvokeAsync(() =>
+        {
+            if (workspace is null || shutdownInProgress)
+            {
+                throw new InvalidOperationException("The workspace is unavailable.");
+            }
+            SshHostKeyDecision decision = workspace.EvaluateHostKey(fileId, rejected.Presented);
+            if (decision.Status == SshHostKeyStatus.Match)
+            {
+                return true;
+            }
+            using SshHostKeyDialog dialog = new(rejected.Presented, decision);
+            if (dialog.ShowDialog(this) != DialogResult.OK || dialog.SelectedScope is not { } scope)
+            {
+                return false;
+            }
+            workspace.SaveHostKey(fileId, rejected.Presented, scope);
+            return true;
+        }, token);
+
+    private Task<McpConnectionTree> CaptureMcpTreeAsync(CancellationToken cancellationToken) =>
+        InvokeAsync(() =>
+        {
+            if (workspace is null || shutdownInProgress)
+            {
+                throw new InvalidOperationException("The workspace is unavailable.");
+            }
+            return McpConnectionTreeBuilder.Build(workspace.Workspace, (fileId, groupId, entryId) =>
+            {
+                TreeSelection selection = new(fileId, groupId, entryId);
+                List<string> types = [];
+                if (sessionManager.IsConnected(selection))
+                {
+                    types.Add(sessionManager.HasRdpSession(selection) ? "Rdp" : "Ssh");
+                }
+                if (sshChildSessions.GetValueOrDefault(selection)?.Any(state => state.Manager.IsConnected(selection) && !state.Removing) == true && !types.Contains("Ssh"))
+                {
+                    types.Add("Ssh");
+                }
+                if (powerShellSessions.GetValueOrDefault(selection)?.Any(state => state.Connected && !state.CleanupPending) == true)
+                {
+                    types.Add("PowerShell");
+                }
+                return new(types.Count > 0, types);
+            });
+        }, cancellationToken);
+}
