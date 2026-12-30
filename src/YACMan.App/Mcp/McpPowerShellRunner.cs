@@ -60,7 +60,7 @@ internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets)
         McpServerTarget target = await targets.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, cancellationToken);
         McpApproval.Require(context, $"Allow '{McpToolIds.CopyFile}' on '{target.Name}' ({target.Host}:{target.Port}, HTTPS: {target.UseHttps}, configuration: {target.Configuration})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}");
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        timeout.CancelAfter(McpFileCopy.Timeout);
         try
         {
             long size = await McpFileCopy.WriteAsync(destination, async (stream, token) =>
@@ -76,7 +76,7 @@ internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets)
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
-            throw new TimeoutException("The operation did not complete within 2 minutes.");
+            throw new TimeoutException($"The operation did not complete within {McpFileCopy.Timeout.TotalMinutes} minutes.");
         }
     }
 

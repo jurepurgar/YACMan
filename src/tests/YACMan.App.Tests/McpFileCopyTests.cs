@@ -1,10 +1,19 @@
 using Xunit;
 using YACMan.App.Mcp;
+using YACMan.Core.ConnectionSettings.Mcp;
 
 namespace YACMan.App.Tests;
 
 public sealed class McpFileCopyTests
 {
+    [Fact]
+    public void CopyTimeoutIsFiveMinutesAndOtherToolsRemainAtTwo()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(5), McpFileCopy.Timeout);
+        Assert.Equal(TimeSpan.FromMinutes(5), McpFileCopy.GetOperationTimeout(McpToolIds.CopyFile));
+        Assert.Equal(TimeSpan.FromMinutes(2), McpFileCopy.GetOperationTimeout(McpToolIds.ReadFile));
+    }
+
     [Fact]
     public async Task ReplacesDestinationOnlyAfterSuccessfulCopy()
     {

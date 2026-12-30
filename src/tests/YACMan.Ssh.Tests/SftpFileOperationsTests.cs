@@ -7,6 +7,15 @@ namespace YACMan.Ssh.Tests;
 public sealed class SftpFileOperationsTests
 {
     [Fact]
+    public void CopyUsesFiveMinuteSftpOperationTimeout()
+    {
+        using MemoryStream destination = new();
+        Assert.Equal(TimeSpan.FromMinutes(5), SshCommandService.GetFileOperationTimeout(new SftpCopyRequest("/file", destination)));
+        Assert.Equal(TimeSpan.FromMinutes(2), SshCommandService.GetFileOperationTimeout(new SftpReadRequest("/file", 1, 1)));
+        Assert.Equal(TimeSpan.FromMinutes(2), SshCommandService.GetFileOperationTimeout(new SftpListRequest("/", false, 0, 1)));
+    }
+
+    [Fact]
     public async Task DirectoryListingSupportsRecursionPagingAndDoesNotFollowLinks()
     {
         Dictionary<string, SftpDirectoryEntry[]> directories = new()

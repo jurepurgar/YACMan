@@ -13,7 +13,6 @@ internal sealed class McpSshTargets(Func<CancellationToken, Task<McpWorkspaceSta
     Func<Guid, SshHostKeyRejectedException, CancellationToken, Task<bool>> approveHostKey,
     SshCommandService commands) : IMcpSshFileTargets
 {
-    private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(2);
     private readonly SemaphoreSlim hostKeyPrompt = new(1, 1);
 
     public async Task<McpSshTarget> GetTargetAsync(Guid fileId, Guid serverId, string toolId, CancellationToken cancellationToken) =>
@@ -22,8 +21,9 @@ internal sealed class McpSshTargets(Func<CancellationToken, Task<McpWorkspaceSta
     public async Task<SftpFileResult> ExecuteAsync(Guid fileId, Guid serverId, string toolId, McpSshTarget approvedTarget,
         SftpFileRequest request, CancellationToken cancellationToken)
     {
+        TimeSpan operationTimeout = McpFileCopy.GetOperationTimeout(toolId);
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(OperationTimeout);
+        timeout.CancelAfter(operationTimeout);
         try
         {
             McpWorkspaceState state = await captureState(timeout.Token);
@@ -60,7 +60,7 @@ internal sealed class McpSshTargets(Func<CancellationToken, Task<McpWorkspaceSta
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
-            throw new TimeoutException($"The operation did not complete within {OperationTimeout.TotalMinutes} minutes.");
+            throw new TimeoutException($"The operation did not complete within {operationTimeout.TotalMinutes} minutes.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

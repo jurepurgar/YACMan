@@ -63,9 +63,12 @@ public sealed class SshCommandService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(request);
         request.Validate();
         return RunAsync(plan, credentials, verifyHostKey, token => ConnectAsync(plan, credentials, verifyHostKey,
-            info => new SftpClient(info) { OperationTimeout = TimeSpan.FromMinutes(2) }, beforeExecute,
+            info => new SftpClient(info) { OperationTimeout = GetFileOperationTimeout(request) }, beforeExecute,
             (client, ct) => SftpFileOperations.ExecuteAsync(client, request, ct), token), cancellationToken);
     }
+
+    internal static TimeSpan GetFileOperationTimeout(SftpFileRequest request) =>
+        TimeSpan.FromMinutes(request is SftpCopyRequest ? 5 : 2);
 
     private async Task<T> RunAsync<T>(SshConnectionPlan plan, ResolvedCredentials credentials,
         Func<SshHostKey, SshHostKeyDecision> verifyHostKey, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)

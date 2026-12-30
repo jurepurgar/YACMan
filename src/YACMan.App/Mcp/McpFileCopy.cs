@@ -1,9 +1,16 @@
+using YACMan.Core.ConnectionSettings.Mcp;
+
 namespace YACMan.App.Mcp;
 
 internal sealed record McpFileCopyResult(string DestinationPath, long BytesCopied);
 
 internal static class McpFileCopy
 {
+    public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
+
+    public static TimeSpan GetOperationTimeout(string toolId) =>
+        toolId == McpToolIds.CopyFile ? Timeout : TimeSpan.FromMinutes(2);
+
     public static string ValidateDestination(string destinationPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);

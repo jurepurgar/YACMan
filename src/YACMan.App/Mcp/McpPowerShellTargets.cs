@@ -12,16 +12,15 @@ internal sealed record McpWorkspaceState(ConnectionWorkspace Workspace, SecretSt
 internal sealed class McpPowerShellTargets(Func<CancellationToken, Task<McpWorkspaceState>> captureState,
     Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, PowerShellCommandService commands) : IMcpPowerShellTargets
 {
-    private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(2);
-
     public async Task<McpServerTarget> GetTargetAsync(Guid fileId, Guid serverId, string toolId, CancellationToken cancellationToken) =>
         Authorize(await captureState(cancellationToken), fileId, serverId, toolId).Target;
 
     public async Task<PowerShellScriptResult> ExecuteAsync(Guid fileId, Guid serverId, string toolId, McpServerTarget approvedTarget,
         PowerShellScriptDefinition script, IReadOnlyDictionary<string, object?> parameters, CancellationToken cancellationToken)
     {
+        TimeSpan operationTimeout = McpFileCopy.GetOperationTimeout(toolId);
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(OperationTimeout);
+        timeout.CancelAfter(operationTimeout);
         try
         {
             McpWorkspaceState state = await captureState(timeout.Token);
@@ -35,7 +34,7 @@ internal sealed class McpPowerShellTargets(Func<CancellationToken, Task<McpWorks
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
-            throw new TimeoutException($"The operation did not complete within {OperationTimeout.TotalMinutes} minutes.");
+            throw new TimeoutException($"The operation did not complete within {operationTimeout.TotalMinutes} minutes.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
