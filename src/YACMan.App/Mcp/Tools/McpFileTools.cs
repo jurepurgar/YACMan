@@ -52,6 +52,19 @@ internal sealed class McpFileTools(McpFileRunner runner)
             maxLines, cancellationToken);
     }
 
+    [McpServerTool(Name = McpToolIds.CopyFile, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Copy one remote file to an exact local file path on the computer running YACMan. An existing destination is replaced after approval.")]
+    public Task<McpFileCopyResult> CopyFileAsync(RequestContext<CallToolRequestParams> context,
+        [Description("ID of the connection file.")] Guid fileId,
+        [Description("ID of the server.")] Guid serverId,
+        [Description("Literal file path on the remote server.")] string path,
+        [Description("Absolute local destination file path, including the filename.")] string destinationPath,
+        CancellationToken cancellationToken = default)
+    {
+        Validate(path, 1);
+        return runner.CopyAsync(context, fileId, serverId, path, destinationPath, cancellationToken);
+    }
+
     private static void Validate(string path, int maxItems)
     {
         if (string.IsNullOrWhiteSpace(path) || path.Contains('\0'))

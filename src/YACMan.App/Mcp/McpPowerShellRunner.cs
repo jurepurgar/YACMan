@@ -3,6 +3,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.Management.Automation;
 using System.Text.Json;
+using YACMan.Core.ConnectionSettings.Mcp;
 using YACMan.PowerShell;
 
 namespace YACMan.App.Mcp;
@@ -49,6 +50,58 @@ internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets)
         {
             // The SDK hides messages of other exception types from the client.
             throw new McpException(ex.Message, ex);
+        }
+    }
+
+    public async Task<McpFileCopyResult> CopyAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
+        string path, string destination, CancellationToken cancellationToken)
+    {
+        const int chunkSize = 256 * 1024;
+        McpServerTarget target = await targets.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, cancellationToken);
+        McpApproval.Require(context, $"Allow '{McpToolIds.CopyFile}' on '{target.Name}' ({target.Host}:{target.Port}, HTTPS: {target.UseHttps}, configuration: {target.Configuration})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}");
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        try
+        {
+            long size = await McpFileCopy.WriteAsync(destination, async (stream, token) =>
+            {
+                await CopyChunksAsync(stream, chunkSize, (offset, ct) => targets.ExecuteAsync(fileId, serverId, McpToolIds.CopyFile, target,
+                    Tools.McpFileScripts.ReadChunk, new Dictionary<string, object?> { ["Path"] = path, ["Offset"] = offset, ["ChunkSize"] = chunkSize }, ct), token);
+                if (await targets.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, token) != target)
+                {
+                    throw new InvalidOperationException("The server changed after approval. Call the tool again.");
+                }
+            }, timeout.Token);
+            return new(destination, size);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException("The operation did not complete within 2 minutes.");
+        }
+    }
+
+    internal static async Task CopyChunksAsync(Stream destination, int chunkSize,
+        Func<long, CancellationToken, Task<PowerShellScriptResult>> readChunk, CancellationToken token)
+    {
+        long offset = 0;
+        while (true)
+        {
+            PowerShellScriptResult result = await readChunk(offset, token);
+            if (result.Output.Count != 1 || result.Output[0].BaseObject is not string encoded)
+            {
+                throw new InvalidOperationException("The remote server returned an invalid file chunk.");
+            }
+            byte[] bytes = Convert.FromBase64String(encoded);
+            if (bytes.Length > chunkSize)
+            {
+                throw new InvalidOperationException("The remote server returned an oversized file chunk.");
+            }
+            await destination.WriteAsync(bytes, token);
+            offset += bytes.Length;
+            if (bytes.Length < chunkSize)
+            {
+                return;
+            }
         }
     }
 

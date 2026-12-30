@@ -14,6 +14,8 @@ public sealed class McpSshTargetsTests
     [InlineData(true, McpToolIds.ReadFile)]
     [InlineData(false, McpToolIds.ListFiles)]
     [InlineData(true, McpToolIds.ListFiles)]
+    [InlineData(false, McpToolIds.CopyFile)]
+    [InlineData(true, McpToolIds.CopyFile)]
     public async Task PrivateKeyCredentialsReachSftpService(bool hasPassphrase, string toolId)
     {
         using SecretStore secrets = new([]);
@@ -35,7 +37,13 @@ public sealed class McpSshTargetsTests
             (_, _, _) => throw new InvalidOperationException("Unexpected host-key approval."), commands);
         CancellationToken token = TestContext.Current.CancellationToken;
         McpSshTarget target = await targets.GetTargetAsync(fileId, serverId, toolId, token);
-        SftpFileRequest request = toolId == McpToolIds.ReadFile ? new SftpReadRequest("/file", 1, 1) : new SftpListRequest("/", false, 0, 1);
+        using MemoryStream destination = new();
+        SftpFileRequest request = toolId switch
+        {
+            McpToolIds.ReadFile => new SftpReadRequest("/file", 1, 1),
+            McpToolIds.CopyFile => new SftpCopyRequest("/file", destination),
+            _ => new SftpListRequest("/", false, 0, 1)
+        };
 
         FileNotFoundException error = await Assert.ThrowsAsync<FileNotFoundException>(() => targets.ExecuteAsync(fileId, serverId, toolId, target, request, token));
 

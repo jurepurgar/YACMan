@@ -34,6 +34,7 @@ public sealed class McpToolAccessTests
     [Theory]
     [InlineData(McpToolIds.ListFiles)]
     [InlineData(McpToolIds.ReadFile)]
+    [InlineData(McpToolIds.CopyFile)]
     public void FileToolRequiresItsOwnPermission(string toolId)
     {
         (ConnectionWorkspace workspace, Guid fileId, _, ConnectionEntry server) = Create(new McpAccessSettings(true, [toolId]));

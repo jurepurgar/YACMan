@@ -1,6 +1,7 @@
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 using Xunit;
+using YACMan.App.Mcp;
 using YACMan.App.Mcp.Tools;
 using YACMan.PowerShell;
 
@@ -72,6 +73,52 @@ public sealed class McpFileScriptsTests
 
         await Assert.ThrowsAnyAsync<RuntimeException>(() => PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.Read,
             new Dictionary<string, object?> { ["Path"] = files.File, ["StartLine"] = 1, ["Limit"] = 1 }, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task BinaryChunksPreserveContentsAndReturnEmptyAtEnd()
+    {
+        using FileFixture files = new();
+        byte[] content = [0, 1, 128, 255, 7];
+        System.IO.File.WriteAllBytes(files.File, content);
+        await using PowerShellConnection connection = CreateConnection();
+        List<byte> actual = [];
+        foreach (long offset in new long[] { 0, 2, 4, 5 })
+        {
+            PowerShellScriptResult result = await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.ReadChunk,
+                new Dictionary<string, object?> { ["Path"] = files.File, ["Offset"] = offset, ["ChunkSize"] = 2 }, TestContext.Current.CancellationToken);
+            string encoded = Assert.IsType<string>(Assert.Single(result.Output).BaseObject);
+            byte[] chunk = Convert.FromBase64String(encoded);
+            if (offset == 5)
+            {
+                Assert.Empty(chunk);
+            }
+            actual.AddRange(chunk);
+        }
+        Assert.Equal(content, actual);
+    }
+
+    [Fact]
+    public async Task CopiesMultipleBinaryChunksThroughPowerShellAndStaging()
+    {
+        using FileFixture files = new();
+        byte[] content = Enumerable.Range(0, 1000).Select(value => (byte)(value % 256)).ToArray();
+        await System.IO.File.WriteAllBytesAsync(files.File, content, TestContext.Current.CancellationToken);
+        string destination = Path.Combine(files.Root, "destination.bin");
+        try
+        {
+            await using PowerShellConnection connection = CreateConnection();
+            long copied = await McpFileCopy.WriteAsync(destination, (stream, token) =>
+                McpPowerShellRunner.CopyChunksAsync(stream, 128, (offset, ct) =>
+                    PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.ReadChunk,
+                        new Dictionary<string, object?> { ["Path"] = files.File, ["Offset"] = offset, ["ChunkSize"] = 128 }, ct), token), TestContext.Current.CancellationToken);
+            Assert.Equal(content.Length, copied);
+            Assert.Equal(content, await System.IO.File.ReadAllBytesAsync(destination, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            System.IO.File.Delete(destination);
+        }
     }
 
     [Fact]

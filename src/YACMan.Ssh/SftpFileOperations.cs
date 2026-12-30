@@ -39,6 +39,19 @@ public sealed record SftpReadRequest(string Path, int StartLine, int Limit) : Sf
     }
 }
 
+public sealed record SftpCopyRequest(string Path, Stream Destination) : SftpFileRequest(Path, 1)
+{
+    internal override void Validate()
+    {
+        base.Validate();
+        ArgumentNullException.ThrowIfNull(Destination);
+        if (!Destination.CanWrite)
+        {
+            throw new ArgumentException("The destination stream must be writable.", nameof(Destination));
+        }
+    }
+}
+
 public sealed record SftpFileResult(IReadOnlyList<IReadOnlyDictionary<string, object?>> Items);
 
 internal sealed record SftpDirectoryEntry(string FullName, string Name, bool IsDirectory, bool IsSymbolicLink, long Length);
@@ -53,8 +66,16 @@ internal static class SftpFileOperations
     {
         SftpListRequest list => ListAsync((path, ct) => EnumerateAsync(client, path, ct), list, token),
         SftpReadRequest read => ReadFileAsync(client, read, token),
+        SftpCopyRequest copy => CopyFileAsync(client, copy, token),
         _ => throw new NotSupportedException("The SFTP file operation is not supported.")
     };
+
+    private static async Task<SftpFileResult> CopyFileAsync(SftpClient client, SftpCopyRequest request, CancellationToken token)
+    {
+        using Stream source = await Task.Run(() => client.OpenRead(request.Path), token).ConfigureAwait(false);
+        await source.CopyToAsync(request.Destination, token).ConfigureAwait(false);
+        return new([]);
+    }
 
     private static async IAsyncEnumerable<SftpDirectoryEntry> EnumerateAsync(SftpClient client, string path,
         [EnumeratorCancellation] CancellationToken token)

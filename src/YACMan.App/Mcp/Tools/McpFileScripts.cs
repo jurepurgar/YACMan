@@ -21,6 +21,26 @@ internal static class McpFileScripts
         }
         """, showsOutput: true);
 
+    internal static readonly PowerShellScriptDefinition ReadChunk = new("Read file chunk", """
+        param([string] $Path, [long] $Offset, [int] $ChunkSize)
+        $ErrorActionPreference = 'Stop'
+        $file = Get-Item -LiteralPath $Path -Force
+        if ($file -isnot [System.IO.FileInfo]) { throw 'The specified path is not a filesystem file.' }
+        $stream = [System.IO.File]::Open($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        try {
+            [void] $stream.Seek($Offset, [System.IO.SeekOrigin]::Begin)
+            $bytes = [byte[]]::new($ChunkSize)
+            $count = 0
+            while ($count -lt $bytes.Length) {
+                $read = $stream.Read($bytes, $count, $bytes.Length - $count)
+                if ($read -eq 0) { break }
+                $count += $read
+            }
+            [Convert]::ToBase64String($bytes, 0, $count)
+        }
+        finally { $stream.Dispose() }
+        """, showsOutput: true);
+
     internal static readonly PowerShellScriptDefinition Read = new("Read file", """
         param([string] $Path, [int] $StartLine, [int] $Limit)
         $ErrorActionPreference = 'Stop'
