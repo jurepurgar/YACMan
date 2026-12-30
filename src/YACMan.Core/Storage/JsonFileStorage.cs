@@ -65,6 +65,8 @@ public sealed class JsonFileStorage
                 static (_, value) => (bool)value!;
             info.Properties.First(property => property.Name == "mcpPort").ShouldSerialize =
                 static (_, value) => (int)value! != 0;
+            info.Properties.First(property => property.Name == "mcpApprovalMode").ShouldSerialize =
+                static (_, value) => (McpApprovalMode)value! != McpApprovalMode.ApproveEveryCall;
         }
         if (info.Type == typeof(ConnectionGroup))
         {
@@ -124,7 +126,7 @@ public sealed class JsonFileStorage
         return new(new(dto.Settings.Defaults, dto.Settings.Profiles, dto.Settings.Secrets.Select(FromDto),
                 dto.Settings.HostKeys?.Select(FromDto), dto.Settings.ServerSortOrder,
                 dto.Settings.ConnectedIconColorArgb, dto.Settings.DisconnectedIconColorArgb, dto.Settings.UseModernVisualStyles,
-                dto.Settings.ShowSessionTabs, dto.Settings.McpEnabled, dto.Settings.McpPort),
+                dto.Settings.ShowSessionTabs, dto.Settings.McpEnabled, dto.Settings.McpPort, dto.Settings.McpApprovalMode),
             new(dto.Session.Connections, dto.Session.MainWindow, dto.Session.TreeWidth, dto.Session.OpenFiles));
     }
 
@@ -139,7 +141,7 @@ public sealed class JsonFileStorage
             new(settings.Defaults, [.. settings.Profiles], [.. settings.Secrets.Select(ToDto)],
                 [.. settings.HostKeys.Select(ToDto)], settings.ServerSortOrder,
                 settings.ConnectedIconColorArgb, settings.DisconnectedIconColorArgb, settings.UseModernVisualStyles, settings.ShowSessionTabs,
-                settings.McpEnabled, settings.McpPort),
+                settings.McpEnabled, settings.McpPort, settings.McpApprovalMode),
             new([.. session.OpenFiles], [.. session.Connections], session.MainWindow, session.TreeWidth)), ApplicationKind);
     }
 

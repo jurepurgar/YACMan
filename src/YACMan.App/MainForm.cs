@@ -53,12 +53,13 @@ public partial class MainForm : Form
         InitializeComponent();
         Icon = ApplicationIcon;
         sessionManager = new(sessionPanel);
+        McpApproval approval = new(CaptureMcpApprovalModeAsync);
         McpPowerShellTargets mcpTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, powerShellCommands);
-        McpPowerShellRunner powerShellRunner = new(mcpTargets);
+        McpPowerShellRunner powerShellRunner = new(mcpTargets, approval);
         McpSshTargets sshTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, EvaluateMcpSshHostKey,
             ApproveMcpSshHostKeyAsync, sshCommands);
-        McpFileRunner fileRunner = new(CaptureMcpWorkspaceAsync, powerShellRunner, sshTargets);
-        mcpServer = new(new McpConnectionTreeTool(CaptureMcpTreeAsync), new McpEventLogTools(powerShellRunner), new McpFileTools(fileRunner));
+        McpFileRunner fileRunner = new(CaptureMcpWorkspaceAsync, powerShellRunner, sshTargets, approval);
+        mcpServer = new(new McpConnectionTreeTool(CaptureMcpTreeAsync, approval), new McpEventLogTools(powerShellRunner), new McpFileTools(fileRunner));
         sessionManager.ConnectionChanged += SessionManager_ConnectionChanged;
         sessionManager.Message += SessionManager_Message;
         InitializeSessionTabs();

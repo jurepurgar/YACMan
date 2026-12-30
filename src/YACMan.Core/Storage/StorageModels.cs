@@ -24,7 +24,8 @@ public sealed class GlobalData
     public GlobalData(SettingsOverrides defaults, IEnumerable<CredentialProfile> profiles,
         IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null, ServerSortOrder serverSortOrder = ServerSortOrder.Name,
         int? connectedIconColorArgb = null, int? disconnectedIconColorArgb = null, bool useModernVisualStyles = false,
-        bool showSessionTabs = false, bool mcpEnabled = false, int mcpPort = 0)
+        bool showSessionTabs = false, bool mcpEnabled = false, int mcpPort = 0,
+        McpApprovalMode mcpApprovalMode = McpApprovalMode.ApproveEveryCall)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -35,6 +36,10 @@ public sealed class GlobalData
         if (mcpPort is < 0 or > 65535 || (mcpEnabled && mcpPort == 0))
         {
             throw new ArgumentOutOfRangeException(nameof(mcpPort));
+        }
+        if (!Enum.IsDefined(mcpApprovalMode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(mcpApprovalMode));
         }
         // Reuse workspace validation for global profile scope and duplicate identities.
         ConnectionWorkspace workspace = new([], defaults, profiles);
@@ -49,6 +54,7 @@ public sealed class GlobalData
         ShowSessionTabs = showSessionTabs;
         McpEnabled = mcpEnabled;
         McpPort = mcpPort;
+        McpApprovalMode = mcpApprovalMode;
     }
 
     public SettingsOverrides Defaults { get; }
@@ -62,6 +68,7 @@ public sealed class GlobalData
     public bool ShowSessionTabs { get; }
     public bool McpEnabled { get; }
     public int McpPort { get; }
+    public McpApprovalMode McpApprovalMode { get; }
 }
 
 public sealed record ApplicationData(GlobalData Settings, SessionData Session);

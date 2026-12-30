@@ -3,15 +3,38 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.Security.Cryptography;
 using System.Text;
+using YACMan.Core.ConnectionSettings.Mcp;
+using YACMan.Core.Storage;
 
 namespace YACMan.App.Mcp;
 
-internal static class McpApproval
+internal sealed class McpApproval(Func<CancellationToken, Task<McpApprovalMode>> captureMode)
 {
     private const string ApprovalKey = "approval";
 
+    public async Task RequireAsync(RequestContext<CallToolRequestParams> context, string message, CancellationToken cancellationToken)
+    {
+        McpApprovalMode mode = await captureMode(cancellationToken);
+        McpServerTool? tool = context.MatchedPrimitive as McpServerTool;
+        if (!RequiresApproval(mode, tool?.ProtocolTool.Name, tool?.ProtocolTool.Annotations?.ReadOnlyHint))
+        {
+            return;
+        }
+        Require(context, message);
+    }
+
+    internal static bool RequiresApproval(McpApprovalMode mode, string? toolName, bool? readOnly) => mode switch
+    {
+        McpApprovalMode.ApproveEveryCall => true,
+        McpApprovalMode.ApproveChanges => readOnly is not true,
+        McpApprovalMode.ApproveCommandsAndScripts => toolName is not ("read_connection_tree" or McpToolIds.ListFiles or
+            McpToolIds.ReadFile or McpToolIds.CopyFile or McpToolIds.ListEventLogs or McpToolIds.ReadEventLog),
+        McpApprovalMode.NoApproval => false,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode))
+    };
+
     // The message must describe the targets and inputs: an approval is only valid for that exact message.
-    public static void Require(RequestContext<CallToolRequestParams> context, string message)
+    private static void Require(RequestContext<CallToolRequestParams> context, string message)
     {
         McpServer server = context.Server;
         if (!server.IsMrtrSupported || server.ClientCapabilities?.Elicitation?.Form is null)

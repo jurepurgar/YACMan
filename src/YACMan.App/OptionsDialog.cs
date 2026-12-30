@@ -216,7 +216,7 @@ internal sealed class OptionsDialog : Form
 
     private async void Confirm_Click(object? sender, EventArgs e)
     {
-        if (mcpOptions.IsBusy || !await mcpOptions.ApplyPendingPortAsync())
+        if (mcpOptions.IsBusy || !await mcpOptions.ApplyPendingSettingsAsync())
         {
             return;
         }

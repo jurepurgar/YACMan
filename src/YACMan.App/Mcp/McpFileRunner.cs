@@ -19,7 +19,7 @@ internal interface IMcpSshFileTargets
 }
 
 internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceState>> captureState,
-    McpPowerShellRunner powerShell, IMcpSshFileTargets ssh)
+    McpPowerShellRunner powerShell, IMcpSshFileTargets ssh, McpApproval approval)
 {
     public async Task<McpPowerShellResult> RunAsync(RequestContext<CallToolRequestParams> context, string toolId,
         Guid fileId, Guid serverId, PowerShellScriptDefinition script, SftpFileRequest request,
@@ -40,7 +40,7 @@ internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceSta
             {
                 McpSshTarget target = await ssh.GetTargetAsync(fileId, serverId, toolId, cancellationToken);
                 string inputs = JsonSerializer.Serialize(parameters);
-                McpApproval.Require(context, $"Allow '{toolId}' on '{target.Name}' ({target.Host}:{target.Port})?\nFile ID: {fileId}\nServer ID: {serverId}\nInputs: {inputs}\nMaximum results: {maxItems}");
+                await approval.RequireAsync(context, $"Allow '{toolId}' on '{target.Name}' ({target.Host}:{target.Port})?\nFile ID: {fileId}\nServer ID: {serverId}\nInputs: {inputs}\nMaximum results: {maxItems}", cancellationToken);
                 SftpFileResult result = await ssh.ExecuteAsync(fileId, serverId, toolId, target, request, cancellationToken);
                 return new([.. result.Items.Take(maxItems)], result.Items.Count > maxItems, []);
             }
@@ -67,7 +67,7 @@ internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceSta
             if (allowed.Server.ConnectionType == ConnectionType.Ssh)
             {
                 McpSshTarget target = await ssh.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, cancellationToken);
-                McpApproval.Require(context, $"Allow '{McpToolIds.CopyFile}' on '{target.Name}' ({target.Host}:{target.Port})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}");
+                await approval.RequireAsync(context, $"Allow '{McpToolIds.CopyFile}' on '{target.Name}' ({target.Host}:{target.Port})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}", cancellationToken);
                 long size = await McpFileCopy.WriteAsync(destination, async (stream, token) =>
                 {
                     await ssh.ExecuteAsync(fileId, serverId, McpToolIds.CopyFile, target, new SftpCopyRequest(path, stream), token);

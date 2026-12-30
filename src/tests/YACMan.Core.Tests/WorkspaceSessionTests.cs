@@ -359,6 +359,26 @@ public sealed class WorkspaceSessionTests : IDisposable
     }
 
     [Fact]
+    public void McpApprovalModeSurvivesOtherGlobalChangesAndFailedSave()
+    {
+        string path = PathFor("approval-options.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        Assert.Equal(McpApprovalMode.ApproveEveryCall, session.McpApprovalMode);
+        session.UpdateMcpSettings(false, 0, McpApprovalMode.ApproveChanges);
+        session.UpdateOptions(ServerSortOrder.Status, null, null, false);
+        session.UpdateGlobalSettings(SettingsOverrides.Empty);
+        session.SaveProfile(null, new CredentialProfile(Guid.NewGuid(), "Profile", null));
+        session.SaveApplication();
+        Assert.Equal(McpApprovalMode.ApproveChanges, storage.LoadApplication(path).Settings.McpApprovalMode);
+        session.UpdateMcpSettings(false, 0);
+        Assert.Equal(McpApprovalMode.ApproveChanges, session.McpApprovalMode);
+        File.WriteAllText(path, "{\"version\":3,\"kind\":\"application\"}");
+        Assert.Throws<UnsupportedFileVersionException>(() => session.UpdateMcpSettings(false, 0, McpApprovalMode.NoApproval));
+        Assert.Equal(McpApprovalMode.ApproveChanges, session.McpApprovalMode);
+    }
+
+    [Fact]
     public void TreeOptionsAreSavedAndSurviveOtherGlobalUpdatesAndFailedSave()
     {
         string path = PathFor("options.json");

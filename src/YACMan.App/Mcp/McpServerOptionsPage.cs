@@ -12,6 +12,8 @@ internal sealed class McpServerOptionsPage : UserControl
     private readonly McpServerService server;
     private readonly CheckBox enabled = new() { AutoSize = true, Text = "Enable the MCP server" };
     private readonly NumericUpDown port = new() { Minimum = 0, Maximum = 65535, Width = 110 };
+    private readonly ComboBox approvalMode = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly Label approvalDescription = new() { AutoSize = true, MaximumSize = new Size(420, 0) };
     private readonly TextBox endpoint = new() { ReadOnly = true };
     private readonly TextBox token = new() { ReadOnly = true };
     private readonly Label status = new() { AutoSize = true };
@@ -26,6 +28,9 @@ internal sealed class McpServerOptionsPage : UserControl
         this.workspace = workspace;
         this.server = server;
         port.Value = workspace.McpPort;
+        approvalMode.Items.AddRange(["Approve every call", "Approve changes", "Approve commands and scripts", "No approval"]);
+        approvalMode.SelectedIndexChanged += ApprovalMode_SelectedIndexChanged;
+        approvalMode.SelectedIndex = (int)workspace.McpApprovalMode;
         enabled.CheckedChanged += Enabled_CheckedChanged;
         retryStart.Click += RetryStart_Click;
         copyToken.Click += CopyToken_Click;
@@ -43,6 +48,8 @@ internal sealed class McpServerOptionsPage : UserControl
         portRow.Controls.Add(selectFreePort);
         DialogLayout.AddRow(fields, "Port:", portRow);
         DialogLayout.AddRow(fields, "Running endpoint:", endpoint);
+        DialogLayout.AddRow(fields, "Tool approval:", approvalMode);
+        DialogLayout.AddRow(fields, "", approvalDescription);
         DialogLayout.AddRow(fields, "Temporary bearer token:", token);
         FlowLayoutPanel tokenButtons = new() { AutoSize = true, WrapContents = false };
         tokenButtons.Controls.Add(copyToken);
@@ -61,9 +68,40 @@ internal sealed class McpServerOptionsPage : UserControl
 
     public bool IsBusy { get; private set; }
 
-    public Task<bool> ApplyPendingPortAsync() => (int)port.Value == workspace.McpPort
-        ? Task.FromResult(true)
-        : ApplyAsync(workspace.McpEnabled, (int)port.Value, regenerate: false);
+    public async Task<bool> ApplyPendingSettingsAsync()
+    {
+        if ((int)port.Value != workspace.McpPort && !await ApplyAsync(workspace.McpEnabled, (int)port.Value, regenerate: false))
+        {
+            return false;
+        }
+        try
+        {
+            McpApprovalMode selected = (McpApprovalMode)approvalMode.SelectedIndex;
+            if (selected != workspace.McpApprovalMode)
+            {
+                workspace.UpdateMcpSettings(workspace.McpEnabled, workspace.McpPort, selected);
+            }
+            return true;
+        }
+        catch (Exception ex) when (IsOperationError(ex))
+        {
+            MessageBox.Show(this, $"MCP approval settings could not be saved.\n\n{ex.Message}",
+                "MCP server error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+    }
+
+    private void ApprovalMode_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        approvalDescription.Text = (McpApprovalMode)approvalMode.SelectedIndex switch
+        {
+            McpApprovalMode.ApproveEveryCall => "Ask for approval for every tool call, including connection tree discovery.",
+            McpApprovalMode.ApproveChanges => "Ask for approval for tools that are not marked read-only. Read-only calls can still expose sensitive data.",
+            McpApprovalMode.ApproveCommandsAndScripts => "Ask for approval for commands, scripts and unclassified tools. Other tools may change data without approval, including replacing local files.",
+            McpApprovalMode.NoApproval => "Do not ask for approval for tool calls. Tools can access sensitive data and make changes, including replacing local files.",
+            _ => throw new InvalidOperationException("Select a tool approval mode.")
+        };
+    }
 
     private async void Enabled_CheckedChanged(object? sender, EventArgs e)
     {

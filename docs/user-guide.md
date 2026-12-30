@@ -26,6 +26,12 @@ In **Settings > Options > Appearance**, choose icon colors or opt in to modern v
 
 YACMan checks GitHub for a newer stable release at startup and offers to open its release page. Use **Help > Check for updates** to check manually. GitHub receives the request when a check is performed; no update is downloaded or installed automatically. Microsoft Store installations do not check GitHub for updates; use Microsoft Store to update them instead. A manual check reports network or other errors, while an automatic check leaves the application usable if the check fails.
 
+## MCP tool approval
+
+In **Settings > Options > MCP**, choose a global tool approval mode. **Approve every call** is the default. **Approve changes** skips YACMan approval only for tools marked read-only. **Approve commands and scripts** skips approval for the current built-in tools, including file copying, while requiring it for unclassified tools. **No approval** does not request YACMan approval for tool calls. The MCP client may request its own approval. Changes to this selection are saved on OK and discarded on Cancel.
+
+Read-only tools can disclose sensitive information. File copying can replace an existing file on the computer running YACMan without a prompt in less restrictive modes. File, group and server visibility and tool allowlists remain in effect regardless of the approval mode. AI-guided approval and custom scripts are not yet available.
+
 ## Organize connections
 
 The application can create, open, save and close `.yacman` connection files using the **File** menu. Right-click a file to add a group, edit its settings or manage file credential profiles. Right-click an empty group to add either a subgroup or a server; a group can contain subgroups or servers, but not both. Groups and servers also have edit and delete commands. File, group and server dialogs support whole-section RDP overrides and display the inherited source.

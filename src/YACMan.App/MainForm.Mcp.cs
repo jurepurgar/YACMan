@@ -2,12 +2,18 @@ using YACMan.App.Connections;
 using YACMan.App.Mcp;
 using YACMan.Core.ConnectionSettings.Mcp;
 using YACMan.Core.ConnectionSettings.Ssh;
+using YACMan.Core.Storage;
 using YACMan.Ssh;
 
 namespace YACMan.App;
 
 public partial class MainForm
 {
+    private Task<McpApprovalMode> CaptureMcpApprovalModeAsync(CancellationToken cancellationToken) =>
+        InvokeAsync(() => workspace is null || shutdownInProgress
+            ? throw new InvalidOperationException("The workspace is unavailable.")
+            : workspace.McpApprovalMode, cancellationToken);
+
     private Task<McpWorkspaceState> CaptureMcpWorkspaceAsync(CancellationToken cancellationToken) =>
         InvokeAsync(() => workspace is null || secrets is null || shutdownInProgress
             ? throw new InvalidOperationException("The workspace is unavailable.")

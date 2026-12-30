@@ -23,7 +23,7 @@ internal interface IMcpPowerShellTargets
 
 // Common flow for every PowerShell based tool: authorize, approve, execute and limit the results.
 // Scripts receive a $Limit parameter and must not return more items than that.
-internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets)
+internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets, McpApproval approval)
 {
     public async Task<McpPowerShellResult> RunAsync(RequestContext<CallToolRequestParams> context, string toolId,
         Guid fileId, Guid serverId, PowerShellScriptDefinition script, IReadOnlyDictionary<string, object?> parameters,
@@ -33,13 +33,13 @@ internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets)
         {
             McpServerTarget target = await targets.GetTargetAsync(fileId, serverId, toolId, cancellationToken);
             string inputs = JsonSerializer.Serialize(parameters);
-            McpApproval.Require(context, $"""
+            await approval.RequireAsync(context, $"""
                 Allow '{toolId}' on '{target.Name}' ({target.Host}:{target.Port}, HTTPS: {target.UseHttps}, configuration: {target.Configuration})?
                 File ID: {fileId}
                 Server ID: {serverId}
                 Inputs: {inputs}
                 Maximum results: {maxItems}
-                """);
+                """, cancellationToken);
             // One extra item is requested to detect that more are available.
             Dictionary<string, object?> arguments = new(parameters) { ["Limit"] = maxItems + 1 };
             PowerShellScriptResult result = await targets.ExecuteAsync(fileId, serverId, toolId, target, script, arguments, cancellationToken);
@@ -58,7 +58,7 @@ internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets)
     {
         const int chunkSize = 256 * 1024;
         McpServerTarget target = await targets.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, cancellationToken);
-        McpApproval.Require(context, $"Allow '{McpToolIds.CopyFile}' on '{target.Name}' ({target.Host}:{target.Port}, HTTPS: {target.UseHttps}, configuration: {target.Configuration})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}");
+        await approval.RequireAsync(context, $"Allow '{McpToolIds.CopyFile}' on '{target.Name}' ({target.Host}:{target.Port}, HTTPS: {target.UseHttps}, configuration: {target.Configuration})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}", cancellationToken);
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(McpFileCopy.Timeout);
         try

@@ -67,6 +67,26 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpPort: 65536));
     }
 
+    [Theory]
+    [InlineData(McpApprovalMode.ApproveEveryCall)]
+    [InlineData(McpApprovalMode.ApproveChanges)]
+    [InlineData(McpApprovalMode.ApproveCommandsAndScripts)]
+    [InlineData(McpApprovalMode.NoApproval)]
+    public void McpApprovalModeRoundTripsAndDefaultsForOlderFiles(McpApprovalMode mode)
+    {
+        string path = PathFor("approval.json");
+        storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], [], mcpApprovalMode: mode), new([])));
+        Assert.Equal(mode, storage.LoadApplication(path).Settings.McpApprovalMode);
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["settings"]!.AsObject().Remove("mcpApprovalMode");
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Equal(McpApprovalMode.ApproveEveryCall, storage.LoadApplication(path).Settings.McpApprovalMode);
+        node["settings"]!["mcpApprovalMode"] = "Invalid";
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpApprovalMode: (McpApprovalMode)42));
+    }
+
     [Fact]
     public void McpSettingsDefaultToDisabledAndRequirePortWhenEnabled()
     {
