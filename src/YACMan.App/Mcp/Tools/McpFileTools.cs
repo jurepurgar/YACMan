@@ -33,7 +33,7 @@ internal sealed class McpFileTools(McpFileRunner runner)
     }
 
     [McpServerTool(Name = McpToolIds.ReadFile, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Read a range of text lines from one remote file. Lines are numbered from 1. Long lines are truncated.")]
+    [Description("Read a 1-based range of complete text lines and their line endings. Large responses fail rather than truncating a line.")]
     public Task<McpPowerShellResult> ReadFileAsync(RequestContext<CallToolRequestParams> context,
         [Description("ID of the connection file.")] Guid fileId,
         [Description("ID of the server.")] Guid serverId,
@@ -47,9 +47,31 @@ internal sealed class McpFileTools(McpFileRunner runner)
         {
             throw new McpException("startLine must be at least 1.");
         }
-        return runner.RunAsync(context, McpToolIds.ReadFile, fileId, serverId, McpFileScripts.Read, new SftpReadRequest(path, startLine, maxLines + 1),
-            new Dictionary<string, object?> { ["Operation"] = "read", ["Path"] = path, ["StartLine"] = startLine },
+        return runner.RunAsync(context, McpToolIds.ReadFile, fileId, serverId, McpFileScripts.Read, new SftpReadRequest(path, startLine, maxLines + 1, ProbeLast: true),
+            new Dictionary<string, object?> { ["Operation"] = "read", ["Path"] = path, ["StartLine"] = startLine, ["ProbeLast"] = true },
             maxLines, cancellationToken);
+    }
+
+    [McpServerTool(Name = McpToolIds.EditFile, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Replace one exact, unique text match in an existing remote file. SSH edits write in place and may leave partial changes if interrupted.")]
+    public Task<McpTextEditResult> EditFileAsync(RequestContext<CallToolRequestParams> context,
+        [Description("ID of the connection file.")] Guid fileId,
+        [Description("ID of the server.")] Guid serverId,
+        [Description("Literal file path on the remote server.")] string path,
+        [Description("Exact text to replace; must match exactly once.")] string oldText,
+        [Description("Replacement text; may be empty.")] string newText,
+        CancellationToken cancellationToken = default)
+    {
+        Validate(path, 1);
+        if (string.IsNullOrEmpty(oldText) || oldText.Contains('\0') || newText is null || newText.Contains('\0'))
+        {
+            throw new McpException("The original text must be nonempty, and neither text may contain NUL characters.");
+        }
+        if (oldText.Length > 16384 || newText.Length > 16384)
+        {
+            throw new McpException("The original and replacement text must each be at most 16384 characters.");
+        }
+        return runner.EditTextAsync(context, fileId, serverId, path, oldText, newText, cancellationToken);
     }
 
     [McpServerTool(Name = McpToolIds.CopyFileFromServer, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]

@@ -2,6 +2,7 @@ using Renci.SshNet;
 using Renci.SshNet.Sftp;
 using System.Runtime.CompilerServices;
 using System.Text;
+using YACMan.Core.ConnectionSettings.Mcp;
 
 namespace YACMan.Ssh;
 
@@ -30,12 +31,26 @@ public sealed record SftpListRequest(string Path, bool Recursive, int Offset, in
     }
 }
 
-public sealed record SftpReadRequest(string Path, int StartLine, int Limit) : SftpFileRequest(Path, Limit)
+public sealed record SftpReadRequest(string Path, int StartLine, int Limit, bool ProbeLast = false) : SftpFileRequest(Path, Limit)
 {
     internal override void Validate()
     {
         base.Validate();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(StartLine);
+    }
+}
+
+public sealed record SftpEditRequest(string Path, string OldText, string NewText) : SftpFileRequest(Path, 1)
+{
+    internal override void Validate()
+    {
+        base.Validate();
+        ArgumentException.ThrowIfNullOrEmpty(OldText);
+        ArgumentNullException.ThrowIfNull(NewText);
+        if (OldText.Contains('\0') || NewText.Contains('\0') || OldText.Length > 16384 || NewText.Length > 16384)
+        {
+            throw new ArgumentException("Edit inputs cannot contain NUL and must each be at most 16384 characters.");
+        }
     }
 }
 
@@ -77,17 +92,76 @@ internal static class SftpFileOperations
 {
     private const int MaxScannedEntries = 100_000;
     private const int MaxScannedCharacters = 8 * 1024 * 1024;
-    private const int MaxLineLength = 4096;
+    private const int MaxReturnedCharacters = 1024 * 1024;
 
     public static Task<SftpFileResult> ExecuteAsync(SftpClient client, SftpFileRequest request,
         Func<CancellationToken, Task>? beforeCommit, CancellationToken token) => request switch
     {
         SftpListRequest list => ListAsync((path, ct) => EnumerateAsync(client, path, ct), list, token),
         SftpReadRequest read => ReadFileAsync(client, read, token),
+        SftpEditRequest edit => EditFileAsync(client, edit, beforeCommit, token),
         SftpCopyRequest copy => CopyFileAsync(client, copy, token),
         SftpUploadRequest upload => UploadFileAsync(client, upload, beforeCommit, token),
         _ => throw new NotSupportedException("The SFTP file operation is not supported.")
     };
+
+    private static async Task<SftpFileResult> EditFileAsync(SftpClient client, SftpEditRequest request,
+        Func<CancellationToken, Task>? beforeCommit, CancellationToken token)
+    {
+        Stream stream = await Task.Run(() => client.Open(request.Path, FileMode.Open, FileAccess.ReadWrite), token).ConfigureAwait(false);
+        Exception? failure = null;
+        try
+        {
+            return await EditAsync(stream, request, beforeCommit, token).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                stream.Dispose();
+            }
+            catch (Exception closeError)
+            {
+                throw new IOException("Closing the edited file failed; the remote file may be partially changed if writing began.",
+                    failure is null ? closeError : new AggregateException(failure, closeError));
+            }
+        }
+    }
+
+    internal static async Task<SftpFileResult> EditAsync(Stream stream, SftpEditRequest request,
+        Func<CancellationToken, Task>? beforeCommit, CancellationToken token)
+    {
+        byte[] original = await McpTextFile.ReadAsync(stream, token).ConfigureAwait(false);
+        byte[] edited = McpTextFile.Decode(original).Replace(request.OldText, request.NewText);
+        if (beforeCommit is not null)
+        {
+            await beforeCommit(token).ConfigureAwait(false);
+        }
+        stream.Position = 0;
+        byte[] current = await McpTextFile.ReadAsync(stream, token).ConfigureAwait(false);
+        if (!original.AsSpan().SequenceEqual(current))
+        {
+            throw new InvalidOperationException("The file changed during editing; no replacement was made.");
+        }
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            stream.Position = 0;
+            await stream.WriteAsync(edited, token).ConfigureAwait(false);
+            stream.SetLength(edited.Length);
+            await stream.FlushAsync(token).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            throw new IOException("The in-place edit failed; the remote file may be partially changed.", error);
+        }
+        return new([new Dictionary<string, object?> { ["BytesWritten"] = edited.Length }]);
+    }
 
     private static Task<SftpFileResult> UploadFileAsync(SftpClient client, SftpUploadRequest request,
         Func<CancellationToken, Task>? beforeCommit, CancellationToken token)
@@ -227,20 +301,24 @@ internal static class SftpFileOperations
     {
         using StreamReader reader = new(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
         List<IReadOnlyDictionary<string, object?>> items = [];
-        StringBuilder text = new(MaxLineLength);
+        StringBuilder text = new();
         char[] buffer = new char[4096];
-        int number = 1, scanned = 0;
-        bool truncated = false, hasCharacters = false, afterCarriageReturn = false;
+        int number = 1, scanned = 0, returned = 0;
+        bool hasCharacters = false, afterCarriageReturn = false;
 
-        void AddLine()
+        void AddLine(string ending)
         {
             if (number >= request.StartLine)
             {
-                items.Add(new Dictionary<string, object?> { ["LineNumber"] = number, ["Text"] = text.ToString(), ["Truncated"] = truncated });
+                returned += ending.Length;
+                if (returned > MaxReturnedCharacters)
+                {
+                    throw new InvalidOperationException($"File read exceeded the {MaxReturnedCharacters}-character response limit; request a smaller range.");
+                }
+                items.Add(new Dictionary<string, object?> { ["LineNumber"] = number, ["Text"] = text.ToString(), ["LineEnding"] = ending, ["Truncated"] = false });
             }
             number++;
             text.Clear();
-            truncated = false;
             hasCharacters = false;
         }
 
@@ -249,9 +327,13 @@ internal static class SftpFileOperations
             int count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
             if (count == 0)
             {
-                if (hasCharacters)
+                if (afterCarriageReturn)
                 {
-                    AddLine();
+                    AddLine("\r");
+                }
+                else if (hasCharacters)
+                {
+                    AddLine("");
                 }
                 return new(items);
             }
@@ -265,32 +347,43 @@ internal static class SftpFileOperations
                 if (afterCarriageReturn)
                 {
                     afterCarriageReturn = false;
+                    AddLine(character == '\n' ? "\r\n" : "\r");
+                    if (items.Count == request.Limit)
+                    {
+                        return new(items);
+                    }
                     if (character == '\n')
                     {
                         continue;
                     }
                 }
-                if (character is '\r' or '\n')
+                if (request.ProbeLast && number >= request.StartLine && items.Count == request.Limit - 1)
                 {
-                    AddLine();
+                    items.Add(new Dictionary<string, object?> { ["LineNumber"] = number });
+                    return new(items);
+                }
+                if (character == '\r')
+                {
+                    afterCarriageReturn = true;
+                    continue;
+                }
+                if (character == '\n')
+                {
+                    AddLine("\n");
                     if (items.Count == request.Limit)
                     {
                         return new(items);
                     }
-                    afterCarriageReturn = character == '\r';
                     continue;
                 }
                 hasCharacters = true;
                 if (number >= request.StartLine)
                 {
-                    if (text.Length < MaxLineLength)
+                    if (++returned > MaxReturnedCharacters)
                     {
-                        text.Append(character);
+                        throw new InvalidOperationException($"File read exceeded the {MaxReturnedCharacters}-character response limit; request a smaller range.");
                     }
-                    else
-                    {
-                        truncated = true;
-                    }
+                    text.Append(character);
                 }
             }
         }

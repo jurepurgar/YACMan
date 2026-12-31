@@ -10,6 +10,7 @@ using YACMan.Ssh;
 namespace YACMan.App.Mcp;
 
 internal sealed record McpSshTarget(string Name, string Host, int Port);
+internal sealed record McpTextEditResult(string Path, int BytesWritten);
 
 internal interface IMcpSshFileTargets
 {
@@ -51,6 +52,38 @@ internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceSta
             throw new McpException(ex.Message, ex);
         }
     }
+
+    public async Task<McpTextEditResult> EditTextAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
+        string path, string oldText, string newText, CancellationToken cancellationToken)
+    {
+        try
+        {
+            McpWorkspaceState state = await captureState(cancellationToken);
+            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, McpToolIds.EditFile);
+            if (allowed.Server.ConnectionType == ConnectionType.Rdp)
+            {
+                return await powerShell.EditTextAsync(context, fileId, serverId, path, oldText, newText, cancellationToken);
+            }
+            if (allowed.Server.ConnectionType == ConnectionType.Ssh)
+            {
+                McpSshTarget target = await ssh.GetTargetAsync(fileId, serverId, McpToolIds.EditFile, cancellationToken);
+                string message = FormatEditApproval(target.Name, target.Host, target.Port, path, oldText, newText) +
+                    "\nSSH writes in place; interruption may leave partial changes.";
+                await approval.RequireAsync(context, message, cancellationToken, JsonSerializer.Serialize(new { fileId, serverId, target, path, oldText, newText }));
+                SftpFileResult result = await ssh.ExecuteAsync(fileId, serverId, McpToolIds.EditFile, target,
+                    new SftpEditRequest(path, oldText, newText), cancellationToken);
+                return new(path, (int)result.Items.Single()["BytesWritten"]!);
+            }
+            throw new NotSupportedException("This connection type does not support remote file access.");
+        }
+        catch (Exception ex) when (ex is not (McpException or InputRequiredException or OperationCanceledException))
+        {
+            throw new McpException(ex.Message, ex);
+        }
+    }
+
+    internal static string FormatEditApproval(string name, string host, int port, string path, string oldText, string newText) =>
+        $"Edit {JsonSerializer.Serialize(path)} on '{name}' ({host}:{port})?\n\nReplace:\n{Tools.McpCommandTools.FormatCommandForApproval(oldText)}\n\nWith:\n{Tools.McpCommandTools.FormatCommandForApproval(newText)}";
 
     public async Task<McpFileCopyResult> CopyFromServerAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
         string path, string destinationPath, CancellationToken cancellationToken)

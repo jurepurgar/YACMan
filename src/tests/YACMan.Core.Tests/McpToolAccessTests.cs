@@ -34,6 +34,7 @@ public sealed class McpToolAccessTests
     [Theory]
     [InlineData(McpToolIds.ListFiles)]
     [InlineData(McpToolIds.ReadFile)]
+    [InlineData(McpToolIds.EditFile)]
     [InlineData(McpToolIds.CopyFileFromServer)]
     [InlineData(McpToolIds.CopyFileToServer)]
     public void FileToolRequiresItsOwnPermission(string toolId)

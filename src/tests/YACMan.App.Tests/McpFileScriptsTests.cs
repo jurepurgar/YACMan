@@ -1,5 +1,6 @@
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
+using System.Text;
 using Xunit;
 using YACMan.App.Mcp;
 using YACMan.App.Mcp.Tools;
@@ -27,7 +28,7 @@ public sealed class McpFileScriptsTests
     }
 
     [Fact]
-    public async Task ReadingReturnsRequestedLinesAndMarksTruncation()
+    public async Task ReadingReturnsRequestedLinesWithoutTruncation()
     {
         using FileFixture files = new();
         await using PowerShellConnection connection = CreateConnection();
@@ -39,12 +40,30 @@ public sealed class McpFileScriptsTests
         Assert.Equal("second", result.Output[0].Properties["Text"].Value);
         Assert.Equal(false, result.Output[0].Properties["Truncated"].Value);
         Assert.Equal(3, result.Output[1].Properties["LineNumber"].Value);
-        Assert.Equal(4096, ((string)result.Output[1].Properties["Text"].Value).Length);
-        Assert.Equal(true, result.Output[1].Properties["Truncated"].Value);
+        Assert.Equal(new string('x', 5000), result.Output[1].Properties["Text"].Value);
+        Assert.Equal(false, result.Output[1].Properties["Truncated"].Value);
+        Assert.Equal("\n", result.Output[1].Properties["LineEnding"].Value);
 
         PowerShellScriptResult pastEnd = await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.Read,
             new Dictionary<string, object?> { ["Path"] = files.File, ["StartLine"] = 20, ["Limit"] = 2 }, TestContext.Current.CancellationToken);
         Assert.Empty(pastEnd.Output);
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r")]
+    [InlineData("\r\n")]
+    public async Task ReadingProbesNextLineWithoutReadingIt(string ending)
+    {
+        using FileFixture files = new();
+        await System.IO.File.WriteAllTextAsync(files.File, "first" + ending + new string('x', 1024 * 1024 + 1), TestContext.Current.CancellationToken);
+        await using PowerShellConnection connection = CreateConnection();
+        PowerShellScriptResult result = await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.Read,
+            new Dictionary<string, object?> { ["Path"] = files.File, ["StartLine"] = 1, ["Limit"] = 2, ["ProbeLast"] = true }, TestContext.Current.CancellationToken);
+        Assert.Equal(2, result.Output.Count);
+        Assert.Equal("first", result.Output[0].Properties["Text"].Value);
+        Assert.Equal(ending, result.Output[0].Properties["LineEnding"].Value);
+        Assert.Equal(2, result.Output[1].Properties["LineNumber"].Value);
     }
 
     [Fact]
@@ -119,6 +138,47 @@ public sealed class McpFileScriptsTests
         {
             System.IO.File.Delete(destination);
         }
+    }
+
+    [Theory]
+    [InlineData("utf8")]
+    [InlineData("utf8bom")]
+    [InlineData("utf16le")]
+    [InlineData("utf16be")]
+    [InlineData("utf32le")]
+    [InlineData("utf32be")]
+    public async Task EditPreservesEncodingAndLineEndings(string name)
+    {
+        using FileFixture files = new();
+        Encoding encoding = name switch
+        {
+            "utf8" => new UTF8Encoding(false, true),
+            "utf8bom" => new UTF8Encoding(true, true),
+            "utf16le" => new UnicodeEncoding(false, true, true),
+            "utf16be" => new UnicodeEncoding(true, true, true),
+            "utf32le" => new UTF32Encoding(false, true, true),
+            _ => new UTF32Encoding(true, true, true)
+        };
+        byte[] source = [.. encoding.GetPreamble(), .. encoding.GetBytes("first\r\nsetting=old\nlast\r")];
+        await System.IO.File.WriteAllBytesAsync(files.File, source, TestContext.Current.CancellationToken);
+        await using PowerShellConnection connection = CreateConnection();
+        PowerShellScriptResult result = await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.Edit,
+            new Dictionary<string, object?> { ["Path"] = files.File, ["OldText"] = "setting=old", ["NewText"] = "setting=new" }, TestContext.Current.CancellationToken);
+        byte[] expected = [.. encoding.GetPreamble(), .. encoding.GetBytes("first\r\nsetting=new\nlast\r")];
+        Assert.Equal(expected, await System.IO.File.ReadAllBytesAsync(files.File, TestContext.Current.CancellationToken));
+        Assert.Equal(expected.Length, Assert.Single(result.Output).BaseObject);
+    }
+
+    [Fact]
+    public async Task EditRejectsMultipleMatchesWithoutChangingFile()
+    {
+        using FileFixture files = new();
+        await System.IO.File.WriteAllTextAsync(files.File, "old old", TestContext.Current.CancellationToken);
+        await using PowerShellConnection connection = CreateConnection();
+        Exception error = await Assert.ThrowsAnyAsync<Exception>(() => PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.Edit,
+            new Dictionary<string, object?> { ["Path"] = files.File, ["OldText"] = "old", ["NewText"] = "new" }, TestContext.Current.CancellationToken));
+        Assert.Contains("more than once", error.Message);
+        Assert.Equal("old old", await System.IO.File.ReadAllTextAsync(files.File, TestContext.Current.CancellationToken));
     }
 
     [Theory]

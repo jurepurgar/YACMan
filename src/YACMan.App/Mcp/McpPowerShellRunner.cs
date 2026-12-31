@@ -53,6 +53,29 @@ internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets, McpAppr
         }
     }
 
+    public async Task<McpTextEditResult> EditTextAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
+        string path, string oldText, string newText, CancellationToken cancellationToken)
+    {
+        const string toolId = McpToolIds.EditFile;
+        McpServerTarget target = await targets.GetTargetAsync(fileId, serverId, toolId, cancellationToken);
+        await approval.RequireAsync(context, McpFileRunner.FormatEditApproval(target.Name, target.Host, target.Port, path, oldText, newText),
+            cancellationToken, JsonSerializer.Serialize(new { fileId, serverId, target, path, oldText, newText }));
+        try
+        {
+            PowerShellScriptResult result = await targets.ExecuteAsync(fileId, serverId, toolId, target, Tools.McpFileScripts.Edit,
+                new Dictionary<string, object?> { ["Path"] = path, ["OldText"] = oldText, ["NewText"] = newText }, cancellationToken);
+            if (result.Output.Count != 1 || result.Output[0].BaseObject is not int count)
+            {
+                throw new InvalidOperationException("The remote server returned an invalid edit result.");
+            }
+            return new(path, count);
+        }
+        catch (Exception error)
+        {
+            throw new IOException($"{error.Message} If the operation was interrupted during replacement, the remote file's state may be uncertain.", error);
+        }
+    }
+
     public async Task<McpFileCopyResult> CopyFromServerAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
         string path, string destination, CancellationToken cancellationToken)
     {

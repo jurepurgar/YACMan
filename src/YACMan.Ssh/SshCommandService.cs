@@ -65,7 +65,7 @@ public sealed class SshCommandService : IAsyncDisposable
         return RunAsync(plan, credentials, verifyHostKey, token => ConnectAsync(plan, credentials, verifyHostKey,
             info => new SftpClient(info) { OperationTimeout = GetFileOperationTimeout(request) }, beforeExecute,
             (client, ct) => SftpFileOperations.ExecuteAsync(client, request, beforeExecute, ct), token,
-            preserveOperationErrorOnCancellation: request is SftpUploadRequest), cancellationToken);
+            preserveOperationErrorOnCancellation: request is SftpUploadRequest or SftpEditRequest), cancellationToken);
     }
 
     internal static TimeSpan GetFileOperationTimeout(SftpFileRequest request) =>
