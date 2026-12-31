@@ -183,6 +183,27 @@ public sealed class McpOAuthTests
         Assert.Null(response.Headers.Location);
     }
 
+    [Theory]
+    [InlineData("Host", "attacker.example", HttpStatusCode.BadRequest)]
+    [InlineData("Host", "localhost", HttpStatusCode.BadRequest)]
+    [InlineData("Origin", "http://attacker.example", HttpStatusCode.Forbidden)]
+    [InlineData("Origin", "null", HttpStatusCode.Forbidden)]
+    [InlineData("Sec-Fetch-Site", "cross-site", HttpStatusCode.Forbidden)]
+    [InlineData("Sec-Fetch-Site", "same-site", HttpStatusCode.Forbidden)]
+    [InlineData("Sec-Fetch-Site", "none", HttpStatusCode.OK)]
+    [InlineData("Sec-Fetch-Site", "same-origin", HttpStatusCode.OK)]
+    public async Task BrowserAndRebindingRequestsAreRejected(string header, string value, HttpStatusCode expected)
+    {
+        await using McpServerService server = await StartAsync(approve: true);
+        using HttpClient client = McpOAuthTestClient.CreateClient();
+        using HttpRequestMessage request = new(HttpMethod.Get, McpOAuthTestClient.AuthorizeUrl(server));
+        request.Headers.Add(header, header == "Host" ? $"{value}:{server.Port}" : value);
+
+        using HttpResponseMessage response = await client.SendAsync(request, TestToken);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     [Fact]
     public async Task AccessTokenExpires()
     {

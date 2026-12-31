@@ -51,7 +51,9 @@ internal sealed class McpServerService(McpConnectionTreeTool treeTool, McpEventL
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return;
             }
-            if (context.Request.Headers.ContainsKey("Origin"))
+            // Navigations and image loads send no Origin, but browsers mark where they came from.
+            string fetchSite = context.Request.Headers["Sec-Fetch-Site"].ToString();
+            if (context.Request.Headers.ContainsKey("Origin") || fetchSite is not ("" or "none" or "same-origin"))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
