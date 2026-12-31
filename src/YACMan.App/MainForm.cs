@@ -59,8 +59,9 @@ public partial class MainForm : Form
         McpSshTargets sshTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, EvaluateMcpSshHostKey,
             ApproveMcpSshHostKeyAsync, sshCommands);
         McpFileRunner fileRunner = new(CaptureMcpWorkspaceAsync, powerShellRunner, sshTargets, approval);
+        McpCommandTools commandTools = new(CaptureMcpWorkspaceAsync, mcpTargets, sshTargets, approval);
         mcpServer = new(new McpConnectionTreeTool(CaptureMcpTreeAsync, approval), new McpEventLogTools(powerShellRunner), new McpFileTools(fileRunner),
-            ApproveMcpClientAsync);
+            commandTools, ApproveMcpClientAsync);
         sessionManager.ConnectionChanged += SessionManager_ConnectionChanged;
         sessionManager.Message += SessionManager_Message;
         InitializeSessionTabs();

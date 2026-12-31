@@ -9,8 +9,9 @@ public static class McpToolIds
     public const string ListFiles = "list_files";
     public const string ReadFile = "read_file";
     public const string CopyFile = "copy_file";
+    public const string RunCommand = "run_command";
 
-    public static IReadOnlyList<string> Actions { get; } = [ListEventLogs, ReadEventLog, ListFiles, ReadFile, CopyFile];
+    public static IReadOnlyList<string> Actions { get; } = [ListEventLogs, ReadEventLog, ListFiles, ReadFile, CopyFile, RunCommand];
 }
 
 public sealed record McpToolTarget(Guid GroupId, ConnectionEntry Server);

@@ -47,6 +47,20 @@ public sealed class PowerShellCommandServiceTests
     }
 
     [Fact]
+    public async Task IsolatedCommandsNeverUseOrContaminateThePool()
+    {
+        await using PowerShellCommandService service = CreateService();
+        await RunAsync(service, "$global:marker = 'pooled'");
+        using ResolvedCredentials credentials = new(null, null, null);
+        PowerShellScriptResult isolated = await service.ExecuteAsync(CreatePlan(), credentials,
+            new("Test", "$global:marker = 'isolated'; $global:marker", true),
+            cancellationToken: TestContext.Current.CancellationToken, isolated: true);
+        Assert.Equal("isolated", isolated.Output.Single().BaseObject);
+        Assert.Equal("pooled", (await RunAsync(service, "$global:marker")).Output.Single().BaseObject);
+        Assert.Equal(2, connections);
+    }
+
+    [Fact]
     public async Task LimitsParallelCommandsPerServer()
     {
         await using PowerShellCommandService service = CreateService();

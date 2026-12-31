@@ -37,7 +37,8 @@ public sealed class PowerShellCommandService : IAsyncDisposable
     // A script is never retried once it has started.
     public async Task<PowerShellScriptResult> ExecuteAsync(PowerShellRemotingPlan plan, ResolvedCredentials credentials,
         PowerShellScriptDefinition script, IReadOnlyDictionary<string, object?>? parameters = null,
-        Func<CancellationToken, Task>? beforeExecute = null, CancellationToken cancellationToken = default)
+        Func<CancellationToken, Task>? beforeExecute = null, CancellationToken cancellationToken = default,
+        bool isolated = false)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(credentials);
@@ -64,7 +65,7 @@ public sealed class PowerShellCommandService : IAsyncDisposable
             await limit.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                PowerShellConnection connection = TakeIdle(key)
+                PowerShellConnection connection = (isolated ? null : TakeIdle(key))
                     ?? await ConnectAsync(plan, credentials, token).ConfigureAwait(false);
                 try
                 {
@@ -76,7 +77,7 @@ public sealed class PowerShellCommandService : IAsyncDisposable
                 }
                 finally
                 {
-                    if (!token.IsCancellationRequested && connection.IsUsable)
+                    if (!isolated && !token.IsCancellationRequested && connection.IsUsable)
                     {
                         lock (sync)
                         {

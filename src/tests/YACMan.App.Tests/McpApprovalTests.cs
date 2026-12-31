@@ -37,6 +37,18 @@ public sealed class McpApprovalTests
             tool.ProtocolTool.Name, tool.ProtocolTool.Annotations?.ReadOnlyHint));
     }
 
+    [Fact]
+    public void CommandToolRequiresApprovalInChangeAndCommandModes()
+    {
+        McpApproval approval = new(_ => Task.FromResult(McpApprovalMode.NoApproval));
+        McpServerTool tool = McpServerTool.Create(typeof(McpCommandTools).GetMethod(nameof(McpCommandTools.RunCommandAsync))!,
+            new McpCommandTools(null!, null!, null!, approval));
+        Assert.Equal(McpToolIds.RunCommand, tool.ProtocolTool.Name);
+        Assert.False(tool.ProtocolTool.Annotations?.ReadOnlyHint);
+        Assert.True(McpApproval.RequiresApproval(McpApprovalMode.ApproveChanges, tool.ProtocolTool.Name, tool.ProtocolTool.Annotations?.ReadOnlyHint));
+        Assert.True(McpApproval.RequiresApproval(McpApprovalMode.ApproveCommandsAndScripts, tool.ProtocolTool.Name, tool.ProtocolTool.Annotations?.ReadOnlyHint));
+    }
+
     [Theory]
     [InlineData(nameof(McpEventLogTools.ListEventLogsAsync))]
     [InlineData(nameof(McpEventLogTools.ReadEventLogAsync))]
@@ -62,7 +74,7 @@ public sealed class McpApprovalTests
         McpPowerShellRunner powerShell = new(null!, approval);
         McpFileRunner files = new(null!, powerShell, null!, approval);
         await using McpServerService server = new(tree, new McpEventLogTools(powerShell), new McpFileTools(files),
-            (_, _) => Task.FromResult(true));
+            new McpCommandTools(null!, null!, null!, approval), (_, _) => Task.FromResult(true));
         await server.StartAsync(McpServerService.SelectFreePort());
         using HttpClient client = new();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",

@@ -30,7 +30,8 @@ internal sealed class McpPowerShellTargets(Func<CancellationToken, Task<McpWorks
                 ?? throw new InvalidOperationException("The credential prompt was cancelled.");
             // Permissions are checked again because they can change while the command waits for a connection.
             return await commands.ExecuteAsync(plan, credentials, script, parameters,
-                async token => AuthorizeApproved(await captureState(token)), timeout.Token);
+                async token => AuthorizeApproved(await captureState(token)), timeout.Token,
+                isolated: toolId == McpToolIds.RunCommand);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {

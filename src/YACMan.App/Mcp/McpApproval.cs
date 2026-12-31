@@ -3,6 +3,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using YACMan.Core.ConnectionSettings.Mcp;
 using YACMan.Core.Storage;
 
@@ -12,7 +13,8 @@ internal sealed class McpApproval(Func<CancellationToken, Task<McpApprovalMode>>
 {
     private const string ApprovalKey = "approval";
 
-    public async Task RequireAsync(RequestContext<CallToolRequestParams> context, string message, CancellationToken cancellationToken)
+    public async Task RequireAsync(RequestContext<CallToolRequestParams> context, string message, CancellationToken cancellationToken,
+        string? binding = null)
     {
         McpApprovalMode mode = await captureMode(cancellationToken);
         McpServerTool? tool = context.MatchedPrimitive as McpServerTool;
@@ -20,7 +22,7 @@ internal sealed class McpApproval(Func<CancellationToken, Task<McpApprovalMode>>
         {
             return;
         }
-        Require(context, message);
+        Require(context, message, binding);
     }
 
     internal static bool RequiresApproval(McpApprovalMode mode, string? toolName, bool? readOnly) => mode switch
@@ -33,15 +35,16 @@ internal sealed class McpApproval(Func<CancellationToken, Task<McpApprovalMode>>
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 
-    // The message must describe the targets and inputs: an approval is only valid for that exact message.
-    private static void Require(RequestContext<CallToolRequestParams> context, string message)
+    // Bind both the displayed message and any additional target details to the response.
+    private static void Require(RequestContext<CallToolRequestParams> context, string message, string? binding)
     {
         McpServer server = context.Server;
         if (!server.IsMrtrSupported || server.ClientCapabilities?.Elicitation?.Form is null)
         {
             throw new McpException("This tool requires client form elicitation approval.");
         }
-        string state = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(message)));
+        string input = binding is null ? message : JsonSerializer.Serialize(new[] { message, binding });
+        string state = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
         if (context.Params.InputResponses?.TryGetValue(ApprovalKey, out InputResponse? response) is not true)
         {
             // The client asks the user and then repeats this call with the answer (MRTR).

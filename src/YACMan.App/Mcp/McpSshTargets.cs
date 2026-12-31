@@ -7,19 +7,37 @@ using YACMan.Ssh;
 
 namespace YACMan.App.Mcp;
 
+internal interface IMcpSshCommandTargets
+{
+    Task<McpSshTarget> GetTargetAsync(Guid fileId, Guid serverId, string toolId, CancellationToken cancellationToken);
+    Task<SshCommandResult> ExecuteCommandAsync(Guid fileId, Guid serverId, McpSshTarget approvedTarget,
+        string command, CancellationToken cancellationToken);
+}
+
 internal sealed class McpSshTargets(Func<CancellationToken, Task<McpWorkspaceState>> captureState,
     Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt,
     Func<Guid, SshHostKey, SshHostKeyDecision> verifyHostKey,
     Func<Guid, SshHostKeyRejectedException, CancellationToken, Task<bool>> approveHostKey,
-    SshCommandService commands) : IMcpSshFileTargets
+    SshCommandService commands) : IMcpSshFileTargets, IMcpSshCommandTargets
 {
     private readonly SemaphoreSlim hostKeyPrompt = new(1, 1);
 
     public async Task<McpSshTarget> GetTargetAsync(Guid fileId, Guid serverId, string toolId, CancellationToken cancellationToken) =>
         Authorize(await captureState(cancellationToken), fileId, serverId, toolId).Target;
 
-    public async Task<SftpFileResult> ExecuteAsync(Guid fileId, Guid serverId, string toolId, McpSshTarget approvedTarget,
-        SftpFileRequest request, CancellationToken cancellationToken)
+    public Task<SftpFileResult> ExecuteAsync(Guid fileId, Guid serverId, string toolId, McpSshTarget approvedTarget,
+        SftpFileRequest request, CancellationToken cancellationToken) =>
+        ExecuteCoreAsync(fileId, serverId, toolId, approvedTarget,
+            (plan, credentials, verify, before, token) => commands.ExecuteFileAsync(plan, credentials, request, verify, before, token), cancellationToken);
+
+    public Task<SshCommandResult> ExecuteCommandAsync(Guid fileId, Guid serverId, McpSshTarget approvedTarget,
+        string command, CancellationToken cancellationToken) =>
+        ExecuteCoreAsync(fileId, serverId, McpToolIds.RunCommand, approvedTarget,
+            (plan, credentials, verify, before, token) => commands.ExecuteAsync(plan, credentials, command, verify, before, token), cancellationToken);
+
+    private async Task<T> ExecuteCoreAsync<T>(Guid fileId, Guid serverId, string toolId, McpSshTarget approvedTarget,
+        Func<SshConnectionPlan, ResolvedCredentials, Func<SshHostKey, SshHostKeyDecision>, Func<CancellationToken, Task>, CancellationToken, Task<T>> execute,
+        CancellationToken cancellationToken)
     {
         TimeSpan operationTimeout = McpFileCopy.GetOperationTimeout(toolId);
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -55,7 +73,7 @@ internal sealed class McpSshTargets(Func<CancellationToken, Task<McpWorkspaceSta
                 return await RunAsync();
             }
 
-            async Task<SftpFileResult> RunAsync() => await commands.ExecuteFileAsync(plan, credentials, request,
+            async Task<T> RunAsync() => await execute(plan, credentials,
                 key => verifyHostKey(fileId, key), async token => AuthorizeApproved(await captureState(token)), timeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)

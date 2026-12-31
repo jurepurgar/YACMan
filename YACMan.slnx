@@ -18,7 +18,7 @@
     <File Path=".github/workflows/release.yml" />
   </Folder>
   <Folder Name="/installers/">
-    <Project Path="installers/msi/YACMan.wixproj" Type="b7dd6f7e-def8-4e67-b5b7-07ef123db6f0" Id="9a7b813f-9773-4f64-806b-af657f3cca89">
+    <Project Path="installers/msi/YACMan.wixproj" Type="b7dd6f7e-def8-4e67-b5b7-07ef123db6f0" Id="f45848d8-d798-40ec-bbbd-4188ae0f27b6">
       <Build Project="false" />
     </Project>
     <Project Path="installers/msix/YACMan.Msix.wapproj" Type="c7167f0d-bc9f-4e6e-afe1-012c56b48db5">

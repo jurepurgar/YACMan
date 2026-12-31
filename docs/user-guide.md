@@ -36,9 +36,11 @@ The client must use an `http://127.0.0.1` redirect address with a port of 1024 o
 
 ## MCP tool approval
 
-In **Settings > Options > MCP**, choose a global tool approval mode. **Approve every call** is the default. **Approve changes** skips YACMan approval only for tools marked read-only. **Approve commands and scripts** skips approval for the current built-in tools, including file copying, while requiring it for unclassified tools. **No approval** does not request YACMan approval for tool calls. The MCP client may request its own approval. Changes to this selection are saved on OK and discarded on Cancel.
+In **Settings > Options > MCP**, choose a global tool approval mode. **Approve every call** is the default. **Approve changes** skips YACMan approval only for tools marked read-only. **Approve commands and scripts** requires approval for `run_command` and unclassified tools, but not file copying. **No approval** does not request YACMan approval for tool calls. The MCP client may request its own approval. Changes to this selection are saved on OK and discarded on Cancel.
 
 Read-only tools can disclose sensitive information. File copying can replace an existing file on the computer running YACMan without a prompt in less restrictive modes. File, group and server visibility and tool allowlists remain in effect regardless of the approval mode. AI-guided approval and custom scripts are not yet available.
+
+Enable `run_command` in a file, group or server's MCP allowlist to let agents execute commands on that server. RDP entries use PowerShell remoting; SSH entries use the server's SSH shell. Commands can change remote data and run with the server's configured credentials. Each call targets one server and has a two-minute timeout. SSH results include stdout, stderr and the server-reported exit status or signal; PowerShell results include formatted output, error records and the last native process exit code when available. That code does not establish whether an entire script succeeded. Output is limited, and a timeout, cancellation or output-limit error does not guarantee that the remote command stopped or that changes were rolled back.
 
 ## Organize connections
 

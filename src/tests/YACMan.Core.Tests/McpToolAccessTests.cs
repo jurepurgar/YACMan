@@ -46,6 +46,17 @@ public sealed class McpToolAccessTests
     }
 
     [Fact]
+    public void RunCommandRequiresItsOwnPermission()
+    {
+        (ConnectionWorkspace denied, Guid deniedFile, _, ConnectionEntry deniedServer) = Create(new McpAccessSettings(true, [McpToolIds.ReadFile]));
+        Assert.Throws<UnauthorizedAccessException>(() => McpToolAccess.GetAllowedServer(denied, deniedFile, deniedServer.Id, McpToolIds.RunCommand));
+
+        (ConnectionWorkspace allowed, Guid allowedFile, _, ConnectionEntry allowedServer) = Create(new McpAccessSettings(true, [McpToolIds.RunCommand]));
+        Assert.Contains(McpToolIds.RunCommand, McpToolIds.Actions);
+        Assert.Same(allowedServer, McpToolAccess.GetAllowedServer(allowed, allowedFile, allowedServer.Id, McpToolIds.RunCommand).Server);
+    }
+
+    [Fact]
     public void UnknownServerIsRejected()
     {
         (ConnectionWorkspace workspace, Guid fileId, _, _) = Create(new McpAccessSettings(true, [McpToolIds.ReadEventLog]));

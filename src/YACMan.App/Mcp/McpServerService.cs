@@ -10,7 +10,7 @@ using YACMan.App.Mcp.Tools;
 namespace YACMan.App.Mcp;
 
 internal sealed class McpServerService(McpConnectionTreeTool treeTool, McpEventLogTools eventLogTools, McpFileTools fileTools,
-    Func<McpAuthorizationRequest, CancellationToken, Task<bool>> approveClient, TimeProvider? time = null) : IAsyncDisposable
+    McpCommandTools commandTools, Func<McpAuthorizationRequest, CancellationToken, Task<bool>> approveClient, TimeProvider? time = null) : IAsyncDisposable
 {
     private WebApplication? application;
     private McpAuthorizationServer? authorization;
@@ -42,7 +42,7 @@ internal sealed class McpServerService(McpConnectionTreeTool treeTool, McpEventL
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [] });
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
         builder.Services.AddMcpServer().WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.StatefulForInitializeClients)
-            .WithTools(treeTool).WithTools(eventLogTools).WithTools(fileTools);
+            .WithTools(treeTool).WithTools(eventLogTools).WithTools(fileTools).WithTools(commandTools);
         WebApplication next = builder.Build();
         next.Use(async (context, nextMiddleware) =>
         {

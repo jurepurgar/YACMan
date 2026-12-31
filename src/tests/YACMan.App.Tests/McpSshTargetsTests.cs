@@ -16,7 +16,9 @@ public sealed class McpSshTargetsTests
     [InlineData(true, McpToolIds.ListFiles)]
     [InlineData(false, McpToolIds.CopyFile)]
     [InlineData(true, McpToolIds.CopyFile)]
-    public async Task PrivateKeyCredentialsReachSftpService(bool hasPassphrase, string toolId)
+    [InlineData(false, McpToolIds.RunCommand)]
+    [InlineData(true, McpToolIds.RunCommand)]
+    public async Task PrivateKeyCredentialsReachSshService(bool hasPassphrase, string toolId)
     {
         using SecretStore secrets = new([]);
         Guid fileId = Guid.NewGuid(), serverId = Guid.NewGuid();
@@ -45,7 +47,9 @@ public sealed class McpSshTargetsTests
             _ => new SftpListRequest("/", false, 0, 1)
         };
 
-        FileNotFoundException error = await Assert.ThrowsAsync<FileNotFoundException>(() => targets.ExecuteAsync(fileId, serverId, toolId, target, request, token));
+        FileNotFoundException error = await Assert.ThrowsAsync<FileNotFoundException>(() => toolId == McpToolIds.RunCommand
+            ? targets.ExecuteCommandAsync(fileId, serverId, target, "echo test", token)
+            : targets.ExecuteAsync(fileId, serverId, toolId, target, request, token));
 
         Assert.Equal(keyPath, error.FileName);
         Assert.Equal(hasPassphrase ? 1 : 0, prompts);
