@@ -9,6 +9,36 @@ namespace YACMan.App;
 
 public partial class MainForm
 {
+    private readonly SemaphoreSlim mcpClientPrompt = new(1, 1);
+
+    private async Task<bool> ApproveMcpClientAsync(McpAuthorizationRequest request, CancellationToken cancellationToken)
+    {
+        await mcpClientPrompt.WaitAsync(cancellationToken);
+        try
+        {
+            return await InvokeAsync(() =>
+            {
+                if (workspace is null || shutdownInProgress)
+                {
+                    throw new InvalidOperationException("The workspace is unavailable.");
+                }
+                using McpClientApprovalDialog dialog = new(request, cancellationToken);
+                Form owner = Application.OpenForms.Cast<Form>().LastOrDefault(form => form.Visible) ?? this;
+                if (WindowState == FormWindowState.Minimized)
+                {
+                    // A dialog owned by a minimized window would stay hidden.
+                    dialog.StartPosition = FormStartPosition.CenterScreen;
+                    return dialog.ShowDialog() == DialogResult.OK;
+                }
+                return dialog.ShowDialog(owner) == DialogResult.OK;
+            }, cancellationToken);
+        }
+        finally
+        {
+            mcpClientPrompt.Release();
+        }
+    }
+
     private Task<McpApprovalMode> CaptureMcpApprovalModeAsync(CancellationToken cancellationToken) =>
         InvokeAsync(() => workspace is null || shutdownInProgress
             ? throw new InvalidOperationException("The workspace is unavailable.")

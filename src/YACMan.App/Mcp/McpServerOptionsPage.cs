@@ -15,12 +15,12 @@ internal sealed class McpServerOptionsPage : UserControl
     private readonly ComboBox approvalMode = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Label approvalDescription = new() { AutoSize = true, MaximumSize = new Size(420, 0) };
     private readonly TextBox endpoint = new() { ReadOnly = true };
-    private readonly TextBox token = new() { ReadOnly = true };
+    private readonly TextBox clientId = new() { ReadOnly = true, Text = McpAuthorizationServer.ClientId };
     private readonly Label status = new() { AutoSize = true };
     private readonly Button selectFreePort = new() { Text = "Select free port", AutoSize = true };
     private readonly Button retryStart = new() { Text = "Retry start", AutoSize = true, Visible = false };
-    private readonly Button copyToken = new() { Text = "Copy token", AutoSize = true };
-    private readonly Button regenerateToken = new() { Text = "Generate new token", AutoSize = true };
+    private readonly Button copyEndpoint = new() { Text = "Copy", AutoSize = true, AccessibleName = "Copy endpoint" };
+    private readonly Button copyClientId = new() { Text = "Copy", AutoSize = true, AccessibleName = "Copy client ID" };
     private bool updating;
 
     public McpServerOptionsPage(WorkspaceSession workspace, McpServerService server)
@@ -33,8 +33,8 @@ internal sealed class McpServerOptionsPage : UserControl
         approvalMode.SelectedIndex = (int)workspace.McpApprovalMode;
         enabled.CheckedChanged += Enabled_CheckedChanged;
         retryStart.Click += RetryStart_Click;
-        copyToken.Click += CopyToken_Click;
-        regenerateToken.Click += RegenerateToken_Click;
+        copyEndpoint.Click += CopyEndpoint_Click;
+        copyClientId.Click += CopyClientId_Click;
 
         TableLayoutPanel fields = DialogLayout.Fields();
         DialogLayout.AddRow(fields, "", enabled);
@@ -47,19 +47,25 @@ internal sealed class McpServerOptionsPage : UserControl
         selectFreePort.Click += SelectFreePort_Click;
         portRow.Controls.Add(selectFreePort);
         DialogLayout.AddRow(fields, "Port:", portRow);
-        DialogLayout.AddRow(fields, "Running endpoint:", endpoint);
-        DialogLayout.AddRow(fields, "Tool approval:", approvalMode);
-        DialogLayout.AddRow(fields, "", approvalDescription);
-        DialogLayout.AddRow(fields, "Temporary bearer token:", token);
-        FlowLayoutPanel tokenButtons = new() { AutoSize = true, WrapContents = false };
-        tokenButtons.Controls.Add(copyToken);
-        tokenButtons.Controls.Add(regenerateToken);
-        DialogLayout.AddRow(fields, "", tokenButtons);
+        DialogLayout.AddRow(fields, "Running endpoint:", CopyRow(endpoint, copyEndpoint));
+        DialogLayout.AddRow(fields, "OAuth client ID:", CopyRow(clientId, copyClientId));
         DialogLayout.AddRow(fields, "", new Label
         {
             AutoSize = true,
             MaximumSize = new Size(420, 0),
-            Text = "Stop the server to change its port. The port is saved when you enable the server or click OK. Enabling, disabling and generating a token take effect immediately, even if Options is cancelled."
+            UseMnemonic = false,
+            Text = $"Configure MCP clients with the endpoint and the OAuth client ID \"{McpAuthorizationServer.ClientId}\"; no secret is needed. " +
+                "You approve each connection in YACMan. Access expires after a few hours and when the server stops."
+        });
+        DialogLayout.AddRow(fields, "", new Panel { Height = 16 });
+        DialogLayout.AddRow(fields, "Tool approval:", approvalMode);
+        DialogLayout.AddRow(fields, "", approvalDescription);
+        DialogLayout.AddRow(fields, "", new Panel { Height = 16 });
+        DialogLayout.AddRow(fields, "", new Label
+        {
+            AutoSize = true,
+            MaximumSize = new Size(420, 0),
+            Text = "Stop the server to change its port. The port is saved when you enable the server or click OK. Enabling and disabling take effect immediately, even if Options is cancelled."
         });
         Controls.Add(fields);
         Dock = DockStyle.Fill;
@@ -70,7 +76,7 @@ internal sealed class McpServerOptionsPage : UserControl
 
     public async Task<bool> ApplyPendingSettingsAsync()
     {
-        if ((int)port.Value != workspace.McpPort && !await ApplyAsync(workspace.McpEnabled, (int)port.Value, regenerate: false))
+        if ((int)port.Value != workspace.McpPort && !await ApplyAsync(workspace.McpEnabled, (int)port.Value))
         {
             return false;
         }
@@ -107,18 +113,13 @@ internal sealed class McpServerOptionsPage : UserControl
     {
         if (!updating)
         {
-            await ApplyAsync(enabled.Checked, (int)port.Value, regenerate: false);
+            await ApplyAsync(enabled.Checked, (int)port.Value);
         }
     }
 
     private async void RetryStart_Click(object? sender, EventArgs e)
     {
-        await ApplyAsync(true, (int)port.Value, regenerate: false);
-    }
-
-    private async void RegenerateToken_Click(object? sender, EventArgs e)
-    {
-        await ApplyAsync(true, server.Port, regenerate: true);
+        await ApplyAsync(true, (int)port.Value);
     }
 
     private void SelectFreePort_Click(object? sender, EventArgs e)
@@ -134,24 +135,35 @@ internal sealed class McpServerOptionsPage : UserControl
         }
     }
 
-    private void CopyToken_Click(object? sender, EventArgs e)
+    private static TableLayoutPanel CopyRow(TextBox text, Button copy)
     {
-        if (server.Token is not { } currentToken)
-        {
-            return;
-        }
+        TableLayoutPanel row = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = Padding.Empty };
+        row.ColumnStyles.Add(new(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new(SizeType.AutoSize));
+        text.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        row.Controls.Add(text, 0, 0);
+        row.Controls.Add(copy, 1, 0);
+        return row;
+    }
+
+    private void CopyEndpoint_Click(object? sender, EventArgs e) => CopyToClipboard(endpoint.Text, "endpoint");
+
+    private void CopyClientId_Click(object? sender, EventArgs e) => CopyToClipboard(clientId.Text, "client ID");
+
+    private void CopyToClipboard(string value, string description)
+    {
         try
         {
-            Clipboard.SetText(currentToken);
+            Clipboard.SetText(value);
         }
         catch (ExternalException ex)
         {
-            MessageBox.Show(this, $"The token could not be copied to the clipboard.\n\n{ex.Message}",
+            MessageBox.Show(this, $"The {description} could not be copied to the clipboard.\n\n{ex.Message}",
                 "MCP server error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
-    private async Task<bool> ApplyAsync(bool shouldEnable, int requestedPort, bool regenerate)
+    private async Task<bool> ApplyAsync(bool shouldEnable, int requestedPort)
     {
         IsBusy = true;
         Enabled = false;
@@ -168,7 +180,7 @@ internal sealed class McpServerOptionsPage : UserControl
             }
             else
             {
-                if (!server.IsRunning || server.Port != selectedPort || regenerate)
+                if (!server.IsRunning || server.Port != selectedPort)
                 {
                     await server.StopAsync();
                     await server.StartAsync(selectedPort);
@@ -177,10 +189,7 @@ internal sealed class McpServerOptionsPage : UserControl
                 workspace.UpdateMcpSettings(true, selectedPort);
                 saved = true;
             }
-            if (!regenerate)
-            {
-                port.Value = selectedPort;
-            }
+            port.Value = selectedPort;
             return true;
         }
         catch (Exception ex) when (IsOperationError(ex))
@@ -224,9 +233,7 @@ internal sealed class McpServerOptionsPage : UserControl
         selectFreePort.Enabled = !server.IsRunning;
         retryStart.Visible = workspace.McpEnabled && !server.IsRunning;
         endpoint.Text = server.IsRunning ? server.Endpoint : string.Empty;
-        token.Text = server.Token ?? string.Empty;
-        copyToken.Enabled = server.Token is not null;
-        regenerateToken.Enabled = server.IsRunning;
+        copyEndpoint.Enabled = server.IsRunning;
     }
 
     private static bool IsOperationError(Exception ex) => ex is IOException or SocketException or UnauthorizedAccessException

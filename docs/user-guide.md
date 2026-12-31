@@ -26,6 +26,14 @@ In **Settings > Options > Appearance**, choose icon colors or opt in to modern v
 
 YACMan checks GitHub for a newer stable release at startup and offers to open its release page. Use **Help > Check for updates** to check manually. GitHub receives the request when a check is performed; no update is downloaded or installed automatically. Microsoft Store installations do not check GitHub for updates; use Microsoft Store to update them instead. A manual check reports network or other errors, while an automatic check leaves the application usable if the check fails.
 
+## Connect MCP clients
+
+Enable the server in **Settings > Options > MCP** and add the shown endpoint to your MCP client as an HTTP server. If the client asks for an OAuth client ID, enter `yacman`. There is no client secret.
+
+When the client connects, it opens a browser page showing a verification code, and YACMan asks you to allow the connection. Allow it only if you started the connection and the codes match; **Deny** is the default. Access lasts for eight hours and also ends when the server stops or YACMan exits, after which the client must be approved again. Restart YACMan to disconnect all approved clients.
+
+The client must use an `http://127.0.0.1` redirect address with a port of 1024 or higher. The connection uses unencrypted HTTP on the loopback interface only; clients that require HTTPS for OAuth cannot connect. Allowing a client grants it the tools and servers made available to MCP, subject to the tool approval mode below.
+
 ## MCP tool approval
 
 In **Settings > Options > MCP**, choose a global tool approval mode. **Approve every call** is the default. **Approve changes** skips YACMan approval only for tools marked read-only. **Approve commands and scripts** skips approval for the current built-in tools, including file copying, while requiring it for unclassified tools. **No approval** does not request YACMan approval for tool calls. The MCP client may request its own approval. Changes to this selection are saved on OK and discarded on Cancel.

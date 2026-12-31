@@ -25,11 +25,12 @@ public sealed class McpServerOptionsPageTests
                 McpPowerShellRunner powerShell = new(null!, approval);
                 McpFileRunner files = new(null!, powerShell, null!, approval);
                 McpServerService server = new(new McpConnectionTreeTool(_ => Task.FromResult(new McpConnectionTree([])), approval),
-                    new McpEventLogTools(powerShell), new McpFileTools(files));
+                    new McpEventLogTools(powerShell), new McpFileTools(files),
+                                        (_, _) => Task.FromResult(false));
                 using McpServerOptionsPage page = new(workspace, server);
                 TableLayoutPanel fields = Assert.IsType<TableLayoutPanel>(Assert.Single(page.Controls.Cast<Control>()));
-                ComboBox selector = Assert.IsType<ComboBox>(fields.GetControlFromPosition(1, 4));
-                Label description = Assert.IsType<Label>(fields.GetControlFromPosition(1, 5));
+                ComboBox selector = Assert.IsType<ComboBox>(fields.GetControlFromPosition(1, 7));
+                Label description = Assert.IsType<Label>(fields.GetControlFromPosition(1, 8));
                 Assert.Contains("every tool call", description.Text);
                 selector.SelectedIndex = 1;
                 Assert.Contains("not marked read-only", description.Text);

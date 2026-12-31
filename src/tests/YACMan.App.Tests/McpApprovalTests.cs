@@ -61,10 +61,12 @@ public sealed class McpApprovalTests
         }, approval);
         McpPowerShellRunner powerShell = new(null!, approval);
         McpFileRunner files = new(null!, powerShell, null!, approval);
-        await using McpServerService server = new(tree, new McpEventLogTools(powerShell), new McpFileTools(files));
+        await using McpServerService server = new(tree, new McpEventLogTools(powerShell), new McpFileTools(files),
+            (_, _) => Task.FromResult(true));
         await server.StartAsync(McpServerService.SelectFreePort());
         using HttpClient client = new();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", server.Token);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            await McpOAuthTestClient.GetTokenAsync(server, TestContext.Current.CancellationToken));
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
         client.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2026-07-28");
         client.DefaultRequestHeaders.Add("Mcp-Method", "tools/call");
