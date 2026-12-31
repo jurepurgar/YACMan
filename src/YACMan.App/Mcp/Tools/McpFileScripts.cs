@@ -41,6 +41,51 @@ internal static class McpFileScripts
         finally { $stream.Dispose() }
         """, showsOutput: true);
 
+    internal static readonly PowerShellScriptDefinition CreateUpload = new("Create upload staging file", """
+        param([string] $Path, [string] $Temporary)
+        $ErrorActionPreference = 'Stop'
+        if ($Path.EndsWith('\') -or $Path.EndsWith('/')) { throw 'The destination must include a filename.' }
+        $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        if ([System.IO.Path]::GetFileName($destination).Contains(':')) { throw 'Alternate data streams are not supported as destinations.' }
+        $temporaryPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Temporary)
+        $stream = [System.IO.File]::Open($temporaryPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $stream.Dispose()
+        """, showsOutput: false);
+
+    internal static readonly PowerShellScriptDefinition WriteUploadChunk = new("Write upload chunk", """
+        param([string] $Temporary, [long] $Offset, [string] $Data)
+        $ErrorActionPreference = 'Stop'
+        $temporaryPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Temporary)
+        $bytes = [Convert]::FromBase64String($Data)
+        $stream = [System.IO.File]::Open($temporaryPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        try {
+            if ($stream.Length -ne $Offset) { throw 'The upload staging file has an unexpected length.' }
+            $stream.Position = $Offset
+            $stream.Write($bytes, 0, $bytes.Length)
+        }
+        finally { $stream.Dispose() }
+        """, showsOutput: false);
+
+    internal static readonly PowerShellScriptDefinition CommitUpload = new("Commit upload", """
+        param([string] $Path, [string] $Temporary)
+        $ErrorActionPreference = 'Stop'
+        $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        $temporaryPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Temporary)
+        if ([System.IO.File]::Exists($destination)) {
+            [System.IO.File]::Replace($temporaryPath, $destination, [NullString]::Value)
+        }
+        else {
+            [System.IO.File]::Move($temporaryPath, $destination)
+        }
+        """, showsOutput: false);
+
+    internal static readonly PowerShellScriptDefinition RemoveUpload = new("Remove upload staging file", """
+        param([string] $Temporary)
+        $ErrorActionPreference = 'Stop'
+        $temporaryPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Temporary)
+        [System.IO.File]::Delete($temporaryPath)
+        """, showsOutput: false);
+
     internal static readonly PowerShellScriptDefinition Read = new("Read file", """
         param([string] $Path, [int] $StartLine, [int] $Limit)
         $ErrorActionPreference = 'Stop'

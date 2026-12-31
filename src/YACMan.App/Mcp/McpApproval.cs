@@ -29,8 +29,7 @@ internal sealed class McpApproval(Func<CancellationToken, Task<McpApprovalMode>>
     {
         McpApprovalMode.ApproveEveryCall => true,
         McpApprovalMode.ApproveChanges => readOnly is not true,
-        McpApprovalMode.ApproveCommandsAndScripts => toolName is not ("read_connection_tree" or McpToolIds.ListFiles or
-            McpToolIds.ReadFile or McpToolIds.CopyFile or McpToolIds.ListEventLogs or McpToolIds.ReadEventLog),
+        McpApprovalMode.ApproveCommandsAndScripts => toolName == McpToolIds.RunCommand,
         McpApprovalMode.NoApproval => false,
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };

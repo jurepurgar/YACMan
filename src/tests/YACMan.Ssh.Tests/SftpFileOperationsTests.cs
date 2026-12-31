@@ -11,8 +11,71 @@ public sealed class SftpFileOperationsTests
     {
         using MemoryStream destination = new();
         Assert.Equal(TimeSpan.FromMinutes(5), SshCommandService.GetFileOperationTimeout(new SftpCopyRequest("/file", destination)));
+        Assert.Equal(TimeSpan.FromMinutes(5), SshCommandService.GetFileOperationTimeout(new SftpUploadRequest("/file", destination)));
         Assert.Equal(TimeSpan.FromMinutes(2), SshCommandService.GetFileOperationTimeout(new SftpReadRequest("/file", 1, 1)));
         Assert.Equal(TimeSpan.FromMinutes(2), SshCommandService.GetFileOperationTimeout(new SftpListRequest("/", false, 0, 1)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(262145)]
+    public async Task UploadStagesBytesAndRechecksBeforeCommit(int length)
+    {
+        byte[] bytes = Enumerable.Range(0, length).Select(index => (byte)(index % 256)).ToArray();
+        using MemoryStream source = new(bytes);
+        MemoryStream staging = new();
+        bool checkedPolicy = false, committed = false, cleaned = false;
+        await SftpFileOperations.UploadAsync(source, "/file.tmp", _ => Task.FromResult<Stream>(staging), _ =>
+        {
+            Assert.True(checkedPolicy);
+            Assert.Equal(bytes, staging.ToArray());
+            committed = true;
+            return Task.CompletedTask;
+        }, () => cleaned = true, _ =>
+        {
+            checkedPolicy = true;
+            return Task.CompletedTask;
+        }, TestContext.Current.CancellationToken);
+        Assert.True(committed);
+        Assert.False(cleaned);
+    }
+
+    [Fact]
+    public async Task UploadCleansStagingIfPolicyChangesBeforeCommit()
+    {
+        using MemoryStream source = new([0, 255]);
+        bool committed = false, cleaned = false;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SftpFileOperations.UploadAsync(source, "/file.tmp",
+            _ => Task.FromResult<Stream>(new MemoryStream()), _ => { committed = true; return Task.CompletedTask; },
+            () => cleaned = true, _ => throw new UnauthorizedAccessException("permission changed"), TestContext.Current.CancellationToken));
+        Assert.True(cleaned);
+        Assert.False(committed);
+    }
+
+    [Fact]
+    public async Task CancelledUploadCleansStagingBeforeCommit()
+    {
+        using MemoryStream source = new([1, 2]);
+        using CancellationTokenSource cancellation = new();
+        bool committed = false, cleaned = false;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SftpFileOperations.UploadAsync(source, "/file.tmp",
+            _ => Task.FromResult<Stream>(new MemoryStream()), _ => { committed = true; return Task.CompletedTask; },
+            () => cleaned = true, _ => { cancellation.Cancel(); return Task.CompletedTask; }, cancellation.Token));
+        Assert.True(cleaned);
+        Assert.False(committed);
+    }
+
+    [Fact]
+    public async Task UploadReportsCleanupFailureAndUncertainCommit()
+    {
+        using MemoryStream source = new([1]);
+        IOException error = await Assert.ThrowsAsync<IOException>(() => SftpFileOperations.UploadAsync(source, "/file.tmp",
+            _ => Task.FromResult<Stream>(new MemoryStream()), _ => throw new IOException("connection lost"),
+            () => throw new IOException("cleanup failed"), null, TestContext.Current.CancellationToken));
+        Assert.Contains("/file.tmp", error.Message);
+        Assert.Contains("may have been replaced", error.Message);
+        AggregateException failures = Assert.IsType<AggregateException>(error.InnerException);
+        Assert.Equal(2, failures.InnerExceptions.Count);
     }
 
     [Fact]
@@ -127,6 +190,9 @@ public sealed class SftpFileOperationsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new SftpListRequest("/root", true, 0, 502).Validate());
         Assert.Throws<ArgumentOutOfRangeException>(() => new SftpReadRequest("/file", 0, 1).Validate());
         Assert.Throws<ArgumentException>(() => new SftpReadRequest("bad\0path", 1, 1).Validate());
+        using MemoryStream source = new();
+        Assert.Throws<ArgumentException>(() => new SftpUploadRequest("/directory/", source).Validate());
+        Assert.Throws<ArgumentException>(() => new SftpUploadRequest("bad\0path", source).Validate());
     }
 
     [Fact]

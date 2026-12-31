@@ -103,8 +103,8 @@ internal sealed class McpServerOptionsPage : UserControl
         {
             McpApprovalMode.ApproveEveryCall => "Ask for approval for every tool call, including connection tree discovery.",
             McpApprovalMode.ApproveChanges => "Ask for approval for tools that are not marked read-only. Read-only calls can still expose sensitive data.",
-            McpApprovalMode.ApproveCommandsAndScripts => "Ask for approval for commands, scripts and unclassified tools. Other tools may change data without approval, including replacing local files.",
-            McpApprovalMode.NoApproval => "Do not ask for approval for tool calls. Tools can access sensitive data and make changes, including replacing local files.",
+            McpApprovalMode.ApproveCommandsAndScripts => "Ask for approval for run_command. Other tools may change data without approval, including replacing local files or remote files.",
+            McpApprovalMode.NoApproval => "Do not ask for approval for tool calls. Tools can access sensitive data and make changes, including replacing local files or remote files.",
             _ => throw new InvalidOperationException("Select a tool approval mode.")
         };
     }

@@ -52,31 +52,59 @@ internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceSta
         }
     }
 
-    public async Task<McpFileCopyResult> CopyAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
+    public async Task<McpFileCopyResult> CopyFromServerAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
         string path, string destinationPath, CancellationToken cancellationToken)
     {
         try
         {
             string destination = McpFileCopy.ValidateDestination(destinationPath);
             McpWorkspaceState state = await captureState(cancellationToken);
-            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, McpToolIds.CopyFile);
+            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, McpToolIds.CopyFileFromServer);
             if (allowed.Server.ConnectionType == ConnectionType.Rdp)
             {
-                return await powerShell.CopyAsync(context, fileId, serverId, path, destination, cancellationToken);
+                return await powerShell.CopyFromServerAsync(context, fileId, serverId, path, destination, cancellationToken);
             }
             if (allowed.Server.ConnectionType == ConnectionType.Ssh)
             {
-                McpSshTarget target = await ssh.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, cancellationToken);
-                await approval.RequireAsync(context, $"Allow '{McpToolIds.CopyFile}' on '{target.Name}' ({target.Host}:{target.Port})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}", cancellationToken);
+                McpSshTarget target = await ssh.GetTargetAsync(fileId, serverId, McpToolIds.CopyFileFromServer, cancellationToken);
+                await approval.RequireAsync(context, $"Allow '{McpToolIds.CopyFileFromServer}' on '{target.Name}' ({target.Host}:{target.Port})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}", cancellationToken);
                 long size = await McpFileCopy.WriteAsync(destination, async (stream, token) =>
                 {
-                    await ssh.ExecuteAsync(fileId, serverId, McpToolIds.CopyFile, target, new SftpCopyRequest(path, stream), token);
-                    if (await ssh.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, token) != target)
+                    await ssh.ExecuteAsync(fileId, serverId, McpToolIds.CopyFileFromServer, target, new SftpCopyRequest(path, stream), token);
+                    if (await ssh.GetTargetAsync(fileId, serverId, McpToolIds.CopyFileFromServer, token) != target)
                     {
                         throw new InvalidOperationException("The server changed after approval. Call the tool again.");
                     }
                 }, cancellationToken);
                 return new(destination, size);
+            }
+            throw new NotSupportedException("This connection type does not support remote file access.");
+        }
+        catch (Exception ex) when (ex is not (McpException or InputRequiredException or OperationCanceledException))
+        {
+            throw new McpException(ex.Message, ex);
+        }
+    }
+
+    public async Task<McpFileCopyResult> CopyToServerAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
+        string sourcePath, string destinationPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            string source = McpFileCopy.ValidateSource(sourcePath);
+            McpWorkspaceState state = await captureState(cancellationToken);
+            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, McpToolIds.CopyFileToServer);
+            if (allowed.Server.ConnectionType == ConnectionType.Rdp)
+            {
+                return await powerShell.CopyToServerAsync(context, fileId, serverId, source, destinationPath, cancellationToken);
+            }
+            if (allowed.Server.ConnectionType == ConnectionType.Ssh)
+            {
+                McpSshTarget target = await ssh.GetTargetAsync(fileId, serverId, McpToolIds.CopyFileToServer, cancellationToken);
+                await approval.RequireAsync(context, $"Allow '{McpToolIds.CopyFileToServer}' on '{target.Name}' ({target.Host}:{target.Port})?\nFile ID: {fileId}\nServer ID: {serverId}\nLocal source: {JsonSerializer.Serialize(source)}\nRemote destination (replace if it exists): {JsonSerializer.Serialize(destinationPath)}", cancellationToken);
+                await using FileStream stream = new(source, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
+                await ssh.ExecuteAsync(fileId, serverId, McpToolIds.CopyFileToServer, target, new SftpUploadRequest(destinationPath, stream), cancellationToken);
+                return new(destinationPath, stream.Position);
             }
             throw new NotSupportedException("This connection type does not support remote file access.");
         }

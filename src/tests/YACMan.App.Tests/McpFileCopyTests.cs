@@ -10,7 +10,8 @@ public sealed class McpFileCopyTests
     public void CopyTimeoutIsFiveMinutesAndOtherToolsRemainAtTwo()
     {
         Assert.Equal(TimeSpan.FromMinutes(5), McpFileCopy.Timeout);
-        Assert.Equal(TimeSpan.FromMinutes(5), McpFileCopy.GetOperationTimeout(McpToolIds.CopyFile));
+        Assert.Equal(TimeSpan.FromMinutes(5), McpFileCopy.GetOperationTimeout(McpToolIds.CopyFileFromServer));
+        Assert.Equal(TimeSpan.FromMinutes(5), McpFileCopy.GetOperationTimeout(McpToolIds.CopyFileToServer));
         Assert.Equal(TimeSpan.FromMinutes(2), McpFileCopy.GetOperationTimeout(McpToolIds.ReadFile));
     }
 
@@ -93,5 +94,14 @@ public sealed class McpFileCopyTests
     {
         Assert.Throws<ArgumentException>(() => McpFileCopy.ValidateDestination("relative.txt"));
         Assert.Throws<ArgumentException>(() => McpFileCopy.ValidateDestination(Path.GetTempPath()));
+    }
+
+    [Fact]
+    public void SourceRequiresAbsoluteFilePath()
+    {
+        Assert.Throws<ArgumentException>(() => McpFileCopy.ValidateSource("relative.txt"));
+        Assert.Throws<ArgumentException>(() => McpFileCopy.ValidateSource(Path.GetTempPath()));
+        string source = Path.Combine(Path.GetTempPath(), "test.bin");
+        Assert.Equal(source, McpFileCopy.ValidateSource(source));
     }
 }

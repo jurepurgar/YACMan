@@ -14,13 +14,16 @@ public sealed class McpApprovalTests
     [Theory]
     [InlineData(McpApprovalMode.ApproveEveryCall, "read_file", true, true)]
     [InlineData(McpApprovalMode.ApproveChanges, "read_file", true, false)]
-    [InlineData(McpApprovalMode.ApproveChanges, "copy_file", false, true)]
+    [InlineData(McpApprovalMode.ApproveChanges, "copy_file_from_server", false, true)]
+    [InlineData(McpApprovalMode.ApproveChanges, "copy_file_to_server", false, true)]
     [InlineData(McpApprovalMode.ApproveChanges, "unknown", null, true)]
-    [InlineData(McpApprovalMode.ApproveCommandsAndScripts, "copy_file", false, false)]
+    [InlineData(McpApprovalMode.ApproveCommandsAndScripts, "copy_file_from_server", false, false)]
+    [InlineData(McpApprovalMode.ApproveCommandsAndScripts, "copy_file_to_server", false, false)]
     [InlineData(McpApprovalMode.ApproveCommandsAndScripts, "run_command", false, true)]
-    [InlineData(McpApprovalMode.ApproveCommandsAndScripts, "custom_script", true, true)]
+    [InlineData(McpApprovalMode.ApproveCommandsAndScripts, "custom_script", true, false)]
+    [InlineData(McpApprovalMode.ApproveCommandsAndScripts, "unknown", null, false)]
     [InlineData(McpApprovalMode.NoApproval, "run_command", false, false)]
-    public void ModesUseHintsAndConservativelyClassifyUnknownTools(McpApprovalMode mode, string name, bool? readOnly, bool expected)
+    public void ModesUseHintsAndExplicitCommandClassification(McpApprovalMode mode, string name, bool? readOnly, bool expected)
     {
         Assert.Equal(expected, McpApproval.RequiresApproval(mode, name, readOnly));
     }
@@ -28,7 +31,8 @@ public sealed class McpApprovalTests
     [Theory]
     [InlineData(nameof(McpFileTools.ListFilesAsync), true)]
     [InlineData(nameof(McpFileTools.ReadFileAsync), true)]
-    [InlineData(nameof(McpFileTools.CopyFileAsync), false)]
+    [InlineData(nameof(McpFileTools.CopyFileFromServerAsync), false)]
+    [InlineData(nameof(McpFileTools.CopyFileToServerAsync), false)]
     public void FileToolHintsMatchTheirApprovalBehavior(string method, bool readOnly)
     {
         McpServerTool tool = McpServerTool.Create(typeof(McpFileTools).GetMethod(method)!, new McpFileTools(null!));

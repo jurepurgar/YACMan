@@ -121,6 +121,62 @@ public sealed class McpFileScriptsTests
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(256)]
+    [InlineData(513)]
+    public async Task UploadStagesBinaryChunksAndReplacesOnlyOnCommit(int length)
+    {
+        using FileFixture files = new();
+        await using PowerShellConnection connection = CreateConnection();
+        string temporary = files.File + ".upload-test";
+        byte[] content = Enumerable.Range(0, length).Select(value => (byte)(value % 256)).ToArray();
+        byte[] original = await System.IO.File.ReadAllBytesAsync(files.File, TestContext.Current.CancellationToken);
+        Dictionary<string, object?> paths = new() { ["Path"] = files.File, ["Temporary"] = temporary };
+        try
+        {
+            await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.CreateUpload, paths, TestContext.Current.CancellationToken);
+            for (int offset = 0; offset < content.Length; offset += 256)
+            {
+                int count = Math.Min(256, content.Length - offset);
+                await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.WriteUploadChunk,
+                    new Dictionary<string, object?> { ["Temporary"] = temporary, ["Offset"] = (long)offset, ["Data"] = Convert.ToBase64String(content, offset, count) }, TestContext.Current.CancellationToken);
+            }
+            Assert.Equal(original, await System.IO.File.ReadAllBytesAsync(files.File, TestContext.Current.CancellationToken));
+            await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.CommitUpload, paths, TestContext.Current.CancellationToken);
+            Assert.Equal(content, await System.IO.File.ReadAllBytesAsync(files.File, TestContext.Current.CancellationToken));
+            Assert.False(System.IO.File.Exists(temporary));
+        }
+        finally
+        {
+            System.IO.File.Delete(temporary);
+        }
+    }
+
+    [Fact]
+    public async Task UploadRejectsWrongOffsetWithoutChangingDestination()
+    {
+        using FileFixture files = new();
+        await using PowerShellConnection connection = CreateConnection();
+        string temporary = files.File + ".upload-test";
+        byte[] original = await System.IO.File.ReadAllBytesAsync(files.File, TestContext.Current.CancellationToken);
+        Dictionary<string, object?> paths = new() { ["Path"] = files.File, ["Temporary"] = temporary };
+        try
+        {
+            await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.CreateUpload, paths, TestContext.Current.CancellationToken);
+            await Assert.ThrowsAnyAsync<RuntimeException>(() => PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.WriteUploadChunk,
+                new Dictionary<string, object?> { ["Temporary"] = temporary, ["Offset"] = 1L, ["Data"] = "AA==" }, TestContext.Current.CancellationToken));
+            Assert.Equal(original, await System.IO.File.ReadAllBytesAsync(files.File, TestContext.Current.CancellationToken));
+            await PowerShellScriptExecutor.ExecuteAsync(connection, McpFileScripts.RemoveUpload,
+                new Dictionary<string, object?> { ["Temporary"] = temporary }, TestContext.Current.CancellationToken);
+            Assert.False(System.IO.File.Exists(temporary));
+        }
+        finally
+        {
+            System.IO.File.Delete(temporary);
+        }
+    }
+
     [Fact]
     public async Task MissingPathsAndNonDirectoryListingsFail()
     {

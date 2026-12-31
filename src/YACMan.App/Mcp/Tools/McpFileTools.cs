@@ -52,9 +52,9 @@ internal sealed class McpFileTools(McpFileRunner runner)
             maxLines, cancellationToken);
     }
 
-    [McpServerTool(Name = McpToolIds.CopyFile, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
-    [Description("Copy one remote file to an exact local file path on the computer running YACMan. An existing destination is replaced after approval.")]
-    public Task<McpFileCopyResult> CopyFileAsync(RequestContext<CallToolRequestParams> context,
+    [McpServerTool(Name = McpToolIds.CopyFileFromServer, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Copy one remote file to an exact local file path on the computer running YACMan. An existing destination is replaced.")]
+    public Task<McpFileCopyResult> CopyFileFromServerAsync(RequestContext<CallToolRequestParams> context,
         [Description("ID of the connection file.")] Guid fileId,
         [Description("ID of the server.")] Guid serverId,
         [Description("Literal file path on the remote server.")] string path,
@@ -62,7 +62,20 @@ internal sealed class McpFileTools(McpFileRunner runner)
         CancellationToken cancellationToken = default)
     {
         Validate(path, 1);
-        return runner.CopyAsync(context, fileId, serverId, path, destinationPath, cancellationToken);
+        return runner.CopyFromServerAsync(context, fileId, serverId, path, destinationPath, cancellationToken);
+    }
+
+    [McpServerTool(Name = McpToolIds.CopyFileToServer, ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
+    [Description("Copy one local file from the computer running YACMan to an exact remote file path. An existing destination is replaced.")]
+    public Task<McpFileCopyResult> CopyFileToServerAsync(RequestContext<CallToolRequestParams> context,
+        [Description("ID of the connection file.")] Guid fileId,
+        [Description("ID of the server.")] Guid serverId,
+        [Description("Absolute local source file path on the computer running YACMan.")] string sourcePath,
+        [Description("Literal destination file path on the remote server, including the filename.")] string destinationPath,
+        CancellationToken cancellationToken = default)
+    {
+        Validate(destinationPath, 1);
+        return runner.CopyToServerAsync(context, fileId, serverId, sourcePath, destinationPath, cancellationToken);
     }
 
     private static void Validate(string path, int maxItems)

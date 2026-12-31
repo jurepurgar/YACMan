@@ -64,11 +64,12 @@ public sealed class SshCommandService : IAsyncDisposable
         request.Validate();
         return RunAsync(plan, credentials, verifyHostKey, token => ConnectAsync(plan, credentials, verifyHostKey,
             info => new SftpClient(info) { OperationTimeout = GetFileOperationTimeout(request) }, beforeExecute,
-            (client, ct) => SftpFileOperations.ExecuteAsync(client, request, ct), token), cancellationToken);
+            (client, ct) => SftpFileOperations.ExecuteAsync(client, request, beforeExecute, ct), token,
+            preserveOperationErrorOnCancellation: request is SftpUploadRequest), cancellationToken);
     }
 
     internal static TimeSpan GetFileOperationTimeout(SftpFileRequest request) =>
-        TimeSpan.FromMinutes(request is SftpCopyRequest ? 5 : 2);
+        TimeSpan.FromMinutes(request is SftpCopyRequest or SftpUploadRequest ? 5 : 2);
 
     private async Task<T> RunAsync<T>(SshConnectionPlan plan, ResolvedCredentials credentials,
         Func<SshHostKey, SshHostKeyDecision> verifyHostKey, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken)
@@ -185,7 +186,7 @@ public sealed class SshCommandService : IAsyncDisposable
     private static async Task<TResult> ConnectAsync<TClient, TResult>(SshConnectionPlan plan, ResolvedCredentials credentials,
         Func<SshHostKey, SshHostKeyDecision> verifyHostKey, Func<ConnectionInfo, TClient> createClient,
         Func<CancellationToken, Task>? beforeExecute, Func<TClient, CancellationToken, Task<TResult>> operation,
-        CancellationToken cancellationToken) where TClient : BaseClient
+        CancellationToken cancellationToken, bool preserveOperationErrorOnCancellation = false) where TClient : BaseClient
     {
         string username = SshConnectionPlan.FormatUsername(credentials.Username!, credentials.Domain);
         PrivateKeyFile? keyFile = null;
@@ -255,7 +256,7 @@ public sealed class SshCommandService : IAsyncDisposable
             {
                 return await operation(client, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            catch (Exception) when (cancellationToken.IsCancellationRequested && !preserveOperationErrorOnCancellation)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 throw;

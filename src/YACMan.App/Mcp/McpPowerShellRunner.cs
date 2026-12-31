@@ -53,26 +53,96 @@ internal sealed class McpPowerShellRunner(IMcpPowerShellTargets targets, McpAppr
         }
     }
 
-    public async Task<McpFileCopyResult> CopyAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
+    public async Task<McpFileCopyResult> CopyFromServerAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
         string path, string destination, CancellationToken cancellationToken)
     {
         const int chunkSize = 256 * 1024;
-        McpServerTarget target = await targets.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, cancellationToken);
-        await approval.RequireAsync(context, $"Allow '{McpToolIds.CopyFile}' on '{target.Name}' ({target.Host}:{target.Port}, HTTPS: {target.UseHttps}, configuration: {target.Configuration})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}", cancellationToken);
+        McpServerTarget target = await targets.GetTargetAsync(fileId, serverId, McpToolIds.CopyFileFromServer, cancellationToken);
+        await approval.RequireAsync(context, $"Allow '{McpToolIds.CopyFileFromServer}' on '{target.Name}' ({target.Host}:{target.Port}, HTTPS: {target.UseHttps}, configuration: {target.Configuration})?\nFile ID: {fileId}\nServer ID: {serverId}\nRemote file: {JsonSerializer.Serialize(path)}\nLocal destination (replace if it exists): {JsonSerializer.Serialize(destination)}", cancellationToken);
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(McpFileCopy.Timeout);
         try
         {
             long size = await McpFileCopy.WriteAsync(destination, async (stream, token) =>
             {
-                await CopyChunksAsync(stream, chunkSize, (offset, ct) => targets.ExecuteAsync(fileId, serverId, McpToolIds.CopyFile, target,
+                await CopyChunksAsync(stream, chunkSize, (offset, ct) => targets.ExecuteAsync(fileId, serverId, McpToolIds.CopyFileFromServer, target,
                     Tools.McpFileScripts.ReadChunk, new Dictionary<string, object?> { ["Path"] = path, ["Offset"] = offset, ["ChunkSize"] = chunkSize }, ct), token);
-                if (await targets.GetTargetAsync(fileId, serverId, McpToolIds.CopyFile, token) != target)
+                if (await targets.GetTargetAsync(fileId, serverId, McpToolIds.CopyFileFromServer, token) != target)
                 {
                     throw new InvalidOperationException("The server changed after approval. Call the tool again.");
                 }
             }, timeout.Token);
             return new(destination, size);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The operation did not complete within {McpFileCopy.Timeout.TotalMinutes} minutes.");
+        }
+    }
+
+    public async Task<McpFileCopyResult> CopyToServerAsync(RequestContext<CallToolRequestParams> context, Guid fileId, Guid serverId,
+        string source, string destination, CancellationToken cancellationToken)
+    {
+        const string toolId = McpToolIds.CopyFileToServer;
+        McpServerTarget target = await targets.GetTargetAsync(fileId, serverId, toolId, cancellationToken);
+        await approval.RequireAsync(context, $"Allow '{toolId}' on '{target.Name}' ({target.Host}:{target.Port}, HTTPS: {target.UseHttps}, configuration: {target.Configuration})?\nFile ID: {fileId}\nServer ID: {serverId}\nLocal source: {JsonSerializer.Serialize(source)}\nRemote destination (replace if it exists): {JsonSerializer.Serialize(destination)}", cancellationToken);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(McpFileCopy.Timeout);
+        string temporary = destination + $".yacman-{Guid.NewGuid():N}.tmp";
+        Dictionary<string, object?> paths = new() { ["Path"] = destination, ["Temporary"] = temporary };
+        bool created = false;
+        bool stagingAttempted = false;
+        bool committing = false;
+        try
+        {
+            await using FileStream stream = new(source, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
+            stagingAttempted = true;
+            await targets.ExecuteAsync(fileId, serverId, toolId, target, Tools.McpFileScripts.CreateUpload, paths, timeout.Token);
+            created = true;
+            byte[] buffer = new byte[256 * 1024];
+            long offset = 0;
+            while (true)
+            {
+                int count = await stream.ReadAsync(buffer, timeout.Token);
+                if (count == 0)
+                {
+                    break;
+                }
+                await targets.ExecuteAsync(fileId, serverId, toolId, target, Tools.McpFileScripts.WriteUploadChunk,
+                    new Dictionary<string, object?> { ["Temporary"] = temporary, ["Offset"] = offset, ["Data"] = Convert.ToBase64String(buffer, 0, count) }, timeout.Token);
+                offset += count;
+            }
+            timeout.Token.ThrowIfCancellationRequested();
+            committing = true;
+            await targets.ExecuteAsync(fileId, serverId, toolId, target, Tools.McpFileScripts.CommitUpload, paths, timeout.Token);
+            created = false;
+            return new(destination, offset);
+        }
+        catch (Exception error) when (created)
+        {
+            try
+            {
+                using CancellationTokenSource cleanupTimeout = new(TimeSpan.FromSeconds(10));
+                await targets.ExecuteAsync(fileId, serverId, toolId, target, Tools.McpFileScripts.RemoveUpload,
+                    new Dictionary<string, object?> { ["Temporary"] = temporary }, cleanupTimeout.Token);
+            }
+            catch (Exception cleanupError)
+            {
+                throw new IOException($"Upload failed and temporary remote file '{temporary}' could not be removed; the destination may have been replaced if the connection failed during commit.", new AggregateException(error, cleanupError));
+            }
+            if (committing)
+            {
+                throw new IOException("Upload failed during commit; the remote destination may have been replaced.", error);
+            }
+            if (error is OperationCanceledException && !cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+            {
+                throw new TimeoutException($"The operation did not complete within {McpFileCopy.Timeout.TotalMinutes} minutes.", error);
+            }
+            throw;
+        }
+        catch (Exception error) when (stagingAttempted)
+        {
+            throw new IOException($"Upload staging failed; a temporary remote file may remain at '{temporary}'.", error);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {

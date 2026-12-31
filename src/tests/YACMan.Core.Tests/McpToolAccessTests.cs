@@ -34,15 +34,27 @@ public sealed class McpToolAccessTests
     [Theory]
     [InlineData(McpToolIds.ListFiles)]
     [InlineData(McpToolIds.ReadFile)]
-    [InlineData(McpToolIds.CopyFile)]
+    [InlineData(McpToolIds.CopyFileFromServer)]
+    [InlineData(McpToolIds.CopyFileToServer)]
     public void FileToolRequiresItsOwnPermission(string toolId)
     {
         (ConnectionWorkspace workspace, Guid fileId, _, ConnectionEntry server) = Create(new McpAccessSettings(true, [toolId]));
 
         Assert.Contains(toolId, McpToolIds.Actions);
         Assert.Same(server, McpToolAccess.GetAllowedServer(workspace, fileId, server.Id, toolId).Server);
-        string other = toolId == McpToolIds.ListFiles ? McpToolIds.ReadFile : McpToolIds.ListFiles;
-        Assert.Throws<UnauthorizedAccessException>(() => McpToolAccess.GetAllowedServer(workspace, fileId, server.Id, other));
+        foreach (string other in McpToolIds.Actions.Where(other => other != toolId))
+        {
+            Assert.Throws<UnauthorizedAccessException>(() => McpToolAccess.GetAllowedServer(workspace, fileId, server.Id, other));
+        }
+    }
+
+    [Fact]
+    public void OldCopyPermissionDoesNotGrantEitherDirection()
+    {
+        (ConnectionWorkspace workspace, Guid fileId, _, ConnectionEntry server) = Create(new McpAccessSettings(true, ["copy_file"]));
+        Assert.DoesNotContain("copy_file", McpToolIds.Actions);
+        Assert.Throws<UnauthorizedAccessException>(() => McpToolAccess.GetAllowedServer(workspace, fileId, server.Id, McpToolIds.CopyFileFromServer));
+        Assert.Throws<UnauthorizedAccessException>(() => McpToolAccess.GetAllowedServer(workspace, fileId, server.Id, McpToolIds.CopyFileToServer));
     }
 
     [Fact]

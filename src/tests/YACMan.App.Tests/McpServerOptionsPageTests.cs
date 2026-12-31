@@ -35,7 +35,9 @@ public sealed class McpServerOptionsPageTests
                 selector.SelectedIndex = 1;
                 Assert.Contains("not marked read-only", description.Text);
                 selector.SelectedIndex = 2;
-                Assert.Contains("replacing local files", description.Text);
+                Assert.Contains("run_command", description.Text);
+                Assert.DoesNotContain("unclassified", description.Text);
+                Assert.Contains("replacing local files or remote files", description.Text);
                 selector.SelectedIndex = 3;
                 Assert.Contains("Do not ask for approval", description.Text);
                 Assert.Equal(McpApprovalMode.ApproveEveryCall, workspace.McpApprovalMode);

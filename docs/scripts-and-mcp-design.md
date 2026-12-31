@@ -55,7 +55,7 @@ This document extends the [main design](design.md), especially server operations
 
 These are proposals, not decisions:
 
-- **Shared and imported configuration:** defer the detailed review and trust workflow for shared or changed scripts and permissions. Do not assume that opening a connection file alone authorizes execution or agent access; decide safe initial behavior when storage and permissions are designed.
+- **Shared and imported configuration:** trust MCP visibility and permissions stored in opened connection files; do not add a separate local file-trust gate. Custom scripts and their sharing remain deferred.
 - **Provide transparency:** show the target, tool, caller, inputs, outcome and relevant timing to the user, while avoiding logging credentials and unnecessarily retaining sensitive inputs or results. Agree on retention and redaction before deciding what to record.
 - **Bound execution:** consider cancellation, time limits and output limits; report when output is truncated or an operation cannot be stopped. Make it clear that cancelling a request may not undo remote changes.
 
@@ -64,8 +64,8 @@ These are proposals, not decisions:
 ### Product and permissions
 
 1. **Agent access and approvals:** How should MCP hints be assigned to built-in tools and custom scripts, including sensitive reads? How should AI-guided approval instructions and results be presented to users?
-2. **Policy details:** How should locally controlled enablement interact with connection-file permissions and whole-section overrides?
-3. **Definitions and sharing:** Should connection-file sharing be supported later, and how should users review and trust shared definitions and permissions?
+2. **Policy details:** How should future action definitions interact with connection-file permissions and whole-section overrides?
+3. **Definitions and sharing:** Should sharing custom script definitions be supported later, and how should users review them?
 4. **Scope and rollout:** Which small set of built-in tools is best for initial testing? Additional built-in tools and screenshot support can follow later.
 
 ### Execution and user experience
@@ -117,10 +117,10 @@ MCP tool-call approval is configured globally in Settings > Options > MCP, separ
 | --- | --- |
 | **Approve every call** (default) | Every tool call, including connection-tree discovery. |
 | **Approve changes** | Every tool not explicitly marked read-only by its MCP hint; a missing or uncertain hint requires approval. |
-| **Approve commands and scripts** | `run_command` and future user-defined scripts require approval; other enabled tools do not, even if they change data. |
+| **Approve commands and scripts** | Only `run_command` currently requires approval; future script tools must be explicitly added to this mode. Other enabled tools do not require approval, even if they change data. |
 | **No approval** | YACMan requests no manual approval for tool calls. |
 
-Connection-tree discovery, file listing and reading, and event-log listing and reading are read-only; `copy_file` and `run_command` are not. **Approve changes** requires approval for both; **Approve commands and scripts** requires approval for `run_command` but not `copy_file`. Read-only calls can still disclose sensitive data. Unknown tools require approval in commands-and-scripts mode until classified. MCP `openWorldHint` describes interaction with an external system, not arbitrary command execution, and must not be used as its proxy.
+Connection-tree discovery, file listing and reading, and event-log listing and reading are read-only; `copy_file_from_server`, `copy_file_to_server` and `run_command` are not. **Approve changes** requires approval for all three; **Approve commands and scripts** requires approval for `run_command` but not file copying or other unlisted tools. Read-only calls can still disclose sensitive data. MCP `openWorldHint` describes interaction with an external system, not arbitrary command execution, and must not be used as its proxy.
 
 AI-guided approval is deferred. A future design may use a configured LLM provider or a local model; no integration approach has been selected. Any such design must consider privacy, model errors, untrusted inputs and manual-approval fallback.
 
@@ -138,7 +138,7 @@ The event log tools target one server per call. `list_event_logs` searches log n
 
 The `list_files` and `read_file` tools each require their own allowlist permission and follow the global approval policy. They operate on one server and accept literal remote paths. Directory listings may recurse without following directory symbolic links. An entry offset supports subsequent pages, although directory changes or ordering changes between calls can affect results. File reads use 1-based line ranges; lines longer than 4096 characters are truncated and marked. Each call returns at most 500 entries or lines (default 100) and reports when more exist. File reads expect UTF-8 text and also recognize Unicode BOMs. RDP entries use PowerShell remoting and allow concurrent writers and deletion when opening files; an exclusive lock or denied access still prevents reading, and changing files may yield inconsistent content. SSH entries use SFTP, with no Python or OS detection required; file sharing and locks are governed by the SFTP server and remote filesystem. If SFTP is unavailable or not permitted, the operation fails without falling back to SCP or shell commands. SFTP directory scans are limited to 100,000 entries and file scans to 8,388,608 decoded characters; hitting a limit returns an error. File ranges are streamed but reaching a later line still requires reading the preceding text.
 
-The `copy_file` tool has a separate allowlist permission and follows the global approval policy. When approval is required, it shows the remote source and exact absolute destination path on the computer running YACMan. Approval permits replacing an existing destination; modes that do not require approval also permit replacement. It copies into a temporary file in the destination directory and replaces the destination only after successful transfer. RDP uses bounded binary chunks through the pooled PowerShell service; SSH streams through SFTP. Copying a changing remote file is not a consistent snapshot. Transfers have a five-minute timeout and return the destination path and byte count.
+The `copy_file_from_server` and `copy_file_to_server` tools have separate allowlist permissions and follow the global approval policy. Local paths are absolute paths on the computer running YACMan, not necessarily the MCP client's computer. When approval is required, it shows the source and exact destination; replacement is also permitted in modes that do not require approval. Transfers stage data in the destination directory before replacing the destination. RDP uses bounded binary chunks through the pooled PowerShell service; SSH streams through SFTP, and uploads require the server's POSIX rename extension. A server or filesystem that cannot replace the destination fails rather than deleting the old file first. Cancellation or connection failure can leave a remote staging file; a failure during commit can leave the destination's outcome uncertain. Copying a changing file is not a consistent snapshot. Transfers have a five-minute timeout and return the destination path and byte count.
 
 `run_command` requires its own allowlist permission and operates on one server. RDP entries use PowerShell remoting in a fresh runspace; SSH entries use the remote SSH shell. Approval, when required, shows the server, endpoint, transport and exact command; it is also bound to the file and server IDs and complete connection target even though those details are not displayed. PowerShell output and error records are formatted as text, each limited to 1,048,576 characters; exceeding the limit fails the call and the command may already have changed the server. `PowerShellHadErrors` indicates error records, not native exit status; `LastNativeExitCode` is the last native process exit code, if available, and does not establish that the whole script succeeded. SSH returns stdout, stderr, and the server-reported exit status or signal. Commands are noninteractive and have a two-minute timeout, including credential prompts and connection waits. Cancellation, timeout or output-limit failures do not imply rollback or guarantee that a remote process stopped; started commands are not retried.
 
@@ -164,7 +164,7 @@ Users manage scripts through YACMan. Do not advertise external editing or add fi
 
 Existing files should gain no agent access by default; version any new settings sections and preserve existing save/discard behavior. Missing actions or newer formats must be surfaced rather than silently granting access.
 
-A connection file is not a trusted authorization source merely because it was opened. Until a shared-file trust workflow is designed, propose requiring locally controlled agent enablement and not importing executable definitions or automatically applying file-provided grants. Work out how the existing global/file/group/server overrides interact with this local gate before implementation; do not silently undermine the agreed ability for a child to override its parent. Permission changes while an action awaits approval must invalidate or recheck the request. Full review, revocation and trust of shared definitions are deferred, not waived.
+MCP visibility and tool permissions in opened connection files are trusted; there is no separate local file-trust gate. The global MCP enablement, client authorization and approval mode still apply. Permission changes while an action awaits approval must invalidate or recheck the request. Custom script definitions and their sharing are deferred.
 
 ### 5.7 Proposed implementation phases
 
@@ -175,13 +175,12 @@ A connection file is not a trusted authorization source merely because it was op
 5. **Application and MCP integration:** add definition editing, enablement and effective-policy visibility, group execution/results, tree filtering, elicitation and the fake audit hook. Preserve existing context-menu behavior.
 6. **Initial working flows:** provide a small set of built-ins, including tree discovery and a remote read, plus custom scripts and state-changing action support. Handle disconnected servers, nested groups, skipped targets and mixed results.
 
-Defer screenshot providers and their feasibility work until after core MCP functionality is working. Persistent audit logging and the detailed shared-file trust workflow also remain future work.
+Defer screenshot providers and their feasibility work until after core MCP functionality is working. Persistent audit logging and custom script sharing also remain future work.
 
 ## 6. Details to resolve during implementation
 
 Proceed with the initial implementation using the agreed behavior above. Resolve implementation details as they arise; do not hold up the work for decisions that can be made safely in the implementation. Surface consequential product changes or blockers for discussion.
 
-- Define the local trust boundary for file-level permissions, including how local enablement interacts with whole-section overrides.
 - Verify that target clients accept the preconfigured client ID and loopback HTTP authorization. Assume clients support elicitation; do not require client verification of it.
 - Determine transport settings, target OS/interpreter compatibility and concurrent credential or host-trust prompt handling.
 - Select a small initial set of built-ins, finite limits and supported parameter metadata. Defer additional tools and screenshot support.

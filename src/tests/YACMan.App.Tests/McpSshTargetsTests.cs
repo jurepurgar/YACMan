@@ -14,8 +14,10 @@ public sealed class McpSshTargetsTests
     [InlineData(true, McpToolIds.ReadFile)]
     [InlineData(false, McpToolIds.ListFiles)]
     [InlineData(true, McpToolIds.ListFiles)]
-    [InlineData(false, McpToolIds.CopyFile)]
-    [InlineData(true, McpToolIds.CopyFile)]
+    [InlineData(false, McpToolIds.CopyFileFromServer)]
+    [InlineData(true, McpToolIds.CopyFileFromServer)]
+    [InlineData(false, McpToolIds.CopyFileToServer)]
+    [InlineData(true, McpToolIds.CopyFileToServer)]
     [InlineData(false, McpToolIds.RunCommand)]
     [InlineData(true, McpToolIds.RunCommand)]
     public async Task PrivateKeyCredentialsReachSshService(bool hasPassphrase, string toolId)
@@ -43,7 +45,8 @@ public sealed class McpSshTargetsTests
         SftpFileRequest request = toolId switch
         {
             McpToolIds.ReadFile => new SftpReadRequest("/file", 1, 1),
-            McpToolIds.CopyFile => new SftpCopyRequest("/file", destination),
+            McpToolIds.CopyFileFromServer => new SftpCopyRequest("/file", destination),
+            McpToolIds.CopyFileToServer => new SftpUploadRequest("/file", destination),
             _ => new SftpListRequest("/", false, 0, 1)
         };
 

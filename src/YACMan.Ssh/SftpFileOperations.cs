@@ -52,6 +52,23 @@ public sealed record SftpCopyRequest(string Path, Stream Destination) : SftpFile
     }
 }
 
+public sealed record SftpUploadRequest(string Path, Stream Source) : SftpFileRequest(Path, 1)
+{
+    internal override void Validate()
+    {
+        base.Validate();
+        ArgumentNullException.ThrowIfNull(Source);
+        if (!Source.CanRead)
+        {
+            throw new ArgumentException("The source stream must be readable.", nameof(Source));
+        }
+        if (Path.EndsWith('/'))
+        {
+            throw new ArgumentException("The destination must include a filename.", nameof(Path));
+        }
+    }
+}
+
 public sealed record SftpFileResult(IReadOnlyList<IReadOnlyDictionary<string, object?>> Items);
 
 internal sealed record SftpDirectoryEntry(string FullName, string Name, bool IsDirectory, bool IsSymbolicLink, long Length);
@@ -62,13 +79,71 @@ internal static class SftpFileOperations
     private const int MaxScannedCharacters = 8 * 1024 * 1024;
     private const int MaxLineLength = 4096;
 
-    public static Task<SftpFileResult> ExecuteAsync(SftpClient client, SftpFileRequest request, CancellationToken token) => request switch
+    public static Task<SftpFileResult> ExecuteAsync(SftpClient client, SftpFileRequest request,
+        Func<CancellationToken, Task>? beforeCommit, CancellationToken token) => request switch
     {
         SftpListRequest list => ListAsync((path, ct) => EnumerateAsync(client, path, ct), list, token),
         SftpReadRequest read => ReadFileAsync(client, read, token),
         SftpCopyRequest copy => CopyFileAsync(client, copy, token),
+        SftpUploadRequest upload => UploadFileAsync(client, upload, beforeCommit, token),
         _ => throw new NotSupportedException("The SFTP file operation is not supported.")
     };
+
+    private static Task<SftpFileResult> UploadFileAsync(SftpClient client, SftpUploadRequest request,
+        Func<CancellationToken, Task>? beforeCommit, CancellationToken token)
+    {
+        string temporary = request.Path + $".yacman-{Guid.NewGuid():N}.tmp";
+        return UploadAsync(request.Source, temporary,
+            ct => Task.Run<Stream>(() => client.Open(temporary, FileMode.CreateNew, FileAccess.Write), ct),
+            ct => Task.Run(() => client.RenameFile(temporary, request.Path, isPosix: true), ct),
+            () => client.DeleteFile(temporary), beforeCommit, token);
+    }
+
+    internal static async Task<SftpFileResult> UploadAsync(Stream source, string temporary,
+        Func<CancellationToken, Task<Stream>> open, Func<CancellationToken, Task> commit, Action cleanup,
+        Func<CancellationToken, Task>? beforeCommit, CancellationToken token)
+    {
+        bool created = false;
+        bool committing = false;
+        try
+        {
+            using (Stream destination = await open(token).ConfigureAwait(false))
+            {
+                created = true;
+                await source.CopyToAsync(destination, token).ConfigureAwait(false);
+                await destination.FlushAsync(token).ConfigureAwait(false);
+            }
+            if (beforeCommit is not null)
+            {
+                await beforeCommit(token).ConfigureAwait(false);
+            }
+            token.ThrowIfCancellationRequested();
+            committing = true;
+            await commit(token).ConfigureAwait(false);
+            created = false;
+            return new([]);
+        }
+        catch (Exception error) when (created)
+        {
+            try
+            {
+                cleanup();
+            }
+            catch (Exception cleanupError)
+            {
+                throw new IOException($"Upload failed and temporary remote file '{temporary}' could not be removed; the destination may have been replaced if the connection failed during rename.", new AggregateException(error, cleanupError));
+            }
+            if (committing)
+            {
+                throw new IOException("Upload failed during commit; the remote destination may have been replaced.", error);
+            }
+            throw;
+        }
+        catch (Exception error)
+        {
+            throw new IOException($"Upload staging failed; a temporary remote file may remain at '{temporary}'.", error);
+        }
+    }
 
     private static async Task<SftpFileResult> CopyFileAsync(SftpClient client, SftpCopyRequest request, CancellationToken token)
     {
