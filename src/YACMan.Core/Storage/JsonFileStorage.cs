@@ -13,7 +13,7 @@ namespace YACMan.Core.Storage;
 
 public sealed class JsonFileStorage
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
     private const int MaxJsonDepth = 512;
     private const string ConnectionKind = "connections";
     private const string ApplicationKind = "application";

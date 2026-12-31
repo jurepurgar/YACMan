@@ -20,6 +20,8 @@ The MSI creates a Start menu shortcut and registers YACMan as an **Open with** c
 
 The portable executable extracts files under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured. The extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable.
 
+YACMan reads version 1 application and connection files and saves them in the version 2 format. Older YACMan releases cannot open files after they are saved in version 2; keep a backup if you may need to return to an older release.
+
 Use **Help > Online documentation** to open this guide, or **Help > About YACMan** to see the application version and license.
 
 In **Settings > Options > Appearance**, choose icon colors or opt in to modern visual styles. Visual style changes take effect after restarting YACMan; the classic appearance is the default. Enable **Show session tabs** to display a strip for switching between open sessions; it is off by default. Session tabs use the same icons and colors as the connection tree, which remains available for navigation.
