@@ -10,11 +10,12 @@ using YACMan.App.Mcp.Tools;
 namespace YACMan.App.Mcp;
 
 internal sealed class McpServerService(McpConnectionTreeTool treeTool, McpEventLogTools eventLogTools, McpFileTools fileTools,
-    McpCommandTools commandTools, Func<McpAuthorizationRequest, CancellationToken, Task<bool>> approveClient, TimeProvider? time = null) : IAsyncDisposable
+    McpCommandTools commandTools, Func<McpAuthorizationRequest, CancellationToken, Task<bool>> approveClient, bool isAvailable, TimeProvider? time = null) : IAsyncDisposable
 {
     private WebApplication? application;
     private McpAuthorizationServer? authorization;
 
+    public bool IsAvailable => isAvailable;
     public bool IsRunning => application is not null;
     public int Port { get; private set; }
     public string Endpoint => $"http://127.0.0.1:{Port}/mcp";
@@ -28,6 +29,10 @@ internal sealed class McpServerService(McpConnectionTreeTool treeTool, McpEventL
 
     public async Task StartAsync(int port)
     {
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException("MCP is experimental. Restart YACMan with --enable-mcp to make it available.");
+        }
         if (application is not null)
         {
             throw new InvalidOperationException("The MCP server is already running.");

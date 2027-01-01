@@ -26,7 +26,7 @@ public sealed class McpServerOptionsPageTests
                 McpFileRunner files = new(null!, powerShell, null!, approval);
                 McpServerService server = new(new McpConnectionTreeTool(_ => Task.FromResult(new McpConnectionTree([])), approval),
                     new McpEventLogTools(powerShell), new McpFileTools(files), new McpCommandTools(null!, null!, null!, approval),
-                    (_, _) => Task.FromResult(false));
+                    (_, _) => Task.FromResult(false), isAvailable: true);
                 using McpServerOptionsPage page = new(workspace, server);
                 TableLayoutPanel fields = Assert.IsType<TableLayoutPanel>(Assert.Single(page.Controls.Cast<Control>()));
                 ComboBox selector = Assert.IsType<ComboBox>(fields.GetControlFromPosition(1, 7));

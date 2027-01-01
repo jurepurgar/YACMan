@@ -83,7 +83,7 @@ public sealed class McpOAuthTests
         McpPowerShellRunner powerShell = new(null!, approval);
         McpFileRunner files = new(null!, powerShell, null!, approval);
         McpServerService server = new(new McpConnectionTreeTool(_ => Task.FromResult(new McpConnectionTree([])), approval),
-            new McpEventLogTools(powerShell), new McpFileTools(files), new McpCommandTools(null!, null!, null!, approval), (_, _) => Task.FromResult(approve), time);
+            new McpEventLogTools(powerShell), new McpFileTools(files), new McpCommandTools(null!, null!, null!, approval), (_, _) => Task.FromResult(approve), isAvailable: true, time: time);
         await server.StartAsync(McpServerService.SelectFreePort());
         return server;
     }

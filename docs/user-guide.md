@@ -30,7 +30,13 @@ YACMan checks GitHub for a newer stable release at startup and offers to open it
 
 ## Connect MCP clients
 
-Enable the server in **Settings > Options > MCP** and add the shown endpoint to your MCP client as an HTTP server. If the client asks for an OAuth client ID, enter `yacman`. There is no client secret.
+MCP is experimental. Start YACMan with `--enable-mcp` to make the MCP server available for that launch. For example, in PowerShell, replace the path with the location of your executable:
+
+```powershell
+& "C:\path\to\YACMan.exe" --enable-mcp
+```
+
+Then enable the server in **Settings > Options > MCP** and add the shown endpoint to your MCP client as an HTTP server. If the client asks for an OAuth client ID, enter `yacman`. There is no client secret. The switch is required on every launch; without it, the server cannot start even if it was previously enabled. Its saved settings are retained for the next launch with the switch.
 
 When the client connects, it opens a browser page showing a verification code, and YACMan asks you to allow the connection. Allow it only if you started the connection and the codes match; **Deny** is the default. Access lasts for eight hours and also ends when the server stops or YACMan exits, after which the client must be approved again. Restart YACMan to disconnect all approved clients.
 

@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "YACMan.App": {
+      "commandName": "Project",
+      "commandLineArgs": "--enable-mcp"
+    }
+  }
+}

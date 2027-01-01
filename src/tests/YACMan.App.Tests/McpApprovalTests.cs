@@ -81,7 +81,7 @@ public sealed class McpApprovalTests
         McpPowerShellRunner powerShell = new(null!, approval);
         McpFileRunner files = new(null!, powerShell, null!, approval);
         await using McpServerService server = new(tree, new McpEventLogTools(powerShell), new McpFileTools(files),
-            new McpCommandTools(null!, null!, null!, approval), (_, _) => Task.FromResult(true));
+            new McpCommandTools(null!, null!, null!, approval), (_, _) => Task.FromResult(true), isAvailable: true);
         await server.StartAsync(McpServerService.SelectFreePort());
         using HttpClient client = new();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",

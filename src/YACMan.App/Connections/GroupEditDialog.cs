@@ -14,10 +14,10 @@ internal sealed class GroupEditDialog : Form
     private readonly RdpSettingsEditor rdp;
     private readonly SshSettingsEditor ssh;
     private readonly PowerShellSettingsEditor powerShell;
-    private readonly McpAccessSettingsEditor mcpAccess;
+    private readonly McpAccessSettingsEditor? mcpAccess;
     private readonly SettingsOverrides original;
 
-    public GroupEditDialog(ProfileEditingService service, Guid fileId, ConnectionGroup? group = null, Guid? parentGroupId = null)
+    public GroupEditDialog(ProfileEditingService service, Guid fileId, bool mcpAvailable, ConnectionGroup? group = null, Guid? parentGroupId = null)
     {
         Text = group is null ? "Add group" : "Edit group";
         original = group?.Overrides ?? SettingsOverrides.Empty;
@@ -26,7 +26,10 @@ internal sealed class GroupEditDialog : Form
         rdp = new(context, original, service.Secrets);
         ssh = new(context, original);
         powerShell = new(context, original);
-        mcpAccess = new(context, original);
+        if (mcpAvailable)
+        {
+            mcpAccess = new(context, original);
+        }
         nameBox.Text = group?.Name;
         colorBox.Items.Add("Default");
         foreach (GroupColor color in Enum.GetValues<GroupColor>())
@@ -43,7 +46,10 @@ internal sealed class GroupEditDialog : Form
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
         tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
         tabs.TabPages.Add(DialogLayout.Page("PowerShell remoting", powerShell));
-        tabs.TabPages.Add(DialogLayout.Page("MCP access", mcpAccess));
+        if (mcpAccess is not null)
+        {
+            tabs.TabPages.Add(DialogLayout.Page("MCP access", mcpAccess));
+        }
         DialogLayout.Initialize(this, tabs, identity, Confirm_Click);
     }
 
@@ -78,7 +84,10 @@ internal sealed class GroupEditDialog : Form
         try
         {
             SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(original, original.Credentials)));
-            sections = mcpAccess.Apply(sections);
+            if (mcpAccess is not null)
+            {
+                sections = mcpAccess.Apply(sections);
+            }
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read(ItemName);
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecrets = [.. new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>()];

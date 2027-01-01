@@ -16,7 +16,7 @@ internal sealed class McpServerOptionsPage : UserControl
     private readonly Label approvalDescription = new() { AutoSize = true, MaximumSize = new Size(420, 0) };
     private readonly TextBox endpoint = new() { ReadOnly = true };
     private readonly TextBox clientId = new() { ReadOnly = true, Text = McpAuthorizationServer.ClientId };
-    private readonly Label status = new() { AutoSize = true };
+    private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(420, 0) };
     private readonly Button selectFreePort = new() { Text = "Select free port", AutoSize = true };
     private readonly Button retryStart = new() { Text = "Retry start", AutoSize = true, Visible = false };
     private readonly Button copyEndpoint = new() { Text = "Copy", AutoSize = true, AccessibleName = "Copy endpoint" };
@@ -76,6 +76,10 @@ internal sealed class McpServerOptionsPage : UserControl
 
     public async Task<bool> ApplyPendingSettingsAsync()
     {
+        if (!server.IsAvailable)
+        {
+            return true;
+        }
         if ((int)port.Value != workspace.McpPort && !await ApplyAsync(workspace.McpEnabled, (int)port.Value))
         {
             return false;
@@ -222,16 +226,19 @@ internal sealed class McpServerOptionsPage : UserControl
         updating = true;
         try
         {
-            enabled.Checked = workspace.McpEnabled;
+            enabled.Checked = server.IsAvailable && workspace.McpEnabled;
         }
         finally
         {
             updating = false;
         }
-        status.Text = server.IsRunning ? "Running" : workspace.McpEnabled ? "Stopped - unable to start" : "Stopped";
-        port.Enabled = !server.IsRunning;
-        selectFreePort.Enabled = !server.IsRunning;
-        retryStart.Visible = workspace.McpEnabled && !server.IsRunning;
+        enabled.Enabled = server.IsAvailable;
+        status.Text = server.IsRunning ? "Running" : server.IsAvailable && workspace.McpEnabled ? "Stopped - unable to start" : "Stopped";
+        port.Enabled = server.IsAvailable && !server.IsRunning;
+        selectFreePort.Enabled = server.IsAvailable && !server.IsRunning;
+        approvalMode.Enabled = server.IsAvailable;
+        copyClientId.Enabled = server.IsAvailable;
+        retryStart.Visible = server.IsAvailable && workspace.McpEnabled && !server.IsRunning;
         endpoint.Text = server.IsRunning ? server.Endpoint : string.Empty;
         copyEndpoint.Enabled = server.IsRunning;
     }

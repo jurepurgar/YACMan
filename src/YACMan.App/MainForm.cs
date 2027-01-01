@@ -41,13 +41,13 @@ public partial class MainForm : Form
     private bool reorderingTree;
     private int? rememberedTreeWidth;
 
-    public MainForm() : this([], null, null)
+    public MainForm() : this(new([], false), null, null)
     {
     }
 
-    internal MainForm(string[] startupFiles, WorkspaceSession? workspace, SecretStore? secrets)
+    internal MainForm(StartupOptions startup, WorkspaceSession? workspace, SecretStore? secrets)
     {
-        this.startupFiles = startupFiles;
+        startupFiles = startup.Files;
         this.workspace = workspace;
         this.secrets = secrets;
         InitializeComponent();
@@ -61,7 +61,7 @@ public partial class MainForm : Form
         McpFileRunner fileRunner = new(CaptureMcpWorkspaceAsync, powerShellRunner, sshTargets, approval);
         McpCommandTools commandTools = new(CaptureMcpWorkspaceAsync, mcpTargets, sshTargets, approval);
         mcpServer = new(new McpConnectionTreeTool(CaptureMcpTreeAsync, approval), new McpEventLogTools(powerShellRunner), new McpFileTools(fileRunner),
-            commandTools, ApproveMcpClientAsync);
+            commandTools, ApproveMcpClientAsync, startup.McpAvailable);
         sessionManager.ConnectionChanged += SessionManager_ConnectionChanged;
         sessionManager.Message += SessionManager_Message;
         InitializeSessionTabs();
@@ -246,7 +246,7 @@ public partial class MainForm : Form
 
         if (source.Kind == SettingsSourceKind.File)
         {
-            using FileEditDialog dialog = new(profileEditing, file.Document);
+            using FileEditDialog dialog = new(profileEditing, file.Document, mcpServer.IsAvailable);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFile(profileEditing.CurrentDocument(file.Document.Id), dialog.ItemName, dialog.ResultOverrides), dialog.NewSecrets));
@@ -262,7 +262,7 @@ public partial class MainForm : Form
         if (FindGroup(file.Document.Groups, nodeId) is { } group)
         {
             Guid? parentGroupId = FindParentGroupId(file.Document, nodeId);
-            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, group, parentGroupId);
+            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer.IsAvailable, group, parentGroupId);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(profileEditing.CurrentDocument(file.Document.Id), nodeId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecrets));
@@ -280,7 +280,7 @@ public partial class MainForm : Form
                 {
                     return;
                 }
-                using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId, entry);
+                using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId, mcpServer.IsAvailable, entry);
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
                     RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditEntry(profileEditing.CurrentDocument(file.Document.Id), groupId, nodeId,
@@ -467,7 +467,7 @@ public partial class MainForm : Form
             return;
         }
         RefreshTree();
-        if (workspace.McpEnabled)
+        if (mcpServer.IsAvailable && workspace.McpEnabled)
         {
             try
             {

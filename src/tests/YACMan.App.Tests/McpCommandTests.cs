@@ -124,7 +124,7 @@ public sealed class McpCommandTests
         McpFileRunner files = new(null!, powerShell, null!, approval);
         McpCommandTools tool = new(_ => Task.FromResult(state), targets, targets, approval);
         await using McpServerService server = new(new McpConnectionTreeTool(_ => Task.FromResult(new McpConnectionTree([])), approval),
-            new McpEventLogTools(powerShell), new McpFileTools(files), tool, (_, _) => Task.FromResult(true));
+            new McpEventLogTools(powerShell), new McpFileTools(files), tool, (_, _) => Task.FromResult(true), isAvailable: true);
         await server.StartAsync(McpServerService.SelectFreePort());
         using HttpClient client = new();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await McpOAuthTestClient.GetTokenAsync(server, TestContext.Current.CancellationToken));

@@ -9,7 +9,7 @@ internal sealed class OptionsDialog : Form
     private readonly ComboBox sortOrder = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox useModernVisualStyles = new() { AutoSize = true, Text = "Use modern visual styles (restart required)" };
     private readonly CheckBox showSessionTabs = new() { AutoSize = true, Text = "Show session tabs" };
-    private readonly McpServerOptionsPage mcpOptions;
+    private readonly McpServerOptionsPage? mcpOptions;
     private readonly PictureBox connectedRdpPreview = CreatePreview("Active RDP icon color preview");
     private readonly PictureBox connectedSshPreview = CreatePreview("Active SSH icon color preview");
     private readonly PictureBox disconnectedRdpPreview = CreatePreview("Inactive RDP icon color preview");
@@ -67,7 +67,10 @@ internal sealed class OptionsDialog : Form
         this.disconnectedIconColorArgb = disconnectedIconColorArgb;
         this.useModernVisualStyles.Checked = useModernVisualStyles;
         this.showSessionTabs.Checked = showSessionTabs;
-        mcpOptions = new(workspace, mcpServer);
+        if (mcpServer.IsAvailable)
+        {
+            mcpOptions = new(workspace, mcpServer);
+        }
         sortOrder.Items.AddRange(["Name", "Status (connected first)"]);
         sortOrder.SelectedIndex = current switch
         {
@@ -93,7 +96,10 @@ internal sealed class OptionsDialog : Form
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Tree", treeFields));
         tabs.TabPages.Add(DialogLayout.Page("Appearance", appearanceFields));
-        tabs.TabPages.Add(DialogLayout.Page("MCP", mcpOptions));
+        if (mcpOptions is not null)
+        {
+            tabs.TabPages.Add(DialogLayout.Page("MCP", mcpOptions));
+        }
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
     }
 
@@ -105,7 +111,7 @@ internal sealed class OptionsDialog : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (mcpOptions.IsBusy)
+        if (mcpOptions?.IsBusy == true)
         {
             e.Cancel = true;
         }
@@ -216,7 +222,7 @@ internal sealed class OptionsDialog : Form
 
     private async void Confirm_Click(object? sender, EventArgs e)
     {
-        if (mcpOptions.IsBusy || !await mcpOptions.ApplyPendingSettingsAsync())
+        if (mcpOptions is not null && (mcpOptions.IsBusy || !await mcpOptions.ApplyPendingSettingsAsync()))
         {
             return;
         }
