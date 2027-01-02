@@ -32,6 +32,7 @@ internal static class DialogLayout
     {
         form.StartPosition = FormStartPosition.CenterParent;
         form.MinimizeBox = false;
+        form.MaximizeBox = false;
         form.ShowInTaskbar = false;
         form.MinimumSize = new Size(610, 500);
         form.ClientSize = new Size(720, 650);

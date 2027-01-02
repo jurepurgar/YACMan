@@ -40,6 +40,7 @@ internal sealed class MissingProfileRepairDialog : Form
         Text = "Repair missing credential profiles";
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
+        MaximizeBox = false;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.Font;
         MinimumSize = new Size(700, 480);

@@ -23,6 +23,7 @@ internal sealed class CredentialProfilesDialog : Form
         Text = fileId is null ? "Global credential profiles" : "File credential profiles";
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
+        MaximizeBox = false;
         ShowInTaskbar = false;
         MinimumSize = new Size(480, 340);
         ClientSize = new Size(560, 420);
@@ -119,6 +120,7 @@ internal sealed class CredentialProfilesDialog : Form
             Text = "Profile could not be deleted",
             StartPosition = FormStartPosition.CenterParent,
             MinimizeBox = false,
+            MaximizeBox = false,
             ShowInTaskbar = false,
             AutoScaleMode = AutoScaleMode.Font,
             MinimumSize = new Size(480, 300),

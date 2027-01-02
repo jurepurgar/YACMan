@@ -6,6 +6,8 @@ internal sealed class PowerShellOutputDialog : Form
     {
         Text = title;
         StartPosition = FormStartPosition.CenterParent;
+        MinimizeBox = false;
+        MaximizeBox = false;
         MinimumSize = new Size(600, 350);
         ClientSize = new Size(800, 500);
         ShowInTaskbar = false;

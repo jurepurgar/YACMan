@@ -31,6 +31,9 @@ public sealed class McpServerOptionsPageTests
                 using OptionsDialog dialog = new(workspace.ServerSortOrder, workspace.ConnectedIconColorArgb, workspace.DisconnectedIconColorArgb,
                     workspace.UseModernVisualStyles, workspace.ShowSessionTabs, workspace, server);
                 Assert.Equal(770, dialog.ClientSize.Width);
+                Assert.False(dialog.MinimizeBox);
+                Assert.False(dialog.MaximizeBox);
+                Assert.Equal(FormBorderStyle.Sizable, dialog.FormBorderStyle);
                 TableLayoutPanel outer = Assert.IsType<TableLayoutPanel>(Assert.Single(dialog.Controls.Cast<Control>()));
                 TabControl tabs = Assert.Single(outer.Controls.OfType<TabControl>());
                 tabs.SelectedTab = tabs.TabPages.Cast<TabPage>().Single(tab => tab.Text == "MCP");
