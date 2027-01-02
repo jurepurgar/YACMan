@@ -96,14 +96,14 @@ internal static class SftpFileOperations
 
     public static Task<SftpFileResult> ExecuteAsync(SftpClient client, SftpFileRequest request,
         Func<CancellationToken, Task>? beforeCommit, CancellationToken token) => request switch
-    {
-        SftpListRequest list => ListAsync((path, ct) => EnumerateAsync(client, path, ct), list, token),
-        SftpReadRequest read => ReadFileAsync(client, read, token),
-        SftpEditRequest edit => EditFileAsync(client, edit, beforeCommit, token),
-        SftpCopyRequest copy => CopyFileAsync(client, copy, token),
-        SftpUploadRequest upload => UploadFileAsync(client, upload, beforeCommit, token),
-        _ => throw new NotSupportedException("The SFTP file operation is not supported.")
-    };
+        {
+            SftpListRequest list => ListAsync((path, ct) => EnumerateAsync(client, path, ct), list, token),
+            SftpReadRequest read => ReadFileAsync(client, read, token),
+            SftpEditRequest edit => EditFileAsync(client, edit, beforeCommit, token),
+            SftpCopyRequest copy => CopyFileAsync(client, copy, token),
+            SftpUploadRequest upload => UploadFileAsync(client, upload, beforeCommit, token),
+            _ => throw new NotSupportedException("The SFTP file operation is not supported.")
+        };
 
     private static async Task<SftpFileResult> EditFileAsync(SftpClient client, SftpEditRequest request,
         Func<CancellationToken, Task>? beforeCommit, CancellationToken token)

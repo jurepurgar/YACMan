@@ -53,14 +53,20 @@ public sealed class McpFileUploadRoutingTests
             async Task<string> CallAsync(string? requestState = null, string? destinationOverride = null)
             {
                 object? responses = requestState is null ? null : new { approval = new { action = "accept" } };
-                string body = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new
+                string body = JsonSerializer.Serialize(new
                 {
-                    name = McpToolIds.CopyFileToServer,
-                    arguments = new { fileId, serverId, sourcePath = source, destinationPath = destinationOverride ?? destination },
-                    requestState,
-                    inputResponses = responses,
-                    _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28", ["io.modelcontextprotocol/clientCapabilities"] = new { elicitation = new { form = new { } } } }
-                } });
+                    jsonrpc = "2.0",
+                    id = 1,
+                    method = "tools/call",
+                    @params = new
+                    {
+                        name = McpToolIds.CopyFileToServer,
+                        arguments = new { fileId, serverId, sourcePath = source, destinationPath = destinationOverride ?? destination },
+                        requestState,
+                        inputResponses = responses,
+                        _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28", ["io.modelcontextprotocol/clientCapabilities"] = new { elicitation = new { form = new { } } } }
+                    }
+                });
                 using StringContent request = new(body, Encoding.UTF8, "application/json");
                 using HttpResponseMessage response = await client.PostAsync(server.Endpoint, request, TestContext.Current.CancellationToken);
                 Assert.True(response.IsSuccessStatusCode);

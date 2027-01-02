@@ -1,7 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
 using Xunit;
-using YACMan.App;
 using YACMan.App.Mcp;
 using YACMan.App.Mcp.Tools;
 using YACMan.Core.ConnectionSettings.Mcp;

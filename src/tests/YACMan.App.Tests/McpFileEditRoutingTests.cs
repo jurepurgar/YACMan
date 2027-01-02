@@ -49,14 +49,20 @@ public sealed class McpFileEditRoutingTests
             async Task<string> CallAsync(string? requestState = null, string replacement = "setting=new", string original = "setting=old", string? pathOverride = null)
             {
                 object? responses = requestState is null ? null : new { approval = new { action = "accept" } };
-                string body = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new
+                string body = JsonSerializer.Serialize(new
                 {
-                    name = McpToolIds.EditFile,
-                    arguments = new { fileId, serverId, path = pathOverride ?? path, oldText = original, newText = replacement },
-                    requestState,
-                    inputResponses = responses,
-                    _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28", ["io.modelcontextprotocol/clientCapabilities"] = new { elicitation = new { form = new { } } } }
-                } });
+                    jsonrpc = "2.0",
+                    id = 1,
+                    method = "tools/call",
+                    @params = new
+                    {
+                        name = McpToolIds.EditFile,
+                        arguments = new { fileId, serverId, path = pathOverride ?? path, oldText = original, newText = replacement },
+                        requestState,
+                        inputResponses = responses,
+                        _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28", ["io.modelcontextprotocol/clientCapabilities"] = new { elicitation = new { form = new { } } } }
+                    }
+                });
                 using StringContent request = new(body, Encoding.UTF8, "application/json");
                 using HttpResponseMessage response = await client.PostAsync(server.Endpoint, request, TestContext.Current.CancellationToken);
                 Assert.True(response.IsSuccessStatusCode);
@@ -122,11 +128,18 @@ public sealed class McpFileEditRoutingTests
             client.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2026-07-28");
             client.DefaultRequestHeaders.Add("Mcp-Method", "tools/call");
             client.DefaultRequestHeaders.Add("Mcp-Name", McpToolIds.ReadFile);
-            string body = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new
+            string body = JsonSerializer.Serialize(new
             {
-                name = McpToolIds.ReadFile, arguments = new { fileId, serverId, path, startLine = 2, maxLines = 1 },
-                _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28", ["io.modelcontextprotocol/clientCapabilities"] = new { } }
-            } });
+                jsonrpc = "2.0",
+                id = 1,
+                method = "tools/call",
+                @params = new
+                {
+                    name = McpToolIds.ReadFile,
+                    arguments = new { fileId, serverId, path, startLine = 2, maxLines = 1 },
+                    _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28", ["io.modelcontextprotocol/clientCapabilities"] = new { } }
+                }
+            });
             using StringContent request = new(body, Encoding.UTF8, "application/json");
             using HttpResponseMessage response = await client.PostAsync(server.Endpoint, request, TestContext.Current.CancellationToken);
             string payload = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);

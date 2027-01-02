@@ -1,6 +1,6 @@
+using ModelContextProtocol.Server;
 using System.Net.Http.Headers;
 using System.Text;
-using ModelContextProtocol.Server;
 using Xunit;
 using YACMan.App.Mcp;
 using YACMan.App.Mcp.Tools;

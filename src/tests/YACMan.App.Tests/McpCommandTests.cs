@@ -1,9 +1,9 @@
+using ModelContextProtocol;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using ModelContextProtocol;
 using Xunit;
 using YACMan.App.Mcp;
 using YACMan.App.Mcp.Tools;
@@ -138,9 +138,20 @@ public sealed class McpCommandTests
         {
             object capabilities = supportsElicitation ? new { elicitation = new { form = new { } } } : new { };
             object? responses = requestState is null ? null : new { approval = new { action = "accept" } };
-            string body = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = McpToolIds.RunCommand,
-                arguments = new { fileId = fileOverride ?? fileId, serverId = serverOverride ?? serverId, command = commandOverride ?? command }, requestState, inputResponses = responses,
-                _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28", ["io.modelcontextprotocol/clientCapabilities"] = capabilities } } });
+            string body = JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0",
+                id = 1,
+                method = "tools/call",
+                @params = new
+                {
+                    name = McpToolIds.RunCommand,
+                    arguments = new { fileId = fileOverride ?? fileId, serverId = serverOverride ?? serverId, command = commandOverride ?? command },
+                    requestState,
+                    inputResponses = responses,
+                    _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28", ["io.modelcontextprotocol/clientCapabilities"] = capabilities }
+                }
+            });
             using StringContent content = new(body, Encoding.UTF8, "application/json");
             using HttpResponseMessage response = await client.PostAsync(server.Endpoint, content, TestContext.Current.CancellationToken);
             Assert.True(response.IsSuccessStatusCode);
