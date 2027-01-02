@@ -50,7 +50,9 @@ An action tool must be enabled globally and allowed by the server's effective fi
 
 In **Settings > Options > MCP**, choose a global tool approval mode. **Approve every call** is the default. **Approve changes** skips YACMan approval only for tools marked read-only. **Approve commands and scripts** currently requires approval only for `run_command`, not file editing, copying or other tools. **No approval** does not request YACMan approval for tool calls. The MCP client may request its own approval. Changes to this selection are saved on OK and discarded on Cancel.
 
-Read-only tools can disclose sensitive information. File editing and copying can change existing local or remote files without a prompt in less restrictive modes. File, group and server visibility and tool allowlists remain in effect regardless of the approval mode. AI-guided approval and custom scripts are not yet available.
+The available tools are `read_connection_tree`, `list_event_logs`, `read_event_log`, `list_files`, `read_file`, `edit_file`, `copy_file_from_server`, `copy_file_to_server`, and `run_command`. Every remote action targets one server per call. Registry access and script listing/execution are planned for later. AI-guided approval may be considered in the future.
+
+Read-only tools can disclose sensitive information. File editing and copying can change existing local or remote files without a prompt in less restrictive modes. File, group and server visibility and tool allowlists remain in effect regardless of the approval mode.
 
 Enable `edit_file` separately in a file, group or server's MCP allowlist to allow an agent to replace one exact, unique text match. Files and edited results are limited to 1 MiB; UTF-8 and BOM-marked UTF-16/UTF-32 are supported. SSH edits write in place to retain existing metadata, so an interrupted edit can leave a partially changed file. Concurrent changes are checked before writing but may still race with an edit. `read_file` retains its line-range inputs and returns complete lines and their original line endings, subject to a response-size limit.
 

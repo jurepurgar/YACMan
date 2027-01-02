@@ -1,6 +1,6 @@
 # Custom Scripts and MCP Design
 
-Status: the application-level MCP settings, authenticated loopback HTTP host, OAuth-style client approval, file/group/server MCP access policy storage and editor, connection-tree discovery, event-log tools, file listing, reading, editing and copying tools, command execution, and four global approval modes are implemented. AI-guided approval, other remote tools and custom scripts are not implemented.
+Status: the experimental MCP server, authenticated loopback HTTP host, OAuth-style client approval, file/group/server access-policy storage and editor, connection-tree discovery, event-log tools, file list/read/edit/copy tools, single-server command execution, and four global approval modes are implemented. Remote action calls target one server only. Registry access and custom scripts with dedicated MCP tools to list and execute them are planned for later. AI-guided approval may be considered later; screenshots remain deferred. Persistent audit logging and custom script sharing are also future work.
 
 ## 1. Purpose
 
@@ -14,14 +14,13 @@ This document extends the [main design](design.md), especially server operations
 
 ### Scripts and commands
 
-- Let users define reusable PowerShell and Bash scripts or commands, and run applicable actions from a server entry's context menu.
-- Each script has one language, initially PowerShell or Bash; multiple language variants in one definition are not required. Language and transport are separate: PowerShell can run over PowerShell remoting or SSH, while Bash uses SSH. The runner selects a compatible configured transport for each target; selection details remain to be designed.
-- For a group, report incompatible targets as skipped and a missing interpreter as a failure. Bash on Windows is unsupported initially and should be reported as incompatible. Do not retry an action over another transport after it has started, since it may already have changed the target.
-- Provide built-in scripts using the same model and capabilities as custom scripts. Built-in definitions are supplied by YACMan and cannot be changed or removed; their availability can be configured like that of custom scripts. MCP approval is controlled globally.
+- Later, let users define reusable PowerShell and Bash scripts or commands, manage them in YACMan, and run them for one server at a time.
+- Each script has one language, initially PowerShell or Bash; multiple language variants in one definition are not required. Language and transport are separate: PowerShell can run over PowerShell remoting or SSH, while Bash uses SSH. The runner selects a compatible configured transport for the selected server; selection details remain to be designed.
+- Bash on Windows is unsupported initially and should be reported as incompatible. Do not retry an action over another transport after it has started, since it may already have changed the target.
+- Provide built-in scripts using the same model and capabilities as user-defined scripts. Built-in definitions are supplied by YACMan and cannot be changed or removed; their availability can be configured like that of user-defined scripts. MCP approval is controlled globally.
 - Each script has separate application and agent availability settings alongside its definition. Both are disabled by default and can be enabled by the user there, including application access to built-in scripts.
-- Support targeting an individual server or a group. Group targets include servers in nested groups and temporary Quick Connect entries. Check the effective permissions for each server; run on permitted servers and report disallowed servers as skipped. Show results separately per server, with an overall summary of successes, failures and skipped servers.
-- If any permitted server requires approval, request one approval covering the entire permitted set, showing the target servers before approval. Do not request separate approvals for each server.
-- Run remote actions using the appropriate transport and each target server's configured settings and credentials. For now, do not select a different identity for a script. Actions must also work on disconnected servers by opening a separate remote connection when needed; an interactive RDP, SSH or PowerShell session is not required.
+- Every script execution targets exactly one server. Check that server's effective permissions and report a clear outcome for that server.
+- Run remote actions using the appropriate transport and the selected server's configured settings and credentials. For now, do not select a different identity for a script. Actions must also work on disconnected servers by opening a separate remote connection when needed; an interactive RDP, SSH or PowerShell session is not required.
 - Define named, typed parameters separately from the script content, including required parameters and optional parameters with defaults, so both YACMan and MCP clients can collect the inputs. Users can configure the parameter definitions.
 - For PowerShell, discover supported parameter information from the script to populate an initial definition, which the user can then configure. Discover metadata without running the script. For Bash, define parameters separately without introducing a custom metadata comment convention. The supported types, validation and discovery behavior remain to be designed.
 - Return script output as text for now. Provide a usable way to see progress, results and errors; the exact input and output experience remains to be designed.
@@ -29,15 +28,15 @@ This document extends the [main design](design.md), especially server operations
 
 ### MCP access for agents
 
-- Provide an MCP server in YACMan so an external agent can discover and invoke actions that the user has made available for a server or group. The MCP server is disabled by default and initially limited to local clients.
+- Provide an MCP server in YACMan so an external agent can discover and invoke actions the user has made available for one server at a time. The MCP server is disabled by default and initially limited to local clients.
 - Support GitHub Copilot as a client while designing for interoperability with MCP-compatible clients generally, rather than tying the feature to a particular client.
 - Provide an always-enabled connection-tree discovery tool, subject to approval and visibility settings. Return MCP-visible files, groups and servers even when no remote action tools are available, with ancestor paths needed for visible descendants. Include connection state and active session types without exposing credentials.
 - Globally enable only read-only tools by default. Require confirmation and a responsibility warning when enabling each state-changing tool; warn especially that `run_command` can do almost anything remotely and every agent-generated command should be reviewed before it runs. The global list is a ceiling on all file, group and server action permissions.
 - A file, group or server has a **Make servers available to MCP clients** setting and a list of allowed action tools. These settings inherit as a whole or override the whole section; an override may change a parent's list but cannot bypass the global ceiling. MCP tool-call approval is a separate global setting.
-- Start with a few built-in tools to test the initial implementation, and make it easy to add more later. Potential tools include listing directories and files, reading files, and, for Windows targets, reading the registry and event logs; the initial selection remains open.
-- Include custom scripts and support for state-changing agent actions in the initial version, alongside read-only built-in tools, subject to the user's availability and approval settings.
-- Defer RDP screenshots until after the core MCP functionality is working. Both YACMan-hosted and other remote desktop sessions remain future scenarios; their design and feasibility are not initial implementation gates.
-- Allow user-defined PowerShell scripts and SSH commands or scripts to be offered as custom tools as well as being run manually.
+- The implemented built-in tools are connection-tree discovery, Windows event-log listing and reading, remote file listing and reading, remote file editing and copying in either direction, and single-server command execution. Registry access is planned for a later addition.
+- State-changing built-in tools are implemented and subject to global enablement, per-file/group/server access policy and the selected global approval mode.
+- User-defined scripts are planned for later. They will be managed as scripts, with dedicated MCP tools to list scripts and execute a selected script on one server; scripts will not each be exposed as separate custom MCP tools.
+- Defer RDP screenshots until after the core MCP functionality is working. Both YACMan-hosted and other remote desktop sessions remain future scenarios; their design and feasibility are not current implementation or release gates.
 - Make failures and unavailable capabilities clear to both the user and the calling agent; do not imply an action succeeded when it did not.
 
 ### Control and trust
@@ -64,20 +63,19 @@ These are proposals, not decisions:
 
 ### Product and permissions
 
-1. **Agent access and approvals:** How should MCP hints be assigned to built-in tools and custom scripts, including sensitive reads? How should AI-guided approval instructions and results be presented to users?
-2. **Policy details:** How should future action definitions interact with connection-file permissions and whole-section overrides?
-3. **Definitions and sharing:** Should sharing custom script definitions be supported later, and how should users review them?
-4. **Scope and rollout:** Which small set of built-in tools is best for initial testing? Additional built-in tools and screenshot support can follow later.
+1. **Agent access and approvals:** How should MCP hints be assigned to built-in tools and script execution, including sensitive reads? AI-guided approval may be considered later; no approach has been selected.
+2. **Policy details:** How should script listing and execution interact with connection-file permissions and whole-section overrides?
+3. **Definitions and sharing:** Should sharing script definitions be supported later, and how should users review them?
+4. **Scope and rollout:** Which additional built-in tools, including registry access, should be prioritized? Screenshot support can follow later.
 
 ### Execution and user experience
 
 5. **Inputs and results:** Which parameter types, PowerShell metadata and validation rules should scripts support? How should rediscovery report conflicts or unsupported metadata? How should large text results and errors be presented?
-6. **Group execution:** How should cancellation and incomplete per-server outcomes be presented alongside the group summary?
-7. **Script transports:** How should the runner select among compatible configured transports, locate remote interpreters and determine target compatibility?
-8. **RDP screenshots (deferred):** How should users or agents identify the session to capture, including one not hosted by YACMan? What permissions and prerequisites are needed, and what happens if a session is disconnected, minimized, locked or covered? How do approval presets apply to captures?
-9. **Client access:** How should multiple YACMan instances be distinguished? Per-client identity and authorization remain future design questions.
-10. **Visibility and history:** What information should users see while actions run and afterward? Which calls and fields should be logged, should manual executions be included, and what retention and sensitive-data protections should apply once disk logging is implemented?
-11. **Availability and safety:** What limits are needed for running time, output size and concurrent requests? How should user approval, cancellation, connection failures and remote operations that continue after cancellation be reported?
+6. **Script transports:** How should the runner select among compatible configured transports, locate remote interpreters and determine target compatibility?
+7. **RDP screenshots (deferred):** How should users or agents identify the session to capture, including one not hosted by YACMan? What permissions and prerequisites are needed, and what happens if a session is disconnected, minimized, locked or covered? How do approval presets apply to captures?
+8. **Client access:** How should multiple YACMan instances be distinguished? Per-client identity and authorization remain future design questions.
+9. **Visibility and history:** What information should users see while actions run and afterward? Which calls and fields should be logged, should manual executions be included, and what retention and sensitive-data protections should apply once disk logging is implemented?
+10. **Availability and safety:** What limits are needed for running time, output size and concurrent requests? How should user approval, cancellation, connection failures and remote operations that continue after cancellation be reported?
 
 ## 5. Initial technical design proposal
 
@@ -93,9 +91,9 @@ The following is a proposal to review, not an implementation commitment. Focus f
 
 ### 5.2 Components and action model
 
-Propose an application-independent action layer with stable IDs for built-in and custom definitions. A definition contains a name, description, one language and body, typed parameter definitions, MCP hints, and separate app and agent enablement. Built-ins are immutable definitions with editable local availability; custom definitions are editable. MCP approval is configured globally rather than per action. Treat tree discovery as a built-in operation using the same catalog and authorization interface even though it needs application state rather than a remote script and cannot be disabled by target allowlists.
+When script support is added, use an application-independent script library with stable script IDs. A script definition contains a name, description, one language and body, typed parameter definitions, and separate app and MCP availability. Built-in scripts are immutable definitions with editable local availability; user-defined scripts are editable. Expose dedicated MCP tools to list available scripts and execute a selected script, rather than exposing every script as a custom MCP tool. MCP approval is configured globally rather than per script. Keep connection-tree discovery as a built-in operation using the same authorization boundary even though it needs application state rather than a remote script and cannot be disabled by target allowlists.
 
-An action request carries the caller channel, action ID, target server or group, and validated parameter values. It produces text and explicit per-server outcomes, including success, failure, skipped, cancelled and not started; group responses include a summary. Keep an audit interface at the shared boundary with an explicit fake implementation initially; it does not persist records.
+A script-execution request carries the caller channel, script ID, exactly one target server, and validated parameter values. It returns text and an explicit outcome for that server, including success, failure, cancelled or not started. Keep an audit interface at the shared boundary with an explicit fake implementation initially; it does not persist records.
 
 The app composes the action service, workspace, session state, credential and trust services, remote runners and UI. The MCP adapter exposes the catalog and delegates requests to the same service; it must not bypass policy. Marshal access to UI-owned state and prompts to the UI thread, and do not hold workspace locks while waiting for approval or remote work.
 
@@ -106,7 +104,7 @@ The app composes the action service, workspace, session state, credential and tr
 - Pass PowerShell parameters through the existing named-parameter mechanism when using remoting. SSH requires a separate noninteractive execution path: define a fixed, tested argument/data protocol that keeps user inputs as data rather than interpolating them into shell source. Validate values before execution and reject unsupported combinations. Do not send secrets as command-line arguments or log them.
 - Resolve the configured server identity, credentials and protocol settings at invocation time. Reuse existing SSH host-key verification and credential handling, including file-level trust precedence; reject an unknown or changed key until the existing approval workflow completes. Do not silently relax WSMan certificate validation or fall back to another identity. When an agent action needs an unsaved credential or SSH host-key approval, show the existing prompt in YACMan; cancellation or rejection stops the affected action and is reported to the agent. Do not request passwords through MCP form elicitation. Prompt concurrency and lifecycle remain to be designed.
 - Establish a compatible transport before starting the action; do not retry once execution may have begun. For now, PowerShell-specific tools reject SSH entries, and other tools detect the OS only when their implementation needs it. File tools use PowerShell remoting for RDP entries and SFTP for SSH entries without OS detection. Configuring SSH for scripting on an RDP entry is a possible future enhancement, not an implicit fallback.
-- Set bounded concurrency, execution time and output limits; report truncation and per-server failures. Cancellation is best effort, may not terminate a remote process, and never implies rollback. Do not automatically retry uncertain state-changing operations.
+- Set bounded execution time and output limits; report truncation and operation failures clearly. Cancellation is best effort, may not terminate a remote process, and never implies rollback. Do not automatically retry uncertain state-changing operations.
 
 ### 5.4 Policy, approval and tree discovery
 
@@ -118,14 +116,14 @@ MCP tool-call approval is configured globally in Settings > Options > MCP, separ
 | --- | --- |
 | **Approve every call** (default) | Every tool call, including connection-tree discovery. |
 | **Approve changes** | Every tool not explicitly marked read-only by its MCP hint; a missing or uncertain hint requires approval. |
-| **Approve commands and scripts** | Only `run_command` currently requires approval; future script tools must be explicitly added to this mode. Other enabled tools do not require approval, even if they change data. |
+| **Approve commands and scripts** | Only `run_command` currently requires approval; the future script-execution tool must be explicitly added to this mode. Other enabled tools do not require approval, even if they change data. |
 | **No approval** | YACMan requests no manual approval for tool calls. |
 
 Connection-tree discovery, file listing and reading, and event-log listing and reading are read-only; `edit_file`, `copy_file_from_server`, `copy_file_to_server` and `run_command` are not. **Approve changes** requires approval for all four; **Approve commands and scripts** requires approval for `run_command` but not file editing, copying or other unlisted tools. Read-only calls can still disclose sensitive data. MCP `openWorldHint` describes interaction with an external system, not arbitrary command execution, and must not be used as its proxy.
 
-AI-guided approval is deferred. A future design may use a configured LLM provider or a local model; no integration approach has been selected. Any such design must consider privacy, model errors, untrusted inputs and manual-approval fallback.
+AI-guided approval may be considered later; no integration approach has been selected. Any future design must consider privacy, model errors, untrusted inputs and manual-approval fallback.
 
-For a group invocation, expand the current tree recursively, including temporary entries; resolve action availability and permission per server. Exclude denied or incompatible entries and report them separately. Freeze the permitted target identities, action definition including script content, input and approval requirements before requesting a single approval if any permitted target requires it; show the action, inputs and permitted targets and execute the captured definition. If configuration or group membership changes while approval is pending, revalidate immediately before execution and reject or request a new approval rather than expanding or changing the approved operation. A declined, cancelled, failed or unavailable elicitation must not execute any part of a group request requiring approval. Handle the all-skipped case without asking for approval.
+Each remote action call targets exactly one server. When script execution is added, bind approval to the selected server, script definition/content, inputs and effective permissions. If configuration or the script changes while approval is pending, revalidate before execution and reject or request fresh approval rather than changing the approved operation. A declined, cancelled, failed or unavailable elicitation must not execute the script.
 
 The connection-tree discovery tool is always enabled; it does not depend on a target's action allowlist. Show MCP-visible files, groups and servers, including empty files and groups, regardless of available action tools. Include the names and IDs of hidden ancestors needed to locate visible descendants, but do not expose hidden siblings or descendants. Include connection state and active session types, without credentials. Recheck visibility and action permissions on invocation; discovery is not a grant.
 
@@ -163,29 +161,26 @@ Assume clients support MCP form elicitation; do not perform client compatibility
 
 ### 5.6 Storage, lifecycle and trust
 
-Store custom scripts in a local per-user library under `%LOCALAPPDATA%\YACMan\Scripts`, with a directory per stable script ID. Each directory contains `script.ps1` or `script.sh` and a separate `definition.json` for its name, description, parameters, MCP hints and app/agent enablement. Script bodies are not embedded in existing connection JSON. Built-in definitions ship with YACMan and cannot be changed or removed; store their configurable settings separately. File, group and server allowlists refer to stable tool IDs rather than copying script bodies. Sharing definitions in connection files remains a future design question.
+When script support is implemented, store scripts in a local per-user library under `%LOCALAPPDATA%\YACMan\Scripts`, with a directory per stable script ID. Each directory contains `script.ps1` or `script.sh` and a separate `definition.json` for its name, description, parameters and app/MCP availability. Script bodies are not embedded in existing connection JSON. Built-in definitions ship with YACMan and cannot be changed or removed; store their configurable settings separately. The MCP list and execute tools refer to stable script IDs rather than exposing each script as an individual custom tool. Sharing definitions in connection files remains a future design question.
 
-Users manage scripts through YACMan. Do not advertise external editing or add file watching, external change detection or other special handling for edits made outside the app. For an approved invocation, execute the script content captured as part of the action request, rather than reopening the file after approval.
+When script support is added, users will manage scripts through YACMan and the MCP interface will provide dedicated tools to list scripts and execute a selected script. Do not advertise external editing or add file watching, external change detection or other special handling for edits made outside the app. For an approved execution, use the script content captured as part of the request, rather than reopening the file after approval.
 
 Existing files should gain no agent access by default; version any new settings sections and preserve existing save/discard behavior. Missing actions or newer formats must be surfaced rather than silently granting access.
 
 MCP visibility and tool permissions in opened connection files are trusted; there is no separate local file-trust gate. The global MCP enablement, client authorization and approval mode still apply. Permission changes while an action awaits approval must invalidate or recheck the request. Custom script definitions and their sharing are deferred.
 
-### 5.7 Proposed implementation phases
+### 5.7 Implementation status and remaining scope
 
-1. **MCP host foundation (implemented):** persist explicit enablement and port; run an in-process loopback Streamable HTTP host with OAuth-style client approval and settings controls in the Options dialog's MCP tab. MCP-specific application UI and service types live under `src/YACMan.App/Mcp`.
-2. **File/group/server access policy (implemented foundation):** persist and edit whole-section MCP visibility and action-tool allowlists on files, groups and entries. Existing built-in action tools can be selected; no per-file/group/server approval settings are added.
-3. **Core and policy:** add definitions, static parameter discovery, schema validation, target expansion, global approval modes and per-target results.
-4. **Remote execution:** extend plans and build noninteractive runners for PowerShell remoting and SSH, reusing credential and host-trust paths, with bounded output, cancellation and no automatic retry after execution starts.
-5. **Application and MCP integration:** add definition editing, enablement and effective-policy visibility, group execution/results, tree filtering, elicitation and the fake audit hook. Preserve existing context-menu behavior.
-6. **Initial working flows:** provide a small set of built-ins, including tree discovery and a remote read, plus custom scripts and state-changing action support. Handle disconnected servers, nested groups, skipped targets and mixed results.
+The following planned MCP foundation and initial tool work is implemented:
 
-Defer screenshot providers and their feasibility work until after core MCP functionality is working. Persistent audit logging and custom script sharing also remain future work.
+- **Host and authorization:** optional in-process loopback Streamable HTTP server, OAuth-style client approval, persisted enablement/port, and Options controls.
+- **Access and approval policy:** file/group/server visibility and action-tool allowlists, global tool enablement, and the four global approval modes.
+- **Discovery and built-in tools:** connection-tree discovery; event-log list/read; remote file list/read/edit; copy files in either direction; and `run_command` on one server. Remote operations use the configured PowerShell-remoting or SSH path as applicable, with bounded operations and approval/input binding where required.
 
-## 6. Details to resolve during implementation
+Remote MCP actions remain limited to one server per call. Registry access and user-defined scripts are planned for later; script support will use dedicated tools to list scripts and execute a selected script, not a separate custom tool per script. AI-guided approval may be considered later but is not currently planned for implementation. Screenshots remain deferred. Persistent audit logging and script sharing also remain future work.
 
-Proceed with the initial implementation using the agreed behavior above. Resolve implementation details as they arise; do not hold up the work for decisions that can be made safely in the implementation. Surface consequential product changes or blockers for discussion.
+## 6. Remaining validation and future scope
 
-- Verify that target clients accept the preconfigured client ID and loopback HTTP authorization. Assume clients support elicitation; do not require client verification of it.
-- Determine transport settings, target OS/interpreter compatibility and concurrent credential or host-trust prompt handling.
-- Select a small initial set of built-ins, finite limits and supported parameter metadata. Defer additional tools and screenshot support.
+Before broad release, validate the documented OAuth/loopback and elicitation flow with the MCP clients YACMan intends to support, and publish any client limitations. The current tool inventory and its one-server-per-call scope are described above and in the user guide.
+
+Future work may add registry access and script listing/execution tools. AI-guided approval, audit logging, script sharing and screenshots may be considered separately; none is a prerequisite for the current experimental tool set.
