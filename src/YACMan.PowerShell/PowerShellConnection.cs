@@ -71,6 +71,7 @@ public sealed class PowerShellConnection : IAsyncDisposable
         }
     }
 
+    internal bool IsUsable => runspace.RunspaceStateInfo.State == RunspaceState.Opened;
     internal void SetHostOutput(Action<string>? write) => host?.SetOutput(write);
     internal void SetHostSize(int columns, int rows) => host?.Resize(columns, rows);
 

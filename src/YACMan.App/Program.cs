@@ -34,6 +34,16 @@ internal static class Program
             return;
         }
         Application.SetDefaultVisualStylesMode(workspace.UseModernVisualStyles ? VisualStylesMode.Net11 : VisualStylesMode.Classic);
-        Application.Run(new MainForm(args, workspace, secrets));
+        Application.Run(new MainForm(StartupOptions.Parse(args), workspace, secrets));
+    }
+}
+
+internal sealed record StartupOptions(string[] Files, bool McpAvailable)
+{
+    public static StartupOptions Parse(string[] args)
+    {
+        const string switchName = "--enable-mcp";
+        return new([.. args.Where(arg => !string.Equals(arg, switchName, StringComparison.OrdinalIgnoreCase))],
+            args.Any(arg => string.Equals(arg, switchName, StringComparison.OrdinalIgnoreCase)));
     }
 }

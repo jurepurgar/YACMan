@@ -1,4 +1,6 @@
+using YACMan.App.Mcp;
 using YACMan.Core.ConnectionTree;
+using YACMan.Core.Storage;
 
 namespace YACMan.App;
 
@@ -7,6 +9,7 @@ internal sealed class OptionsDialog : Form
     private readonly ComboBox sortOrder = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox useModernVisualStyles = new() { AutoSize = true, Text = "Use modern visual styles (restart required)" };
     private readonly CheckBox showSessionTabs = new() { AutoSize = true, Text = "Show session tabs" };
+    private readonly McpServerOptionsPage? mcpOptions;
     private readonly PictureBox connectedRdpPreview = CreatePreview("Active RDP icon color preview");
     private readonly PictureBox connectedSshPreview = CreatePreview("Active SSH icon color preview");
     private readonly PictureBox disconnectedRdpPreview = CreatePreview("Inactive RDP icon color preview");
@@ -57,13 +60,17 @@ internal sealed class OptionsDialog : Form
     private int? disconnectedIconColorArgb;
 
     public OptionsDialog(ServerSortOrder current, int? connectedIconColorArgb, int? disconnectedIconColorArgb,
-        bool useModernVisualStyles, bool showSessionTabs)
+        bool useModernVisualStyles, bool showSessionTabs, WorkspaceSession workspace, McpServerService mcpServer)
     {
         Text = "Options";
         this.connectedIconColorArgb = connectedIconColorArgb;
         this.disconnectedIconColorArgb = disconnectedIconColorArgb;
         this.useModernVisualStyles.Checked = useModernVisualStyles;
         this.showSessionTabs.Checked = showSessionTabs;
+        if (mcpServer.IsAvailable)
+        {
+            mcpOptions = new(workspace, mcpServer);
+        }
         sortOrder.Items.AddRange(["Name", "Status (connected first)"]);
         sortOrder.SelectedIndex = current switch
         {
@@ -89,7 +96,12 @@ internal sealed class OptionsDialog : Form
         TabControl tabs = new();
         tabs.TabPages.Add(DialogLayout.Page("Tree", treeFields));
         tabs.TabPages.Add(DialogLayout.Page("Appearance", appearanceFields));
+        if (mcpOptions is not null)
+        {
+            tabs.TabPages.Add(DialogLayout.Page("MCP", mcpOptions));
+        }
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
+        ClientSize = new Size(770, ClientSize.Height);
     }
 
     public ServerSortOrder ServerSortOrder { get; private set; }
@@ -97,6 +109,15 @@ internal sealed class OptionsDialog : Form
     public int? DisconnectedIconColorArgb => disconnectedIconColorArgb;
     public bool UseModernVisualStyles => useModernVisualStyles.Checked;
     public bool ShowSessionTabs => showSessionTabs.Checked;
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (mcpOptions?.IsBusy == true)
+        {
+            e.Cancel = true;
+        }
+        base.OnFormClosing(e);
+    }
 
     private static PictureBox CreatePreview(string accessibleName) => new()
     {
@@ -200,8 +221,13 @@ internal sealed class OptionsDialog : Form
         image?.Dispose();
     }
 
-    private void Confirm_Click(object? sender, EventArgs e)
+    private async void Confirm_Click(object? sender, EventArgs e)
     {
+        if (mcpOptions is not null && (mcpOptions.IsBusy || !await mcpOptions.ApplyPendingSettingsAsync()))
+        {
+            return;
+        }
+
         ServerSortOrder = sortOrder.SelectedIndex switch
         {
             0 => ServerSortOrder.Name,

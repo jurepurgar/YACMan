@@ -1,3 +1,4 @@
+using YACMan.Core.ConnectionSettings.Mcp;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.Secrets;
 
@@ -27,6 +28,10 @@ public sealed class ConnectionWorkspace
             }
         }
         GlobalDefaults = globalDefaults ?? SettingsOverrides.Empty;
+        if (GlobalDefaults.GetSection<McpAccessSettings>() is not null)
+        {
+            throw new ArgumentException("MCP visibility and tool access are configured on files, groups and servers, not global defaults.", nameof(globalDefaults));
+        }
         if (GlobalDefaults.Credentials?.DirectSecret is { FileId: not null } ||
             GlobalDefaults.GetSection<RdpGatewaySettings>()?.DirectSecret is { FileId: not null })
         {

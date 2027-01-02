@@ -27,7 +27,8 @@ public static class PowerShellScriptExecutor
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(definition);
         PSCommand command = new();
-        command.AddScript(definition.Script);
+        // A local scope keeps script variables from leaking into later calls on a reused connection.
+        command.AddScript(definition.Script, useLocalScope: true);
         if (parameters is not null)
         {
             foreach (KeyValuePair<string, object?> parameter in parameters)

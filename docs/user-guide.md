@@ -20,11 +20,43 @@ The MSI creates a Start menu shortcut and registers YACMan as an **Open with** c
 
 The portable executable extracts files under `%TEMP%\.net` on startup, or under `DOTNET_BUNDLE_EXTRACT_BASE_DIR` when configured. The extraction directory must not be writable by other users or services with different privileges. Settings and remembered session data remain under `%LOCALAPPDATA%\YACMan`, not next to the executable.
 
+YACMan reads version 1 application and connection files and saves them in the version 2 format. Older YACMan releases cannot open files after they are saved in version 2; keep a backup if you may need to return to an older release.
+
 Use **Help > Online documentation** to open this guide, or **Help > About YACMan** to see the application version and license.
 
 In **Settings > Options > Appearance**, choose icon colors or opt in to modern visual styles. Visual style changes take effect after restarting YACMan; the classic appearance is the default. Enable **Show session tabs** to display a strip for switching between open sessions; it is off by default. Session tabs use the same icons and colors as the connection tree, which remains available for navigation.
 
 YACMan checks GitHub for a newer stable release at startup and offers to open its release page. Use **Help > Check for updates** to check manually. GitHub receives the request when a check is performed; no update is downloaded or installed automatically. Microsoft Store installations do not check GitHub for updates; use Microsoft Store to update them instead. A manual check reports network or other errors, while an automatic check leaves the application usable if the check fails.
+
+## Connect MCP clients
+
+MCP is experimental. Start YACMan with `--enable-mcp` to make the MCP server available for that launch. For example, in PowerShell, replace the path with the location of your executable:
+
+```powershell
+& "C:\path\to\YACMan.exe" --enable-mcp
+```
+
+Then enable the server in **Settings > Options > MCP** and add the shown endpoint to your MCP client as an HTTP server. If the client asks for an OAuth client ID, enter `yacman`. There is no client secret. The switch is required on every launch; without it, the server cannot start even if it was previously enabled. Its saved settings are retained for the next launch with the switch.
+
+When the client connects, it opens a browser page showing a verification code, and YACMan asks you to allow the connection. Allow it only if you started the connection and the codes match; **Deny** is the default. Access lasts for eight hours and also ends when the server stops or YACMan exits, after which the client must be approved again. Restart YACMan to disconnect all approved clients.
+
+The client must use an `http://127.0.0.1` redirect address with a port of 1024 or higher. The connection uses unencrypted HTTP on the loopback interface only; clients that require HTTPS for OAuth cannot connect. Allowing a client grants it the tools and servers made available to MCP, subject to the tool approval mode below.
+
+## MCP tool approval
+
+In **Settings > Options > MCP**, global tool permissions initially enable only read-only tools. Tools that edit or copy files or run commands are disabled until you explicitly enable each one and accept its warning. Copying from a server can replace a local file, so it is not enabled by default. Review every agent-generated command before allowing it to run; select an approval mode that requires command approval to do so. Tool selections are saved on OK and discarded on Cancel.
+
+An action tool must be enabled globally and allowed by the server's effective file, group or server MCP access settings. Those settings inherit or override the whole section; an override can change a parent's choices but cannot bypass a global restriction. A globally disabled tool's local selection is locked and retained; if checked, it takes effect again when the tool is re-enabled globally, subject to visibility and approval. Connection-tree discovery is always enabled, although it remains subject to the selected approval mode and MCP visibility settings. Hover over a tool in the settings lists to see what it does.
+
+In **Settings > Options > MCP**, choose a global tool approval mode. **Approve every call** is the default. **Approve changes** skips YACMan approval only for tools marked read-only. **Approve commands and scripts** currently requires approval only for `run_command`, not file editing, copying or other tools. **No approval** does not request YACMan approval for tool calls. The MCP client may request its own approval. Changes to this selection are saved on OK and discarded on Cancel.
+
+Read-only tools can disclose sensitive information. File editing and copying can change existing local or remote files without a prompt in less restrictive modes. File, group and server visibility and tool allowlists remain in effect regardless of the approval mode. AI-guided approval and custom scripts are not yet available.
+
+Enable `edit_file` separately in a file, group or server's MCP allowlist to allow an agent to replace one exact, unique text match. Files and edited results are limited to 1 MiB; UTF-8 and BOM-marked UTF-16/UTF-32 are supported. SSH edits write in place to retain existing metadata, so an interrupted edit can leave a partially changed file. Concurrent changes are checked before writing but may still race with an edit. `read_file` retains its line-range inputs and returns complete lines and their original line endings, subject to a response-size limit.
+
+Enable `copy_file_from_server` or `copy_file_to_server` separately in a file, group or server's MCP allowlist to allow copying in that direction. Local paths refer to the computer running YACMan, not necessarily the MCP client. Copies replace existing destinations and have a five-minute timeout. SSH uploads require the SFTP POSIX rename extension. A failed or cancelled upload may leave a temporary remote file; if the connection fails during replacement, the destination's final state may be uncertain.
+
+Enable `run_command` in a file, group or server's MCP allowlist to let agents execute commands on that server. RDP entries use PowerShell remoting; SSH entries use the server's SSH shell. Commands can change remote data and run with the server's configured credentials. Each call targets one server and has a two-minute timeout. SSH results include stdout, stderr and the server-reported exit status or signal; PowerShell results include formatted output, error records and the last native process exit code when available. That code does not establish whether an entire script succeeded. Output is limited, and a timeout, cancellation or output-limit error does not guarantee that the remote command stopped or that changes were rolled back.
 
 ## Organize connections
 

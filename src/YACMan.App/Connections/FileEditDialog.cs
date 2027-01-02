@@ -1,5 +1,6 @@
 using YACMan.Abstractions.Secrets;
 using YACMan.App.Credentials;
+using YACMan.App.Mcp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 
@@ -12,10 +13,11 @@ internal sealed class FileEditDialog : Form
     private readonly RdpSettingsEditor rdp;
     private readonly SshSettingsEditor ssh;
     private readonly PowerShellSettingsEditor powerShell;
+    private readonly McpAccessSettingsEditor? mcpAccess;
     private readonly SecretProtectionEditor secretProtection;
     private readonly SettingsOverrides original;
 
-    public FileEditDialog(ProfileEditingService service, ConnectionDocument file)
+    public FileEditDialog(ProfileEditingService service, ConnectionDocument file, bool mcpAvailable)
     {
         Text = "Edit file";
         original = file.Overrides;
@@ -26,6 +28,10 @@ internal sealed class FileEditDialog : Form
         rdp = new(context, original, service.Secrets);
         ssh = new(context, original);
         powerShell = new(context, original);
+        if (mcpAvailable)
+        {
+            mcpAccess = new(context, original);
+        }
         nameBox.Text = file.Name;
         TableLayoutPanel identity = DialogLayout.Fields();
         DialogLayout.AddRow(identity, "&Name:", nameBox);
@@ -34,6 +40,10 @@ internal sealed class FileEditDialog : Form
         tabs.TabPages.Add(DialogLayout.Page("RDP settings", rdp));
         tabs.TabPages.Add(DialogLayout.Page("SSH settings", ssh));
         tabs.TabPages.Add(DialogLayout.Page("PowerShell remoting", powerShell));
+        if (mcpAccess is not null)
+        {
+            tabs.TabPages.Add(DialogLayout.Page("MCP access", mcpAccess));
+        }
         tabs.TabPages.Add(DialogLayout.Page("Secret protection", secretProtection));
         DialogLayout.Initialize(this, tabs, identity, Confirm_Click);
     }
@@ -52,6 +62,10 @@ internal sealed class FileEditDialog : Form
         try
         {
             SettingsOverrides sections = powerShell.Apply(ssh.Apply(rdp.Apply(secretProtection.Apply(original), original.Credentials)));
+            if (mcpAccess is not null)
+            {
+                sections = mcpAccess.Apply(sections);
+            }
             (ProfileSelection? selection, ProtectedSecret? secret) = credentials.Read("File credentials");
             ResultOverrides = Equals(selection, sections.Credentials) ? sections : new(sections.Sections, selection);
             NewSecrets = [.. new[] { secret, rdp.NewSecret }.OfType<ProtectedSecret>()];

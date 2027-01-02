@@ -10,6 +10,7 @@ internal sealed class ProfileEditingService(WorkspaceSession session, SecretStor
 {
     public ConnectionWorkspace Workspace => session.Workspace;
     public SecretStore Secrets => secrets;
+    public IReadOnlyList<string> McpAllowedTools => session.McpAllowedTools;
     public event Action<ProfileReference>? ProfileChanged;
 
     public ConnectionDocument CurrentDocument(Guid fileId) => session.Files.FirstOrDefault(file => file.Document.Id == fileId)?.Document

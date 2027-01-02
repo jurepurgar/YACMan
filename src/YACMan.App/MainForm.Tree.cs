@@ -117,7 +117,8 @@ public partial class MainForm
             return;
         }
         TreeSelection moved = new(destination.FileId, destination.GroupId, source.EntryId);
-        if (groupReconnectEntries.Contains(source) || !sessionManager.CanMove(source, moved) || pendingPowerShellOperations.Contains(source) ||
+        if (groupReconnectEntries.Contains(source) || !sessionManager.CanMove(source, moved) ||
+
             powerShellSessions.ContainsKey(moved) || sshChildSessions.ContainsKey(moved) ||
             (sshChildSessions.TryGetValue(source, out List<SshChildSessionState>? sshSessions) &&
                 sshSessions.Any(state => state.Connecting || state.Removing || !state.Manager.CanMove(source, moved))) ||
@@ -311,7 +312,7 @@ public partial class MainForm
         sshSessionItem.Visible = sshSessionAsItem.Visible = sshSessionAvailable;
         sshSessionItem.Enabled = sshSessionAsItem.Enabled = sshSessionAvailable && workspace is not null && secrets is not null;
         listSessionsItem.Visible = remotingAvailable;
-        listSessionsItem.Enabled = remotingAvailable && !HasPendingPowerShellOperation(selection);
+        listSessionsItem.Enabled = remotingAvailable;
         logoffSessionItem.Visible = remotingAvailable;
         logoffSessionItem.Enabled = listSessionsItem.Enabled;
         disconnectItem.Visible = isEntry;
@@ -517,7 +518,7 @@ public partial class MainForm
             return;
         }
         ConnectionGroup group = file.Document.FindGroup(groupId);
-        TreeSelection[] entries = GetGroupEntries(selection.FileId, group).Where(HasConnectedRdpSession).ToArray();
+        TreeSelection[] entries = [.. GetGroupEntries(selection.FileId, group).Where(HasConnectedRdpSession)];
         if (entries.Length == 0 || MessageBox.Show(this,
             $"Log off the active RDP sessions for the configured users on {entries.Length} connected server(s) in '{group.Name}'? Unsaved work may be lost.",
             "Confirm group logoff", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -532,14 +533,7 @@ public partial class MainForm
             {
                 if (FindEntryNode(entry) is not null && HasConnectedRdpSession(entry))
                 {
-                    if (HasPendingPowerShellOperation(entry))
-                    {
-                        errors.Add($"{GetServerName(entry)}: wait for the pending PowerShell operation before logging off.");
-                    }
-                    else
-                    {
-                        await LogOffPowerShellSessionAsync(entry, confirm: false, requireConnected: true, reportError: errors.Add);
-                    }
+                    await LogOffPowerShellSessionAsync(entry, confirm: false, requireConnected: true, reportError: errors.Add);
                 }
             });
             if (errors.Count > 0)
@@ -823,7 +817,7 @@ public partial class MainForm
             return;
         }
 
-        using GroupEditDialog dialog = new(profileEditing, file.Document.Id, parentGroupId: selection.GroupId);
+        using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer?.IsAvailable == true, parentGroupId: selection.GroupId);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -843,7 +837,7 @@ public partial class MainForm
             return;
         }
 
-        using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId);
+        using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId, mcpServer?.IsAvailable == true);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -865,7 +859,7 @@ public partial class MainForm
 
         if (selection.GroupId is not { } groupId)
         {
-            using FileEditDialog dialog = new(profileEditing, file.Document);
+            using FileEditDialog dialog = new(profileEditing, file.Document, mcpServer?.IsAvailable == true);
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -877,7 +871,7 @@ public partial class MainForm
         ConnectionGroup group = file.Document.FindGroup(groupId);
         if (selection.EntryId is not { } entryId)
         {
-            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, group, file.Document.GetParentGroupId(groupId));
+            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer?.IsAvailable == true, group, file.Document.GetParentGroupId(groupId));
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -887,7 +881,7 @@ public partial class MainForm
             return;
         }
         ConnectionEntry entry = group.Entries.First(item => item.Id == entryId);
-        using ConnectionEditDialog editor = new(profileEditing, file.Document.Id, groupId, entry);
+        using ConnectionEditDialog editor = new(profileEditing, file.Document.Id, groupId, mcpServer?.IsAvailable == true, entry);
         if (editor.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -933,7 +927,7 @@ public partial class MainForm
     {
         HashSet<Guid> groupIds = [.. DescendantGroups(group).Select(item => item.Id)];
         return sessionManager.Selections.Concat(sessionManager.PendingOperations).Concat(powerShellSessions.Keys)
-            .Concat(sshChildSessions.Keys).Concat(pendingPowerShellOperations).Concat(quickConnectEntries.Keys).Concat(groupReconnectEntries)
+            .Concat(sshChildSessions.Keys).Concat(quickConnectEntries.Keys).Concat(groupReconnectEntries)
             .Any(active => active.FileId == selection.FileId && active.GroupId is { } activeGroup &&
                 (selection.EntryId is null ? groupIds.Contains(activeGroup) : active.EntryId == selection.EntryId));
     }

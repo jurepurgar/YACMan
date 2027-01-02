@@ -21,7 +21,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+    <InternalsVisibleTo Include="YACMan.App.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <EmbeddedResource Update="MainForm.Tree.resx" ManifestResourceName="YACMan.App.MainForm.Tree" />
+    <EmbeddedResource Update="MainForm.Mcp.resx" ManifestResourceName="YACMan.App.MainForm.Mcp" />
     <EmbeddedResource Update="MainForm.Ssh.resx" ManifestResourceName="YACMan.App.MainForm.Ssh" />
     <EmbeddedResource Update="MainForm.Sessions.resx" ManifestResourceName="YACMan.App.MainForm.Sessions" />
     <EmbeddedResource Update="MainForm.SessionTabs.resx" ManifestResourceName="YACMan.App.MainForm.SessionTabs" />

@@ -7,9 +7,12 @@ namespace YACMan.App.Credentials;
 internal sealed class SecretPromptDialog : Form
 {
     private readonly TextBox password = new() { UseSystemPasswordChar = true, Dock = DockStyle.Fill };
+    private readonly System.Windows.Forms.Timer cancellationTimer = new() { Interval = 500 };
+    private readonly CancellationToken cancellationToken;
 
-    public SecretPromptDialog(SecretPrompt prompt)
+    public SecretPromptDialog(SecretPrompt prompt, CancellationToken cancellationToken)
     {
+        this.cancellationToken = cancellationToken;
         bool gatewayToken = prompt.Secret.Kind == SecretKind.GatewayToken;
         bool keyPassphrase = prompt.Secret.Kind == SecretKind.SshKeyFile;
         string secretName = gatewayToken ? "access token" : keyPassphrase ? "SSH key passphrase" : "password";
@@ -55,6 +58,8 @@ internal sealed class SecretPromptDialog : Form
         AcceptButton = ok;
         CancelButton = cancel;
         ActiveControl = password;
+        cancellationTimer.Tick += CancellationTimer_Tick;
+        cancellationTimer.Start();
     }
 
     public SecretValue TakePassword()
@@ -64,10 +69,20 @@ internal sealed class SecretPromptDialog : Form
         finally { CryptographicOperations.ZeroMemory(bytes); password.Clear(); }
     }
 
+    private void CancellationTimer_Tick(object? sender, EventArgs e)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            cancellationTimer.Stop();
+            DialogResult = DialogResult.Cancel;
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            cancellationTimer.Dispose();
             password.Clear();
         }
 

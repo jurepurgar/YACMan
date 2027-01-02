@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
+using YACMan.Core.ConnectionSettings.Mcp;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -28,7 +29,7 @@ public sealed class JsonFileStorageTests : IDisposable
         const int disconnectedColor = unchecked((int)0xFF8B5E3C);
         ApplicationData state = new(new(SettingsOverrides.Empty, [], [], serverSortOrder: ServerSortOrder.Status,
             connectedIconColorArgb: connectedColor, disconnectedIconColorArgb: disconnectedColor, useModernVisualStyles: true,
-            showSessionTabs: true), new([]));
+            showSessionTabs: true, mcpEnabled: true, mcpPort: 5099), new([]));
         storage.SaveApplication(path, state);
         GlobalData loaded = storage.LoadApplication(path).Settings;
         Assert.Equal(ServerSortOrder.Status, loaded.ServerSortOrder);
@@ -36,6 +37,8 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Equal(disconnectedColor, loaded.DisconnectedIconColorArgb);
         Assert.True(loaded.UseModernVisualStyles);
         Assert.True(loaded.ShowSessionTabs);
+        Assert.True(loaded.McpEnabled);
+        Assert.Equal(5099, loaded.McpPort);
 
         JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
         node["settings"]!.AsObject().Remove("serverSortOrder");
@@ -43,6 +46,8 @@ public sealed class JsonFileStorageTests : IDisposable
         node["settings"]!.AsObject().Remove("disconnectedIconColorArgb");
         node["settings"]!.AsObject().Remove("useModernVisualStyles");
         node["settings"]!.AsObject().Remove("showSessionTabs");
+        node["settings"]!.AsObject().Remove("mcpEnabled");
+        node["settings"]!.AsObject().Remove("mcpPort");
         File.WriteAllText(path, node.ToJsonString());
         GlobalData defaults = storage.LoadApplication(path).Settings;
         Assert.Equal(ServerSortOrder.Name, defaults.ServerSortOrder);
@@ -50,6 +55,8 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Null(defaults.DisconnectedIconColorArgb);
         Assert.False(defaults.UseModernVisualStyles);
         Assert.False(defaults.ShowSessionTabs);
+        Assert.False(defaults.McpEnabled);
+        Assert.Equal(0, defaults.McpPort);
 
         node["settings"]!["serverSortOrder"] = "Invalid";
         string invalid = node.ToJsonString();
@@ -58,6 +65,72 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Throws<JsonException>(() => storage.SaveApplication(path, state));
         Assert.Equal(invalid, File.ReadAllText(path));
         Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], serverSortOrder: (ServerSortOrder)42));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpPort: 65536));
+    }
+
+    [Theory]
+    [InlineData(McpApprovalMode.ApproveEveryCall)]
+    [InlineData(McpApprovalMode.ApproveChanges)]
+    [InlineData(McpApprovalMode.ApproveCommandsAndScripts)]
+    [InlineData(McpApprovalMode.NoApproval)]
+    public void McpApprovalModeRoundTripsAndDefaultsForOlderFiles(McpApprovalMode mode)
+    {
+        string path = PathFor("approval.json");
+        storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], [], mcpApprovalMode: mode), new([])));
+        Assert.Equal(mode, storage.LoadApplication(path).Settings.McpApprovalMode);
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["settings"]!.AsObject().Remove("mcpApprovalMode");
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Equal(McpApprovalMode.ApproveEveryCall, storage.LoadApplication(path).Settings.McpApprovalMode);
+        node["settings"]!["mcpApprovalMode"] = "Invalid";
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Throws<JsonException>(() => storage.LoadApplication(path));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpApprovalMode: (McpApprovalMode)42));
+    }
+
+    [Fact]
+    public void McpAllowedToolsRoundTripAndLegacySettingsDefaultToReadOnly()
+    {
+        string path = PathFor("mcp-tools.json");
+        string[] allowed = [McpToolIds.ReadFile, McpToolIds.RunCommand];
+        storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], [], mcpAllowedTools: allowed), new([])));
+        Assert.Equal([McpToolIds.ReadConnectionTree, .. allowed], storage.LoadApplication(path).Settings.McpAllowedTools);
+
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["settings"]!.AsObject().Remove("mcpAllowedTools");
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Equal(McpToolIds.ReadOnly, storage.LoadApplication(path).Settings.McpAllowedTools);
+        Assert.DoesNotContain(McpToolIds.CopyFileFromServer, storage.LoadApplication(path).Settings.McpAllowedTools);
+
+        node["settings"]!["mcpAllowedTools"] = JsonSerializer.SerializeToNode(allowed);
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Equal([McpToolIds.ReadConnectionTree, .. allowed], storage.LoadApplication(path).Settings.McpAllowedTools);
+        node["settings"]!["mcpAllowedTools"] = new JsonArray();
+        File.WriteAllText(path, node.ToJsonString());
+        ApplicationData empty = storage.LoadApplication(path);
+        Assert.Equal([McpToolIds.ReadConnectionTree], empty.Settings.McpAllowedTools);
+        storage.SaveApplication(path, empty);
+        Assert.Equal([McpToolIds.ReadConnectionTree], storage.LoadApplication(path).Settings.McpAllowedTools);
+        Assert.Throws<ArgumentException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpAllowedTools: ["duplicate", "duplicate"]));
+    }
+
+    [Fact]
+    public void McpSettingsDefaultToDisabledAndRequirePortWhenEnabled()
+    {
+        string path = PathFor("mcp-settings.json");
+        ApplicationData state = new(new(SettingsOverrides.Empty, [], []), new([]));
+        storage.SaveApplication(path, state);
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.False(node["settings"]!.AsObject().ContainsKey("mcpEnabled"));
+        Assert.False(node["settings"]!.AsObject().ContainsKey("mcpPort"));
+        Assert.False(storage.LoadApplication(path).Settings.McpEnabled);
+        Assert.Equal(0, storage.LoadApplication(path).Settings.McpPort);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpEnabled: true));
+
+        node["settings"]!["mcpEnabled"] = true;
+        node["settings"]!["mcpPort"] = 0;
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Throws<ArgumentOutOfRangeException>(() => storage.LoadApplication(path));
     }
 
     [Theory]
@@ -282,7 +355,6 @@ public sealed class JsonFileStorageTests : IDisposable
             }
             """;
         string input = PathFor("connection-v1.json");
-        string output = PathFor("roundtrip-v1.json");
         File.WriteAllText(input, original);
 
         ConnectionFileData loaded = new JsonFileStorage().LoadConnection(input);
@@ -290,8 +362,11 @@ public sealed class JsonFileStorageTests : IDisposable
         Assert.Equal(["C:", "D:"], loaded.Document.Overrides.GetSection<RdpLocalResourcesSettings>()!.SelectedDrives);
         Assert.Equal(new byte[] { 1, 2, 3 }, Assert.Single(loaded.Secrets).GetCiphertext());
         Assert.Null(Assert.Single(loaded.Document.Groups).Color);
-        storage.SaveConnection(output, loaded);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), JsonNode.Parse(File.ReadAllText(output))));
+        storage.SaveConnection(input, loaded);
+        JsonNode expected = JsonNode.Parse(original)!;
+        expected["version"] = 2;
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(File.ReadAllText(input))));
+        Assert.Equal(loaded.Document.Id, storage.LoadConnection(input).Document.Id);
     }
 
     [Fact]
@@ -309,14 +384,53 @@ public sealed class JsonFileStorageTests : IDisposable
             }
             """;
         string input = PathFor("global-v1.json");
-        string output = PathFor("roundtrip-global-v1.json");
         File.WriteAllText(input, original);
 
         ApplicationData loaded = new JsonFileStorage().LoadApplication(input);
         Assert.Equal(2, loaded.Session.OpenFiles.Count);
         Assert.True(Assert.Single(loaded.Settings.Secrets).IsMemoryOnly);
-        storage.SaveApplication(output, loaded);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), JsonNode.Parse(File.ReadAllText(output))));
+        Assert.False(loaded.Settings.McpEnabled);
+        Assert.Equal(0, loaded.Settings.McpPort);
+        Assert.Equal(McpApprovalMode.ApproveEveryCall, loaded.Settings.McpApprovalMode);
+        storage.SaveApplication(input, loaded);
+        JsonNode expected = JsonNode.Parse(original)!;
+        expected["version"] = 2;
+        expected["settings"]!["mcpAllowedTools"] = JsonSerializer.SerializeToNode(McpToolIds.ReadOnly);
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(File.ReadAllText(input))));
+        Assert.Equal(loaded.Session.OpenFiles, storage.LoadApplication(input).Session.OpenFiles);
+    }
+
+    [Fact]
+    public void VersionOneFilesWithMcpSettingsKeepThemWhenUpgraded()
+    {
+        string applicationPath = PathFor("mcp-application-v1.json");
+        string connectionPath = PathFor("mcp-connection-v1.json");
+        ApplicationData application = new(new(SettingsOverrides.Empty, [], [], mcpEnabled: true, mcpPort: 5099,
+            mcpApprovalMode: McpApprovalMode.ApproveChanges), new([]));
+        ConnectionDocument document = new(Guid.NewGuid(), "File", [], new([new McpAccessSettings(true, [McpToolIds.RunCommand])]));
+        storage.SaveApplication(applicationPath, application);
+        storage.SaveConnection(connectionPath, new(document, []));
+        foreach (string path in new[] { applicationPath, connectionPath })
+        {
+            JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+            node["version"] = 1;
+            File.WriteAllText(path, node.ToJsonString());
+        }
+
+        ApplicationData loadedApplication = storage.LoadApplication(applicationPath);
+        ConnectionFileData loadedConnection = storage.LoadConnection(connectionPath);
+        storage.SaveApplication(applicationPath, loadedApplication);
+        storage.SaveConnection(connectionPath, loadedConnection);
+
+        Assert.Equal(2, JsonNode.Parse(File.ReadAllText(applicationPath))!["version"]!.GetValue<int>());
+        Assert.Equal(2, JsonNode.Parse(File.ReadAllText(connectionPath))!["version"]!.GetValue<int>());
+        GlobalData settings = storage.LoadApplication(applicationPath).Settings;
+        Assert.True(settings.McpEnabled);
+        Assert.Equal(5099, settings.McpPort);
+        Assert.Equal(McpApprovalMode.ApproveChanges, settings.McpApprovalMode);
+        McpAccessSettings access = storage.LoadConnection(connectionPath).Document.Overrides.GetSection<McpAccessSettings>()!;
+        Assert.True(access.McpVisible);
+        Assert.Equal([McpToolIds.RunCommand], access.AllowedToolIds);
     }
 
     [Fact]
@@ -476,8 +590,8 @@ public sealed class JsonFileStorageTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, 2)]
-    [InlineData(false, 2)]
+    [InlineData(true, 3)]
+    [InlineData(false, 3)]
     [InlineData(true, 999)]
     [InlineData(false, 999)]
     public void NewerVersionCannotBeOpenedOrOverwritten(bool connection, int version)

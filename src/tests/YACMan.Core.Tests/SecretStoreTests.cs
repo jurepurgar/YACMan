@@ -63,7 +63,7 @@ public class SecretStoreTests
         {
             SecretReference reference = Reference();
             store.Add(new(reference, SecretKind.GatewayToken, "Gateway"));
-            byte[] expected = Enumerable.Range(0, length).Select(static value => (byte)value).ToArray();
+            byte[] expected = [.. Enumerable.Range(0, length).Select(static value => (byte)value)];
             using SecretValue? first = await store.ResolveAsync(reference,
                 (request, token) => ValueTask.FromResult<SecretValue?>(new SecretValue(expected)), TestContext.Current.CancellationToken);
             using SecretValue? second = await store.ResolveAsync(reference, NoPrompt, TestContext.Current.CancellationToken);
