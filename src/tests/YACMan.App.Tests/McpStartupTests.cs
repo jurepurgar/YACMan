@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Reflection;
 using System.Windows.Forms;
 using Xunit;
@@ -121,6 +122,40 @@ public sealed class McpStartupTests
                 foreach (Form dialog in new Form[] { visibleFile, visibleGroup, visibleEntry })
                 {
                     Assert.Contains("MCP access", Tabs(dialog));
+                    TableLayoutPanel outer = Assert.IsType<TableLayoutPanel>(Assert.Single(dialog.Controls.Cast<Control>()));
+                    TabControl tabs = Assert.IsType<TabControl>(outer.GetControlFromPosition(0, 1));
+                    tabs.SelectedTab = tabs.TabPages.Cast<TabPage>().Single(tab => tab.Text == "MCP access");
+                    McpAccessSettingsEditor editor = Assert.IsType<McpAccessSettingsEditor>(Assert.Single(tabs.SelectedTab.Controls.Cast<Control>()));
+                    TableLayoutPanel fields = Assert.IsType<TableLayoutPanel>(Assert.Single(editor.Controls.Cast<Control>()));
+                    Label guidance = Assert.IsType<Label>(fields.GetControlFromPosition(1, 5));
+                    Control tools = Assert.IsType<CheckedListBox>(fields.GetControlFromPosition(1, 4));
+                    dialog.Show();
+                    Application.DoEvents();
+                    int previousWidth = 0;
+                    foreach (int width in new[] { 1050, 620, 770, 1050 })
+                    {
+                        dialog.ClientSize = new Size(width, 650);
+                        dialog.PerformLayout();
+                        tabs.PerformLayout();
+                        tabs.SelectedTab.PerformLayout();
+                        editor.PerformLayout();
+                        fields.PerformLayout();
+                        int columnWidth = fields.GetColumnWidths()[1];
+                        if (width == 620)
+                        {
+                            Assert.True(columnWidth < previousWidth);
+                        }
+                        if (width == 1050)
+                        {
+                            Assert.True(columnWidth > 420);
+                        }
+                        Assert.Equal(columnWidth - guidance.Margin.Horizontal, guidance.Width);
+                        Assert.True(guidance.Right <= fields.ClientSize.Width);
+                        Assert.True(guidance.Height >= guidance.GetPreferredSize(new Size(guidance.Width, 0)).Height);
+                        Assert.True(tools.Bottom <= guidance.Top);
+                        previousWidth = columnWidth;
+                    }
+                    dialog.Hide();
                 }
                 Assert.Same(policy, hiddenFile.ResultOverrides.GetSection<McpAccessSettings>());
                 Assert.Same(policy, hiddenGroup.ResultOverrides.GetSection<McpAccessSettings>());

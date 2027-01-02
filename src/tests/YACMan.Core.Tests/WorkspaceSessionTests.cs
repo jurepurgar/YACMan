@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Xunit;
+using YACMan.Core.ConnectionSettings.Mcp;
 using YACMan.Core.ConnectionSettings.Rdp;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -17,6 +18,22 @@ public sealed class WorkspaceSessionTests : IDisposable
     public void Dispose() => Directory.Delete(directory, recursive: true);
     private string PathFor(string name) => Path.Combine(directory, name);
     private SecretStore NewStore() => new([protector]);
+
+    [Fact]
+    public void GlobalMcpToolsSurviveUnrelatedSettingsUpdatesAndReload()
+    {
+        string path = PathFor("global-tools.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        Assert.Equal(McpToolIds.ReadOnly, session.McpAllowedTools);
+        string[] allowed = [McpToolIds.ReadConnectionTree, McpToolIds.ReadFile, McpToolIds.RunCommand];
+        session.UpdateMcpSettings(false, 0, allowedTools: allowed);
+        session.UpdateServerSortOrder(ServerSortOrder.Status);
+        session.UpdateMcpSettings(true, 5099);
+        session.SaveApplication();
+        Assert.Equal(allowed, session.McpAllowedTools);
+        Assert.Equal(allowed, storage.LoadApplication(path).Settings.McpAllowedTools);
+    }
 
     [Fact]
     public void ConnectionFileRoundTripsAndRestores()

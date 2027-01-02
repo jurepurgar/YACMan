@@ -34,7 +34,7 @@ public sealed class McpFileUploadRoutingTests
             ConnectionEntry entry = new(serverId, "Server", type, "example.test");
             ConnectionDocument file = new(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [entry])],
                 new([new McpAccessSettings(true, [McpToolIds.CopyFileToServer])]));
-            McpWorkspaceState state = new(new([file]), secrets);
+            McpWorkspaceState state = new(new([file]), secrets, McpToolIds.All);
             McpApproval approval = new(_ => Task.FromResult(McpApprovalMode.ApproveChanges));
             await using FakeTargets targets = new();
             McpPowerShellRunner powerShell = new(targets, approval);

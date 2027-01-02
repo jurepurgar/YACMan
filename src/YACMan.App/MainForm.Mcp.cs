@@ -47,7 +47,7 @@ public partial class MainForm
     private Task<McpWorkspaceState> CaptureMcpWorkspaceAsync(CancellationToken cancellationToken) =>
         InvokeAsync(() => workspace is null || secrets is null || shutdownInProgress
             ? throw new InvalidOperationException("The workspace is unavailable.")
-            : new McpWorkspaceState(workspace.Workspace, secrets), cancellationToken);
+            : new McpWorkspaceState(workspace.Workspace, secrets, workspace.McpAllowedTools), cancellationToken);
 
     private SshHostKeyDecision EvaluateMcpSshHostKey(Guid fileId, SshHostKey key) =>
         Invoke(() => workspace is null || shutdownInProgress

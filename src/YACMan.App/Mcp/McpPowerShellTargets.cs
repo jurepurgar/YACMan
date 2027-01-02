@@ -7,7 +7,17 @@ using YACMan.PowerShell;
 
 namespace YACMan.App.Mcp;
 
-internal sealed record McpWorkspaceState(ConnectionWorkspace Workspace, SecretStore Secrets);
+internal sealed record McpWorkspaceState(ConnectionWorkspace Workspace, SecretStore Secrets, IReadOnlyList<string> AllowedTools)
+{
+    public McpToolTarget GetAllowedServer(Guid fileId, Guid serverId, string toolId)
+    {
+        if (!AllowedTools.Contains(toolId, StringComparer.Ordinal))
+        {
+            throw new UnauthorizedAccessException($"The MCP tool '{toolId}' is disabled globally.");
+        }
+        return McpToolAccess.GetAllowedServer(Workspace, fileId, serverId, toolId);
+    }
+}
 
 internal sealed class McpPowerShellTargets(Func<CancellationToken, Task<McpWorkspaceState>> captureState,
     Func<SecretPrompt, CancellationToken, ValueTask<SecretValue?>> prompt, PowerShellCommandService commands) : IMcpPowerShellTargets
@@ -54,7 +64,7 @@ internal sealed class McpPowerShellTargets(Func<CancellationToken, Task<McpWorks
     private static (McpServerTarget Target, PowerShellRemotingPlan Plan) Authorize(McpWorkspaceState state,
         Guid fileId, Guid serverId, string toolId)
     {
-        McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, toolId);
+        McpToolTarget allowed = state.GetAllowedServer(fileId, serverId, toolId);
         PowerShellRemotingPlan plan = PowerShellRemotingPlan.Create(state.Workspace, fileId, serverId);
         return (new(allowed.Server.Name, plan.Host, plan.Settings.Port, plan.Settings.UseHttps, plan.Settings.ConfigurationName), plan);
     }

@@ -96,7 +96,7 @@ internal sealed class McpSshTargets(Func<CancellationToken, Task<McpWorkspaceSta
     private static (McpSshTarget Target, SshConnectionPlan Plan) Authorize(McpWorkspaceState state,
         Guid fileId, Guid serverId, string toolId)
     {
-        McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, toolId);
+        McpToolTarget allowed = state.GetAllowedServer(fileId, serverId, toolId);
         SshConnectionPlan plan = SshConnectionPlan.Create(state.Workspace, fileId, serverId);
         return (new(allowed.Server.Name, plan.Host, plan.Connection.Port), plan);
     }

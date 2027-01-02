@@ -101,6 +101,7 @@ internal sealed class OptionsDialog : Form
             tabs.TabPages.Add(DialogLayout.Page("MCP", mcpOptions));
         }
         DialogLayout.Initialize(this, tabs, null, Confirm_Click);
+        ClientSize = new Size(770, ClientSize.Height);
     }
 
     public ServerSortOrder ServerSortOrder { get; private set; }

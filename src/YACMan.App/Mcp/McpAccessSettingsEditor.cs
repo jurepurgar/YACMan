@@ -8,14 +8,15 @@ internal sealed class McpAccessSettingsEditor : UserControl
     private static readonly string[] AvailableActionToolIds = [.. McpToolIds.Actions];
     private readonly SettingsEditingContext context;
     private readonly CheckBox inherit = new() { Text = "Inherit from parent", AutoSize = true };
-    private readonly CheckBox visible = new() { Text = "MCP visible", AutoSize = true };
+    private readonly CheckBox visible = new() { Text = "Make servers available to MCP clients", AutoSize = true };
     private readonly CheckedListBox allowedTools = new() { CheckOnClick = true, Dock = DockStyle.Fill, Height = 190 };
     private readonly Label source = new() { AutoSize = true };
     private readonly LinkLabel sourceLink = new() { Text = "Edit source", AutoSize = true, Visible = false };
-    private readonly Label noTools = new()
+    private readonly Label toolInfo = new()
     {
         AutoSize = true,
-        Text = "No remote action tools are available yet. Connection-tree discovery is global and is not configured here."
+        Text = "Globally disabled tools cannot be changed here. A checked tool becomes available if enabled globally, subject to visibility and approval. " +
+            "Connection-tree discovery is always enabled. Hover over a tool for its description."
     };
     private readonly ResolvedSetting<McpAccessSettings> inherited;
     private readonly McpAccessSettings? original;
@@ -32,12 +33,21 @@ internal sealed class McpAccessSettingsEditor : UserControl
         McpAccessSettings effective = original ?? inherited.Value;
         foreach (string toolId in AvailableActionToolIds.Concat(effective.AllowedToolIds).Distinct(StringComparer.Ordinal))
         {
-            int index = allowedTools.Items.Add(toolId);
+            bool globallyEnabled = context.Service?.McpAllowedTools.Contains(toolId, StringComparer.Ordinal) == true;
+            int index = allowedTools.Items.Add(new ToolItem(toolId, globallyEnabled));
             if (effective.AllowedToolIds.Contains(toolId, StringComparer.Ordinal))
             {
                 allowedTools.SetItemChecked(index, true);
             }
         }
+        allowedTools.ItemCheck += (_, e) =>
+        {
+            if (allowedTools.Items[e.Index] is ToolItem { GloballyEnabled: false })
+            {
+                e.NewValue = e.CurrentValue;
+            }
+        };
+        McpToolTips.Attach(allowedTools, item => ((ToolItem)item).Id);
 
         sourceLink.LinkClicked += (_, _) => context.OpenSource(inherited.Source);
         TableLayoutPanel fields = DialogLayout.Fields();
@@ -46,7 +56,7 @@ internal sealed class McpAccessSettingsEditor : UserControl
         DialogLayout.AddRow(fields, "", sourceLink);
         DialogLayout.AddRow(fields, "", visible);
         DialogLayout.AddRow(fields, "Allowed tools:", allowedTools);
-        DialogLayout.AddRow(fields, "", noTools);
+        DialogLayout.AddRow(fields, "", toolInfo);
         Controls.Add(fields);
         Dock = DockStyle.Fill;
         UpdateControls();
@@ -56,7 +66,7 @@ internal sealed class McpAccessSettingsEditor : UserControl
     {
         McpAccessSettings? value = inherit.Checked
             ? null
-            : new(visible.Checked, [.. allowedTools.CheckedItems.Cast<string>()]);
+            : new(visible.Checked, [.. allowedTools.CheckedItems.Cast<ToolItem>().Select(item => item.Id)]);
         McpAccessSettings? current = overrides.GetSection<McpAccessSettings>();
         if (Same(value, current))
         {
@@ -85,7 +95,6 @@ internal sealed class McpAccessSettingsEditor : UserControl
             _ => "Edit source"
         };
         sourceLink.Visible = isInherited && inherited.Source.Kind is not SettingsSourceKind.ProtocolDefault && context.Service is not null;
-        noTools.Visible = AvailableActionToolIds.Length == 0;
     }
 
     private static string Describe(SettingsSource source) => source.Kind switch
@@ -96,6 +105,11 @@ internal sealed class McpAccessSettingsEditor : UserControl
         SettingsSourceKind.Node => "the parent group",
         _ => throw new ArgumentOutOfRangeException(nameof(source))
     };
+
+    private sealed record ToolItem(string Id, bool GloballyEnabled)
+    {
+        public override string ToString() => GloballyEnabled ? Id : $"{Id} (disabled globally)";
+    }
 
     private static bool Same(McpAccessSettings? left, McpAccessSettings? right) => left is null
         ? right is null

@@ -96,7 +96,7 @@ public sealed class McpCommandTests
         ConnectionEntry server = new(serverId, "Server", ConnectionType.Ssh, "localhost");
         ConnectionDocument file = new(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [server])],
             new([new McpAccessSettings(true, [McpToolIds.ReadFile])]));
-        McpWorkspaceState state = new(new([file]), secrets);
+        McpWorkspaceState state = new(new([file]), secrets, McpToolIds.All);
         McpApproval approval = new(_ => Task.FromResult(McpApprovalMode.NoApproval));
         McpCommandTools tools = new(_ => Task.FromResult(state), null!, null!, approval);
         McpException error = await Assert.ThrowsAsync<McpException>(() => tools.RunCommandAsync(null!, fileId, serverId, "echo no", TestContext.Current.CancellationToken));
@@ -116,7 +116,7 @@ public sealed class McpCommandTests
             new([new McpAccessSettings(true, [McpToolIds.RunCommand])]));
         ConnectionDocument otherFile = new(otherFileId, "Other file", [new ConnectionGroup(Guid.NewGuid(), "Group", [entry])],
             new([new McpAccessSettings(true, [McpToolIds.RunCommand])]));
-        McpWorkspaceState state = new(new([file, otherFile]), secrets);
+        McpWorkspaceState state = new(new([file, otherFile]), secrets, McpToolIds.All);
         McpApprovalMode mode = McpApprovalMode.ApproveChanges;
         McpApproval approval = new(_ => Task.FromResult(mode));
         FakeTargets targets = new();

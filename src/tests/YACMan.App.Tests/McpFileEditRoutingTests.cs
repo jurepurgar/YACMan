@@ -30,7 +30,7 @@ public sealed class McpFileEditRoutingTests
             ConnectionEntry entry = new(serverId, "Server", type, "example.test");
             ConnectionDocument file = new(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [entry])],
                 new([new McpAccessSettings(true, [McpToolIds.EditFile])]));
-            McpWorkspaceState state = new(new([file]), secrets);
+            McpWorkspaceState state = new(new([file]), secrets, McpToolIds.All);
             McpApproval approval = new(_ => Task.FromResult(McpApprovalMode.ApproveChanges));
             await using FakeTargets targets = new();
             McpPowerShellRunner powerShell = new(targets, approval);
@@ -107,7 +107,7 @@ public sealed class McpFileEditRoutingTests
             ConnectionEntry entry = new(serverId, "Server", type, "example.test");
             ConnectionDocument file = new(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [entry])],
                 new([new McpAccessSettings(true, [McpToolIds.ReadFile])]));
-            McpWorkspaceState state = new(new([file]), secrets);
+            McpWorkspaceState state = new(new([file]), secrets, McpToolIds.ReadOnly);
             McpApproval approval = new(_ => Task.FromResult(McpApprovalMode.NoApproval));
             await using FakeTargets targets = new();
             McpPowerShellRunner powerShell = new(targets, approval);

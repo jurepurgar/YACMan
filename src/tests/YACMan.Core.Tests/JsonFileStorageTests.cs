@@ -89,6 +89,32 @@ public sealed class JsonFileStorageTests : IDisposable
     }
 
     [Fact]
+    public void McpAllowedToolsRoundTripAndLegacySettingsDefaultToReadOnly()
+    {
+        string path = PathFor("mcp-tools.json");
+        string[] allowed = [McpToolIds.ReadFile, McpToolIds.RunCommand];
+        storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], [], mcpAllowedTools: allowed), new([])));
+        Assert.Equal([McpToolIds.ReadConnectionTree, .. allowed], storage.LoadApplication(path).Settings.McpAllowedTools);
+
+        JsonNode node = JsonNode.Parse(File.ReadAllText(path))!;
+        node["settings"]!.AsObject().Remove("mcpAllowedTools");
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Equal(McpToolIds.ReadOnly, storage.LoadApplication(path).Settings.McpAllowedTools);
+        Assert.DoesNotContain(McpToolIds.CopyFileFromServer, storage.LoadApplication(path).Settings.McpAllowedTools);
+
+        node["settings"]!["mcpAllowedTools"] = JsonSerializer.SerializeToNode(allowed);
+        File.WriteAllText(path, node.ToJsonString());
+        Assert.Equal([McpToolIds.ReadConnectionTree, .. allowed], storage.LoadApplication(path).Settings.McpAllowedTools);
+        node["settings"]!["mcpAllowedTools"] = new JsonArray();
+        File.WriteAllText(path, node.ToJsonString());
+        ApplicationData empty = storage.LoadApplication(path);
+        Assert.Equal([McpToolIds.ReadConnectionTree], empty.Settings.McpAllowedTools);
+        storage.SaveApplication(path, empty);
+        Assert.Equal([McpToolIds.ReadConnectionTree], storage.LoadApplication(path).Settings.McpAllowedTools);
+        Assert.Throws<ArgumentException>(() => new GlobalData(SettingsOverrides.Empty, [], [], mcpAllowedTools: ["duplicate", "duplicate"]));
+    }
+
+    [Fact]
     public void McpSettingsDefaultToDisabledAndRequirePortWhenEnabled()
     {
         string path = PathFor("mcp-settings.json");
@@ -369,6 +395,7 @@ public sealed class JsonFileStorageTests : IDisposable
         storage.SaveApplication(input, loaded);
         JsonNode expected = JsonNode.Parse(original)!;
         expected["version"] = 2;
+        expected["settings"]!["mcpAllowedTools"] = JsonSerializer.SerializeToNode(McpToolIds.ReadOnly);
         Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(File.ReadAllText(input))));
         Assert.Equal(loaded.Session.OpenFiles, storage.LoadApplication(input).Session.OpenFiles);
     }

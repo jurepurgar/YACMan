@@ -44,6 +44,10 @@ The client must use an `http://127.0.0.1` redirect address with a port of 1024 o
 
 ## MCP tool approval
 
+In **Settings > Options > MCP**, global tool permissions initially enable only read-only tools. Tools that edit or copy files or run commands are disabled until you explicitly enable each one and accept its warning. Copying from a server can replace a local file, so it is not enabled by default. Review every agent-generated command before allowing it to run; select an approval mode that requires command approval to do so. Tool selections are saved on OK and discarded on Cancel.
+
+An action tool must be enabled globally and allowed by the server's effective file, group or server MCP access settings. Those settings inherit or override the whole section; an override can change a parent's choices but cannot bypass a global restriction. A globally disabled tool's local selection is locked and retained; if checked, it takes effect again when the tool is re-enabled globally, subject to visibility and approval. Connection-tree discovery is always enabled, although it remains subject to the selected approval mode and MCP visibility settings. Hover over a tool in the settings lists to see what it does.
+
 In **Settings > Options > MCP**, choose a global tool approval mode. **Approve every call** is the default. **Approve changes** skips YACMan approval only for tools marked read-only. **Approve commands and scripts** currently requires approval only for `run_command`, not file editing, copying or other tools. **No approval** does not request YACMan approval for tool calls. The MCP client may request its own approval. Changes to this selection are saved on OK and discarded on Cancel.
 
 Read-only tools can disclose sensitive information. File editing and copying can change existing local or remote files without a prompt in less restrictive modes. File, group and server visibility and tool allowlists remain in effect regardless of the approval mode. AI-guided approval and custom scripts are not yet available.

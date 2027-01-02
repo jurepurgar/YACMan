@@ -60,7 +60,7 @@ internal sealed class McpCommandTools(Func<CancellationToken, Task<McpWorkspaceS
         try
         {
             McpWorkspaceState state = await captureState(cancellationToken);
-            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, McpToolIds.RunCommand);
+            McpToolTarget allowed = state.GetAllowedServer(fileId, serverId, McpToolIds.RunCommand);
             string formattedCommand = FormatCommandForApproval(command);
             if (allowed.Server.ConnectionType == ConnectionType.Rdp)
             {

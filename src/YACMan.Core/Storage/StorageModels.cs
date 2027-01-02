@@ -1,3 +1,4 @@
+using YACMan.Core.ConnectionSettings.Mcp;
 using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
@@ -25,7 +26,7 @@ public sealed class GlobalData
         IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null, ServerSortOrder serverSortOrder = ServerSortOrder.Name,
         int? connectedIconColorArgb = null, int? disconnectedIconColorArgb = null, bool useModernVisualStyles = false,
         bool showSessionTabs = false, bool mcpEnabled = false, int mcpPort = 0,
-        McpApprovalMode mcpApprovalMode = McpApprovalMode.ApproveEveryCall)
+        McpApprovalMode mcpApprovalMode = McpApprovalMode.ApproveEveryCall, IEnumerable<string>? mcpAllowedTools = null)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -55,6 +56,17 @@ public sealed class GlobalData
         McpEnabled = mcpEnabled;
         McpPort = mcpPort;
         McpApprovalMode = mcpApprovalMode;
+        string[] tools = (mcpAllowedTools ?? McpToolIds.ReadOnly).ToArray();
+        if (tools.Any(string.IsNullOrWhiteSpace) || tools.Any(id => !string.Equals(id, id.Trim(), StringComparison.Ordinal)) ||
+            tools.Distinct(StringComparer.Ordinal).Count() != tools.Length)
+        {
+            throw new ArgumentException("Global MCP tool IDs must be nonempty, trimmed and unique.", nameof(mcpAllowedTools));
+        }
+        if (!tools.Contains(McpToolIds.ReadConnectionTree, StringComparer.Ordinal))
+        {
+            tools = [McpToolIds.ReadConnectionTree, .. tools];
+        }
+        McpAllowedTools = Array.AsReadOnly(tools);
     }
 
     public SettingsOverrides Defaults { get; }
@@ -69,6 +81,7 @@ public sealed class GlobalData
     public bool McpEnabled { get; }
     public int McpPort { get; }
     public McpApprovalMode McpApprovalMode { get; }
+    public IReadOnlyList<string> McpAllowedTools { get; }
 }
 
 public sealed record ApplicationData(GlobalData Settings, SessionData Session);

@@ -4,6 +4,7 @@ namespace YACMan.Core.ConnectionSettings.Mcp;
 
 public static class McpToolIds
 {
+    public const string ReadConnectionTree = "read_connection_tree";
     public const string ListEventLogs = "list_event_logs";
     public const string ReadEventLog = "read_event_log";
     public const string ListFiles = "list_files";
@@ -13,7 +14,9 @@ public static class McpToolIds
     public const string CopyFileToServer = "copy_file_to_server";
     public const string RunCommand = "run_command";
 
-    public static IReadOnlyList<string> Actions { get; } = [ListEventLogs, ReadEventLog, ListFiles, ReadFile, EditFile, CopyFileFromServer, CopyFileToServer, RunCommand];
+    public static IReadOnlyList<string> Actions { get; } = Array.AsReadOnly(new[] { ListEventLogs, ReadEventLog, ListFiles, ReadFile, EditFile, CopyFileFromServer, CopyFileToServer, RunCommand });
+    public static IReadOnlyList<string> ReadOnly { get; } = Array.AsReadOnly(new[] { ReadConnectionTree, ListEventLogs, ReadEventLog, ListFiles, ReadFile });
+    public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] { ReadConnectionTree, ListEventLogs, ReadEventLog, ListFiles, ReadFile, EditFile, CopyFileFromServer, CopyFileToServer, RunCommand });
 }
 
 public sealed record McpToolTarget(Guid GroupId, ConnectionEntry Server);

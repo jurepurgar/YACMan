@@ -9,6 +9,28 @@ namespace YACMan.App.Tests;
 
 public sealed class McpSshTargetsTests
 {
+    [Fact]
+    public async Task GlobalRevocationBlocksExecutionAfterTargetApproval()
+    {
+        using SecretStore secrets = new([]);
+        Guid fileId = Guid.NewGuid(), serverId = Guid.NewGuid();
+        ConnectionEntry server = new(serverId, "Server", ConnectionType.Ssh, "localhost");
+        ConnectionDocument file = new(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [server])],
+            new([new McpAccessSettings(true, [McpToolIds.RunCommand])]));
+        McpWorkspaceState state = new(new([file]), secrets, McpToolIds.All);
+        await using SshCommandService commands = new();
+        McpSshTargets targets = new(_ => Task.FromResult(state), (_, _) => throw new InvalidOperationException("Unexpected credential prompt."),
+            (_, _) => throw new InvalidOperationException("Unexpected host-key verification."),
+            (_, _, _) => throw new InvalidOperationException("Unexpected host-key approval."), commands);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        McpSshTarget target = await targets.GetTargetAsync(fileId, serverId, McpToolIds.RunCommand, token);
+        state = state with { AllowedTools = McpToolIds.ReadOnly };
+        UnauthorizedAccessException error = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => targets.ExecuteCommandAsync(fileId, serverId, target, "echo no", token));
+        Assert.Contains("disabled globally", error.Message);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => targets.GetTargetAsync(fileId, serverId, McpToolIds.RunCommand, token));
+    }
+
     [Theory]
     [InlineData(false, McpToolIds.ReadFile)]
     [InlineData(true, McpToolIds.ReadFile)]
@@ -30,7 +52,7 @@ public sealed class McpSshTargetsTests
         ConnectionEntry server = new(serverId, "Server", ConnectionType.Ssh, "localhost", new(credentials: new(null, reference)));
         ConnectionDocument file = new(fileId, "File", [new ConnectionGroup(Guid.NewGuid(), "Group", [server])],
             new([new McpAccessSettings(true, [toolId])]));
-        McpWorkspaceState state = new(new([file]), secrets);
+        McpWorkspaceState state = new(new([file]), secrets, McpToolIds.All);
         int prompts = 0;
         await using SshCommandService commands = new();
         McpSshTargets targets = new(_ => Task.FromResult(state), (prompt, token) =>

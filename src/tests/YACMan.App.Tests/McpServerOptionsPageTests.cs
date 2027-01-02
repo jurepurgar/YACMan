@@ -1,5 +1,7 @@
+using System.Drawing;
 using System.Windows.Forms;
 using Xunit;
+using YACMan.App;
 using YACMan.App.Mcp;
 using YACMan.App.Mcp.Tools;
 using YACMan.Core.ConnectionSettings.Mcp;
@@ -27,7 +29,13 @@ public sealed class McpServerOptionsPageTests
                 McpServerService server = new(new McpConnectionTreeTool(_ => Task.FromResult(new McpConnectionTree([])), approval),
                     new McpEventLogTools(powerShell), new McpFileTools(files), new McpCommandTools(null!, null!, null!, approval),
                     (_, _) => Task.FromResult(false), isAvailable: true);
-                using McpServerOptionsPage page = new(workspace, server);
+                using OptionsDialog dialog = new(workspace.ServerSortOrder, workspace.ConnectedIconColorArgb, workspace.DisconnectedIconColorArgb,
+                    workspace.UseModernVisualStyles, workspace.ShowSessionTabs, workspace, server);
+                Assert.Equal(770, dialog.ClientSize.Width);
+                TableLayoutPanel outer = Assert.IsType<TableLayoutPanel>(Assert.Single(dialog.Controls.Cast<Control>()));
+                TabControl tabs = Assert.Single(outer.Controls.OfType<TabControl>());
+                tabs.SelectedTab = tabs.TabPages.Cast<TabPage>().Single(tab => tab.Text == "MCP");
+                McpServerOptionsPage page = Assert.IsType<McpServerOptionsPage>(Assert.Single(tabs.SelectedTab.Controls.Cast<Control>()));
                 TableLayoutPanel fields = Assert.IsType<TableLayoutPanel>(Assert.Single(page.Controls.Cast<Control>()));
                 ComboBox selector = Assert.IsType<ComboBox>(fields.GetControlFromPosition(1, 7));
                 Label description = Assert.IsType<Label>(fields.GetControlFromPosition(1, 8));
@@ -41,6 +49,42 @@ public sealed class McpServerOptionsPageTests
                 selector.SelectedIndex = 3;
                 Assert.Contains("Do not ask for approval", description.Text);
                 Assert.Equal(McpApprovalMode.ApproveEveryCall, workspace.McpApprovalMode);
+
+                Label clientDescription = Assert.IsType<Label>(fields.GetControlFromPosition(1, 5));
+                CheckedListBox tools = Assert.Single(fields.Controls.OfType<CheckedListBox>());
+                Label toolsDescription = Assert.IsType<Label>(fields.GetControlFromPosition(1, fields.GetRow(tools) - 1));
+                Label[] descriptions = [clientDescription, description, toolsDescription];
+                dialog.Show();
+                Application.DoEvents();
+                int previousWidth = 0;
+                foreach (int width in new[] { 1050, 620, 770, 1050 })
+                {
+                    dialog.ClientSize = new Size(width, 650);
+                    dialog.PerformLayout();
+                    tabs.PerformLayout();
+                    tabs.SelectedTab.PerformLayout();
+                    page.PerformLayout();
+                    fields.PerformLayout();
+                    int currentWidth = fields.GetColumnWidths()[1];
+                    if (previousWidth != 0 && width == 620)
+                    {
+                        Assert.True(currentWidth < previousWidth);
+                    }
+                    if (width == 1050)
+                    {
+                        Assert.True(currentWidth > 520);
+                    }
+                    foreach (Label label in descriptions)
+                    {
+                        Assert.Equal(0, label.MaximumSize.Width);
+                        Assert.Equal(currentWidth - label.Margin.Horizontal, label.Width);
+                        Assert.True(label.Right <= fields.ClientSize.Width);
+                        Assert.True(label.Height >= label.GetPreferredSize(new Size(label.Width, 0)).Height);
+                        Control next = fields.GetControlFromPosition(1, fields.GetRow(label) + 1)!;
+                        Assert.True(label.Bottom <= next.Top);
+                    }
+                    previousWidth = currentWidth;
+                }
                 completion.SetResult();
             }
             catch (Exception ex)

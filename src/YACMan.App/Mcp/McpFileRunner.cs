@@ -29,7 +29,7 @@ internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceSta
         try
         {
             McpWorkspaceState state = await captureState(cancellationToken);
-            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, toolId);
+            McpToolTarget allowed = state.GetAllowedServer(fileId, serverId, toolId);
             if (allowed.Server.ConnectionType == ConnectionType.Rdp)
             {
                 Dictionary<string, object?> scriptParameters = parameters
@@ -59,7 +59,7 @@ internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceSta
         try
         {
             McpWorkspaceState state = await captureState(cancellationToken);
-            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, McpToolIds.EditFile);
+            McpToolTarget allowed = state.GetAllowedServer(fileId, serverId, McpToolIds.EditFile);
             if (allowed.Server.ConnectionType == ConnectionType.Rdp)
             {
                 return await powerShell.EditTextAsync(context, fileId, serverId, path, oldText, newText, cancellationToken);
@@ -92,7 +92,7 @@ internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceSta
         {
             string destination = McpFileCopy.ValidateDestination(destinationPath);
             McpWorkspaceState state = await captureState(cancellationToken);
-            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, McpToolIds.CopyFileFromServer);
+            McpToolTarget allowed = state.GetAllowedServer(fileId, serverId, McpToolIds.CopyFileFromServer);
             if (allowed.Server.ConnectionType == ConnectionType.Rdp)
             {
                 return await powerShell.CopyFromServerAsync(context, fileId, serverId, path, destination, cancellationToken);
@@ -126,7 +126,7 @@ internal sealed class McpFileRunner(Func<CancellationToken, Task<McpWorkspaceSta
         {
             string source = McpFileCopy.ValidateSource(sourcePath);
             McpWorkspaceState state = await captureState(cancellationToken);
-            McpToolTarget allowed = McpToolAccess.GetAllowedServer(state.Workspace, fileId, serverId, McpToolIds.CopyFileToServer);
+            McpToolTarget allowed = state.GetAllowedServer(fileId, serverId, McpToolIds.CopyFileToServer);
             if (allowed.Server.ConnectionType == ConnectionType.Rdp)
             {
                 return await powerShell.CopyToServerAsync(context, fileId, serverId, source, destinationPath, cancellationToken);
