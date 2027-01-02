@@ -817,7 +817,7 @@ public partial class MainForm
             return;
         }
 
-        using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer.IsAvailable, parentGroupId: selection.GroupId);
+        using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer?.IsAvailable == true, parentGroupId: selection.GroupId);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -837,7 +837,7 @@ public partial class MainForm
             return;
         }
 
-        using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId, mcpServer.IsAvailable);
+        using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId, mcpServer?.IsAvailable == true);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -859,7 +859,7 @@ public partial class MainForm
 
         if (selection.GroupId is not { } groupId)
         {
-            using FileEditDialog dialog = new(profileEditing, file.Document, mcpServer.IsAvailable);
+            using FileEditDialog dialog = new(profileEditing, file.Document, mcpServer?.IsAvailable == true);
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -871,7 +871,7 @@ public partial class MainForm
         ConnectionGroup group = file.Document.FindGroup(groupId);
         if (selection.EntryId is not { } entryId)
         {
-            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer.IsAvailable, group, file.Document.GetParentGroupId(groupId));
+            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer?.IsAvailable == true, group, file.Document.GetParentGroupId(groupId));
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return;
@@ -881,7 +881,7 @@ public partial class MainForm
             return;
         }
         ConnectionEntry entry = group.Entries.First(item => item.Id == entryId);
-        using ConnectionEditDialog editor = new(profileEditing, file.Document.Id, groupId, mcpServer.IsAvailable, entry);
+        using ConnectionEditDialog editor = new(profileEditing, file.Document.Id, groupId, mcpServer?.IsAvailable == true, entry);
         if (editor.ShowDialog(this) != DialogResult.OK)
         {
             return;

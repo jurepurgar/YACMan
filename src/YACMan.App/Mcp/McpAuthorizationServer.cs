@@ -150,6 +150,12 @@ internal sealed class McpAuthorizationServer(string issuer,
                 return Page(context, "Request not found", "The request expired or was already completed. Start the connection again.",
                     StatusCodes.Status400BadRequest);
             }
+            if (authorization.Expires <= time.GetUtcNow())
+            {
+                pending.TryRemove(id, out _);
+                return Page(context, "Request not found", "The request expired or was already completed. Start the connection again.",
+                    StatusCodes.Status400BadRequest);
+            }
             if (!authorization.Decision.IsCompleted)
             {
                 return WaitingPage(context, id, authorization.Request.VerificationCode);

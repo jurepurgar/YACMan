@@ -31,7 +31,7 @@ public partial class MainForm : Form
     private ProfileEditingService? profileEditing;
     private readonly SessionManager sessionManager;
     private readonly UpdateService updateService;
-    private readonly McpServerService mcpServer;
+    private readonly McpServerService? mcpServer;
     private readonly PowerShellCommandService powerShellCommands = new();
     private readonly SshCommandService sshCommands = new();
     private TreeIcons? treeIcons;
@@ -53,15 +53,18 @@ public partial class MainForm : Form
         InitializeComponent();
         Icon = ApplicationIcon;
         sessionManager = new(sessionPanel);
-        McpApproval approval = new(CaptureMcpApprovalModeAsync);
-        McpPowerShellTargets mcpTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, powerShellCommands);
-        McpPowerShellRunner powerShellRunner = new(mcpTargets, approval);
-        McpSshTargets sshTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, EvaluateMcpSshHostKey,
-            ApproveMcpSshHostKeyAsync, sshCommands);
-        McpFileRunner fileRunner = new(CaptureMcpWorkspaceAsync, powerShellRunner, sshTargets, approval);
-        McpCommandTools commandTools = new(CaptureMcpWorkspaceAsync, mcpTargets, sshTargets, approval);
-        mcpServer = new(new McpConnectionTreeTool(CaptureMcpTreeAsync, approval), new McpEventLogTools(powerShellRunner), new McpFileTools(fileRunner),
-            commandTools, ApproveMcpClientAsync, startup.McpAvailable);
+        if (workspace is not null)
+        {
+            McpApproval approval = new(CaptureMcpApprovalModeAsync);
+            McpPowerShellTargets mcpTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, powerShellCommands);
+            McpPowerShellRunner powerShellRunner = new(mcpTargets, approval);
+            McpSshTargets sshTargets = new(CaptureMcpWorkspaceAsync, PromptForSecretAsync, EvaluateMcpSshHostKey,
+                ApproveMcpSshHostKeyAsync, sshCommands);
+            McpFileRunner fileRunner = new(CaptureMcpWorkspaceAsync, powerShellRunner, sshTargets, approval);
+            McpCommandTools commandTools = new(CaptureMcpWorkspaceAsync, mcpTargets, sshTargets, approval);
+            mcpServer = new(new McpConnectionTreeTool(CaptureMcpTreeAsync, approval), new McpEventLogTools(powerShellRunner), new McpFileTools(fileRunner),
+                commandTools, ApproveMcpClientAsync, startup.McpAvailable);
+        }
         sessionManager.ConnectionChanged += SessionManager_ConnectionChanged;
         sessionManager.Message += SessionManager_Message;
         InitializeSessionTabs();
@@ -135,7 +138,7 @@ public partial class MainForm : Form
 
         using OptionsDialog dialog = new(workspace.ServerSortOrder, workspace.ConnectedIconColorArgb,
             workspace.DisconnectedIconColorArgb, workspace.UseModernVisualStyles, workspace.ShowSessionTabs,
-            workspace, mcpServer);
+            workspace, mcpServer!);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -246,7 +249,7 @@ public partial class MainForm : Form
 
         if (source.Kind == SettingsSourceKind.File)
         {
-            using FileEditDialog dialog = new(profileEditing, file.Document, mcpServer.IsAvailable);
+            using FileEditDialog dialog = new(profileEditing, file.Document, mcpServer?.IsAvailable == true);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditFile(profileEditing.CurrentDocument(file.Document.Id), dialog.ItemName, dialog.ResultOverrides), dialog.NewSecrets));
@@ -262,7 +265,7 @@ public partial class MainForm : Form
         if (FindGroup(file.Document.Groups, nodeId) is { } group)
         {
             Guid? parentGroupId = FindParentGroupId(file.Document, nodeId);
-            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer.IsAvailable, group, parentGroupId);
+            using GroupEditDialog dialog = new(profileEditing, file.Document.Id, mcpServer?.IsAvailable == true, group, parentGroupId);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditGroup(profileEditing.CurrentDocument(file.Document.Id), nodeId, dialog.ItemName, dialog.ResultOverrides, dialog.Color), dialog.NewSecrets));
@@ -280,7 +283,7 @@ public partial class MainForm : Form
                 {
                     return;
                 }
-                using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId, mcpServer.IsAvailable, entry);
+                using ConnectionEditDialog dialog = new(profileEditing, file.Document.Id, groupId, mcpServer?.IsAvailable == true, entry);
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
                     RunFileAction(() => workspace.UpdateDocument(ConnectionDocumentEditor.EditEntry(profileEditing.CurrentDocument(file.Document.Id), groupId, nodeId,
@@ -467,7 +470,7 @@ public partial class MainForm : Form
             return;
         }
         RefreshTree();
-        if (mcpServer.IsAvailable && workspace.McpEnabled)
+        if (mcpServer is { IsAvailable: true } && workspace.McpEnabled)
         {
             try
             {
@@ -597,7 +600,7 @@ public partial class MainForm : Form
             {
                 await Task.Yield();
                 // Stop accepting MCP requests first; cancelling commands lets the running requests finish.
-                Task stoppingMcp = mcpServer.StopAsync();
+                Task stoppingMcp = mcpServer?.StopAsync() ?? Task.CompletedTask;
                 await Task.WhenAll(powerShellCommands.ResetAsync(), sshCommands.ResetAsync());
                 await stoppingMcp;
                 await ShutdownPowerShellAsync();
@@ -1022,8 +1025,10 @@ public partial class MainForm : Form
         return await InvokeAsync(() =>
         {
             token.ThrowIfCancellationRequested();
-            using SecretPromptDialog dialog = new(prompt);
-            return dialog.ShowDialog(this) == DialogResult.OK ? dialog.TakePassword() : null;
+            using SecretPromptDialog dialog = new(prompt, token);
+            DialogResult result = dialog.ShowDialog(this);
+            token.ThrowIfCancellationRequested();
+            return result == DialogResult.OK ? dialog.TakePassword() : null;
         }, token);
     }
 

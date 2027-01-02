@@ -164,6 +164,26 @@ public sealed class McpOAuthTests
         Assert.DoesNotContain("code=", redirect.Query);
     }
 
+    [Fact]
+    public async Task ExpiredApprovalCannotIssueCodeWhenBrowserPollsLate()
+    {
+        AdjustableTime time = new();
+        await using McpServerService server = await StartAsync(approve: true, time);
+        using HttpClient client = McpOAuthTestClient.CreateClient();
+
+        using HttpResponseMessage first = await client.GetAsync(McpOAuthTestClient.AuthorizeUrl(server), TestToken);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        string refresh = first.Headers.GetValues("Refresh").Single();
+        Uri status = new(new Uri(server.Endpoint), refresh[(refresh.IndexOf("url=", StringComparison.Ordinal) + 4)..]);
+        time.Offset = TimeSpan.FromMinutes(6);
+
+        using HttpResponseMessage expired = await client.GetAsync(status, TestToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, expired.StatusCode);
+        Assert.Null(expired.Headers.Location);
+        Assert.Contains("expired", await expired.Content.ReadAsStringAsync(TestToken), StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData("other", McpOAuthTestClient.RedirectUri)]
     [InlineData("yacman", "http://localhost:50123/callback")]

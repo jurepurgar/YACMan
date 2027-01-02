@@ -7,6 +7,7 @@ using YACMan.App.Credentials;
 using YACMan.App.Mcp;
 using YACMan.App.Mcp.Tools;
 using YACMan.Core.ConnectionSettings.Mcp;
+using YACMan.Core.ConnectionSettings.Ssh;
 using YACMan.Core.ConnectionTree;
 using YACMan.Core.Secrets;
 using YACMan.Core.Storage;
@@ -30,6 +31,61 @@ public sealed class McpStartupTests
         Assert.False(options.McpAvailable);
         Assert.Equal(["--enable-mcp.yacman", "first.yacman"], options.Files);
         Assert.False(StartupOptions.Parse([]).McpAvailable);
+    }
+
+    [Fact]
+    public async Task DesignerConstructorDoesNotCreateRuntimeMcpService()
+    {
+        TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread thread = new(() =>
+        {
+            try
+            {
+                using MainForm form = new();
+                FieldInfo service = typeof(MainForm).GetField("mcpServer", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                Assert.Null(service.GetValue(form));
+                completion.SetResult();
+            }
+            catch (Exception ex)
+            {
+                completion.SetException(ex);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await completion.Task;
+    }
+
+    [Fact]
+    public async Task CredentialAndHostKeyPromptsCloseWhenCancellationIsRequested()
+    {
+        TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread thread = new(() =>
+        {
+            try
+            {
+                ProtectedSecret secret = new(new(Guid.NewGuid()), SecretKind.UsernamePassword, "Test", username: "user");
+                using CancellationTokenSource secretCancellation = new();
+                using SecretPromptDialog secretDialog = new(new(secret, SecretPromptReason.NotSaved), secretCancellation.Token);
+                secretDialog.Shown += (_, _) => secretCancellation.Cancel();
+                Assert.Equal(DialogResult.Cancel, secretDialog.ShowDialog());
+
+                SshHostKey key = new("host", 22, "ssh-ed25519", [1, 2, 3]);
+                SshHostKeyDecision decision = new(SshHostKeyStatus.Unknown, null, null);
+                using CancellationTokenSource hostKeyCancellation = new();
+                using SshHostKeyDialog hostKeyDialog = new(key, decision, hostKeyCancellation.Token);
+                hostKeyDialog.Shown += (_, _) => hostKeyCancellation.Cancel();
+                Assert.Equal(DialogResult.Cancel, hostKeyDialog.ShowDialog());
+                completion.SetResult();
+            }
+            catch (Exception ex)
+            {
+                completion.SetException(ex);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await completion.Task;
     }
 
     [Fact]

@@ -31,6 +31,71 @@ public sealed class McpGlobalToolsTests
     }
 
     [Fact]
+    public async Task InheritedMcpAccessValuesAreDisplayedWithoutDiscardingLocalDraft()
+    {
+        TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread thread = new(() =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"YACManMcpInheritance-{Guid.NewGuid():N}");
+            string statePath = Path.Combine(root, "state.json");
+            string filePath = Path.Combine(root, "connections.yacman");
+            try
+            {
+                Directory.CreateDirectory(root);
+                using SecretStore secrets = new([]);
+                JsonFileStorage storage = new();
+                WorkspaceSession workspace = WorkspaceSession.Load(statePath, storage, secrets);
+                workspace.UpdateMcpSettings(false, 0, allowedTools: [.. McpToolIds.ReadOnly, McpToolIds.RunCommand]);
+                Guid fileId = Guid.NewGuid(), groupId = Guid.NewGuid();
+                McpAccessSettings inherited = new(true, [McpToolIds.RunCommand]);
+                McpAccessSettings local = new(false, []);
+                ConnectionEntry entry = new(Guid.NewGuid(), "Server", ConnectionType.Ssh, "localhost", new([local]));
+                ConnectionGroup group = new(groupId, "Group", [entry], new([inherited]));
+                ConnectionDocument document = new(fileId, "File", [group]);
+                storage.SaveConnection(filePath, new(document, []));
+                workspace.Open(filePath);
+                ProfileEditingService service = new(workspace, secrets, _ => { });
+                SettingsEditingContext context = new(workspace.Workspace, fileId, SettingsEditingLevel.Connection, groupId, service);
+                using McpAccessSettingsEditor editor = new(context, entry.Overrides);
+                TableLayoutPanel fields = Assert.IsType<TableLayoutPanel>(Assert.Single(editor.Controls.Cast<Control>()));
+                CheckBox inherit = Assert.IsType<CheckBox>(fields.GetControlFromPosition(1, 0));
+                CheckBox visibility = Assert.IsType<CheckBox>(fields.GetControlFromPosition(1, 3));
+                CheckedListBox tools = Assert.IsType<CheckedListBox>(fields.GetControlFromPosition(1, 4));
+                int runCommand = tools.Items.Cast<object>().ToList().FindIndex(item => item.ToString() == McpToolIds.RunCommand);
+                inherit.Checked = true;
+
+                Assert.True(visibility.Checked);
+                Assert.True(tools.GetItemChecked(runCommand));
+                inherit.Checked = false;
+                Assert.False(visibility.Checked);
+                Assert.False(tools.GetItemChecked(runCommand));
+                inherit.Checked = true;
+                Assert.True(visibility.Checked);
+                Assert.True(tools.GetItemChecked(runCommand));
+                inherit.Checked = false;
+                Assert.False(visibility.Checked);
+                Assert.False(tools.GetItemChecked(runCommand));
+                inherit.Checked = true;
+                Assert.Null(editor.Apply(entry.Overrides).GetSection<McpAccessSettings>());
+                completion.SetResult();
+            }
+            catch (Exception ex)
+            {
+                completion.SetException(ex);
+            }
+            finally
+            {
+                File.Delete(filePath);
+                File.Delete(statePath);
+                Directory.Delete(root);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await completion.Task;
+    }
+
+    [Fact]
     public async Task OptionsRequireConfirmationAndSaveOnlyOnApply()
     {
         TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -61,16 +61,21 @@ public partial class MainForm
             {
                 throw new InvalidOperationException("The workspace is unavailable.");
             }
+            token.ThrowIfCancellationRequested();
             SshHostKeyDecision decision = workspace.EvaluateHostKey(fileId, rejected.Presented);
+            token.ThrowIfCancellationRequested();
             if (decision.Status == SshHostKeyStatus.Match)
             {
                 return true;
             }
-            using SshHostKeyDialog dialog = new(rejected.Presented, decision);
-            if (dialog.ShowDialog(this) != DialogResult.OK || dialog.SelectedScope is not { } scope)
+            using SshHostKeyDialog dialog = new(rejected.Presented, decision, token);
+            DialogResult result = dialog.ShowDialog(this);
+            token.ThrowIfCancellationRequested();
+            if (result != DialogResult.OK || dialog.SelectedScope is not { } scope)
             {
                 return false;
             }
+            token.ThrowIfCancellationRequested();
             workspace.SaveHostKey(fileId, rejected.Presented, scope);
             return true;
         }, token);

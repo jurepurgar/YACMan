@@ -4,8 +4,12 @@ namespace YACMan.App.Connections;
 
 internal sealed class SshHostKeyDialog : Form
 {
-    public SshHostKeyDialog(SshHostKey presented, SshHostKeyDecision decision)
+    private readonly System.Windows.Forms.Timer cancellationTimer = new() { Interval = 500 };
+    private readonly CancellationToken cancellationToken;
+
+    public SshHostKeyDialog(SshHostKey presented, SshHostKeyDecision decision, CancellationToken cancellationToken = default)
     {
+        this.cancellationToken = cancellationToken;
         bool changed = decision.Status == SshHostKeyStatus.Changed;
         Text = changed ? "SSH host key changed" : "Trust SSH host key";
         StartPosition = FormStartPosition.CenterParent;
@@ -48,6 +52,8 @@ internal sealed class SshHostKeyDialog : Form
         layout.Controls.Add(buttons);
         Controls.Add(layout);
         CancelButton = cancel;
+        cancellationTimer.Tick += CancellationTimer_Tick;
+        cancellationTimer.Start();
     }
 
     public SshHostKeyScope? SelectedScope { get; private set; }
@@ -56,6 +62,25 @@ internal sealed class SshHostKeyDialog : Form
     {
         SelectedScope = scope;
         DialogResult = DialogResult.OK;
+    }
+
+    private void CancellationTimer_Tick(object? sender, EventArgs e)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            cancellationTimer.Stop();
+            DialogResult = DialogResult.Cancel;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            cancellationTimer.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     private static string ScopeName(SshHostKeyScope scope) => scope switch

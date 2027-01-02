@@ -20,29 +20,33 @@ internal sealed class McpAccessSettingsEditor : UserControl
     };
     private readonly ResolvedSetting<McpAccessSettings> inherited;
     private readonly McpAccessSettings? original;
+    private McpAccessSettings draft;
+    private bool updating;
 
     public McpAccessSettingsEditor(SettingsEditingContext context, SettingsOverrides local)
     {
         this.context = context;
         original = local.GetSection<McpAccessSettings>();
         inherited = context.InheritedSection(McpAccessSettings.Default);
+        draft = original ?? inherited.Value;
         inherit.Checked = original is null;
-        inherit.CheckedChanged += (_, _) => UpdateControls();
-        visible.Checked = (original ?? inherited.Value).McpVisible;
+        inherit.CheckedChanged += (_, _) =>
+        {
+            if (inherit.Checked)
+            {
+                draft = ReadValues();
+            }
+            UpdateControls();
+        };
 
-        McpAccessSettings effective = original ?? inherited.Value;
-        foreach (string toolId in AvailableActionToolIds.Concat(effective.AllowedToolIds).Distinct(StringComparer.Ordinal))
+        foreach (string toolId in AvailableActionToolIds.Concat(inherited.Value.AllowedToolIds).Concat(draft.AllowedToolIds).Distinct(StringComparer.Ordinal))
         {
             bool globallyEnabled = context.Service?.McpAllowedTools.Contains(toolId, StringComparer.Ordinal) == true;
-            int index = allowedTools.Items.Add(new ToolItem(toolId, globallyEnabled));
-            if (effective.AllowedToolIds.Contains(toolId, StringComparer.Ordinal))
-            {
-                allowedTools.SetItemChecked(index, true);
-            }
+            allowedTools.Items.Add(new ToolItem(toolId, globallyEnabled));
         }
         allowedTools.ItemCheck += (_, e) =>
         {
-            if (allowedTools.Items[e.Index] is ToolItem { GloballyEnabled: false })
+            if (!updating && allowedTools.Items[e.Index] is ToolItem { GloballyEnabled: false })
             {
                 e.NewValue = e.CurrentValue;
             }
@@ -81,9 +85,27 @@ internal sealed class McpAccessSettingsEditor : UserControl
         return new(sections, overrides.Credentials);
     }
 
+    private McpAccessSettings ReadValues() => new(visible.Checked,
+        [.. allowedTools.CheckedItems.Cast<ToolItem>().Select(item => item.Id)]);
+
     private void UpdateControls()
     {
         bool isInherited = inherit.Checked;
+        McpAccessSettings values = isInherited ? inherited.Value : draft;
+        updating = true;
+        try
+        {
+            visible.Checked = values.McpVisible;
+            for (int index = 0; index < allowedTools.Items.Count; index++)
+            {
+                ToolItem item = (ToolItem)allowedTools.Items[index];
+                allowedTools.SetItemChecked(index, values.AllowedToolIds.Contains(item.Id, StringComparer.Ordinal));
+            }
+        }
+        finally
+        {
+            updating = false;
+        }
         visible.Enabled = !isInherited;
         allowedTools.Enabled = !isInherited && AvailableActionToolIds.Length > 0;
         source.Text = isInherited ? $"Inherited from {Describe(inherited.Source)}" : "Source: this item";
