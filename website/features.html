@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore YACMan's remote server management, credentials, Windows LAPS and RDCMan import features.">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>Features — YACMan</title>
+  <link rel="icon" href="assets/YACMan.ico" sizes="any">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header wrap">
+    <a class="brand" href="index.html" aria-label="YACMan home"><img src="assets/YACMan.ico" alt="" width="40" height="40"><span>YACMan</span></a>
+    <nav aria-label="Main navigation">
+      <a href="index.html">Home</a>
+      <a href="features.html" aria-current="page">Features</a>
+      <a href="about.html">About</a>
+      <a href="download.html">Download</a>
+      <a href="changelog.html">Changelog</a>
+      <a href="https://github.com/jurepurgar/YACMan" target="_blank" rel="noopener noreferrer">GitHub<span class="visually-hidden"> (opens in a new tab)</span></a>
+    </nav>
+  </header>
+  <main id="main" class="wrap page features-page">
+    <h1>YACMan features</h1>
+    <p class="lead">Organize connections, manage credentials and work with remote servers from one Windows workspace.</p>
+    <div class="feature-links" aria-label="Feature sections">
+      <a href="#multiple-protocol-server-management">Multiple protocol server management</a>
+      <a href="#multiple-sessions">Multiple sessions</a>
+      <a href="#quick-connect">Quick Connect</a>
+      <a href="#credential-management">Credential management</a>
+      <a href="#windows-laps">Windows LAPS</a>
+      <a href="#rdcman-import">RDCMan import</a>
+    </div>
+
+    <section class="feature-section" aria-labelledby="multiple-protocol-server-management">
+      <h2 id="multiple-protocol-server-management"><a href="#multiple-protocol-server-management">Multiple protocol server management</a></h2>
+      <p>Bring your remote connections together in a tree-based workspace. Open Windows remote desktops with RDP, connect to SSH servers in an integrated terminal, and run commands through PowerShell remoting.</p>
+      <ul>
+        <li><strong>One connection tree:</strong> Organize servers in files and groups, switch between connected sessions, and share settings through inheritance. Optional session tabs offer another way to switch.</li>
+        <li><strong>Group operations:</strong> Connect or disconnect servers in a group, reconnect connected RDP sessions, or log off connected RDP sessions.</li>
+      </ul>
+      <p>PowerShell remoting sessions are line-oriented, not full terminal sessions. RDP features depend on the Windows client, server and policy.</p>
+      <div class="screenshot-grid">
+        <figure>
+          <a href="assets/main_win.png" aria-label="View the Windows RDP screenshot full size"><img src="assets/main_win.png" alt="YACMan workspace showing a Windows remote desktop" loading="lazy"></a>
+          <figcaption>Windows / RDP</figcaption>
+        </figure>
+        <figure>
+          <a href="assets/main_lx.png" aria-label="View the Linux SSH screenshot full size"><img src="assets/main_lx.png" alt="YACMan workspace showing a Linux connection" loading="lazy"></a>
+          <figcaption>Linux / SSH</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="feature-section" aria-labelledby="multiple-sessions">
+      <h2 id="multiple-sessions"><a href="#multiple-sessions">Multiple sessions</a></h2>
+      <p>Keep an RDP desktop connected while opening independent PowerShell remoting sessions under the same server, or open multiple independent SSH terminals under an SSH server. Switch between them from the connection tree or optional session tabs without closing the other sessions.</p>
+      <p>Right-click a server and choose <strong>New PowerShell session...</strong> or <strong>New SSH session...</strong>. Each session uses the server's configured settings and credentials, and disconnecting one does not close the others.</p>
+      <figure class="feature-screenshot">
+        <a href="assets/multiple-sessions.png" aria-label="View the multiple sessions screenshot full size"><img src="assets/multiple-sessions.png" alt="YACMan showing multiple PowerShell and SSH sessions in the connection tree and session tabs" loading="lazy"></a>
+        <figcaption>Independent PowerShell and SSH sessions</figcaption>
+      </figure>
+    </section>
+
+    <section class="feature-section" aria-labelledby="quick-connect">
+      <h2 id="quick-connect"><a href="#quick-connect">Quick Connect</a></h2>
+      <p>For a one-off check or troubleshooting session, right-click a group without subgroups and choose <strong>Quick Connect</strong>. Select RDP, SSH or PowerShell and enter the computer name; YACMan uses the group's inherited settings and credentials.</p>
+      <p>The connection is temporary: it is not saved and disappears when disconnected, so there is no extra server entry to clean up.</p>
+      <figure class="feature-screenshot">
+        <a href="assets/quick-connect.png" aria-label="View the Quick Connect screenshot full size"><img src="assets/quick-connect.png" alt="Quick Connect dialog for choosing a protocol and entering a computer name" loading="lazy"></a>
+        <figcaption>Quick Connect</figcaption>
+      </figure>
+    </section>
+
+    <section class="feature-section" aria-labelledby="credential-management">
+      <h2 id="credential-management"><a href="#credential-management">Credential management</a></h2>
+      <p>Reuse credential profiles across servers or configure credentials directly. Settings can be inherited from global defaults, a connection file or a group, and overridden where needed. Connect as another user without changing the saved credentials.</p>
+      <ul>
+        <li><strong>Save with Windows protection:</strong> Use Windows DPAPI to protect saved secrets for the current Windows user.</li>
+        <li><strong>Save with a certificate:</strong> Protect selected secrets with a certificate; the matching certificate and accessible private key are needed to use them on another machine.</li>
+        <li><strong>Ask when needed:</strong> Leave a secret unsaved and enter it when prompted. It is cached only for the current application session.</li>
+        <li><strong>SSH authentication:</strong> Use a password or private-key file. YACMan asks you to verify unfamiliar or changed host keys.</li>
+      </ul>
+      <p>Connection details and usernames are not encrypted as a whole; protect your connection files and Windows account. SSH private keys remain in their files.</p>
+    </section>
+
+    <section class="feature-section" aria-labelledby="windows-laps">
+      <h2 id="windows-laps"><a href="#windows-laps">Windows LAPS</a></h2>
+      <p>Use Windows LAPS credentials to retrieve a server's local administrator password when connecting. The connection file can contain the lookup configuration without storing the rotating password itself.</p>
+      <p>YACMan does not save or cache the retrieved LAPS password, reducing the need to keep copies of local administrator passwords in connection files. Access still depends on the lookup account's permissions and a working Windows LAPS environment.</p>
+      <p>To enable LAPS, edit a group or server, select <strong>LAPS</strong> under <strong>Credentials</strong>, and choose a lookup account. Servers can inherit the group's settings or override them. The computer running YACMan must be domain joined and have the Windows LAPS PowerShell module; the lookup account needs permission to retrieve and, if necessary, decrypt the password.</p>
+    </section>
+
+    <section class="feature-section" aria-labelledby="rdcman-import">
+      <h2 id="rdcman-import"><a href="#rdcman-import">RDCMan import</a></h2>
+      <p>Bring your existing RDCMan connections into YACMan. Preview a one-way import of groups, servers and supported settings into a new connection file; the original RDCMan file is not changed.</p>
+      <p>Passwords are never imported. Unsupported settings are reported for review, and referenced credential profiles must be configured before use.</p>
+    </section>
+    <p>For setup and details, see the <a href="https://github.com/jurepurgar/YACMan/blob/main/docs/user-guide.md" target="_blank" rel="noopener noreferrer">user guide on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
+  </main>
+</body>
+</html>

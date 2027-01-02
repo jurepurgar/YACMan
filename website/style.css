@@ -50,6 +50,14 @@ figcaption { display: flex; justify-content: space-between; gap: 15px; padding: 
 .about-page { line-height: 1.7; }
 .about-page h2 { margin: 36px 0 16px; }
 .about-page li { margin-bottom: 8px; }
+.features-page { line-height: 1.7; }
+.feature-links { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 24px 0 8px; color: var(--teal); font-weight: 600; }
+.feature-section { padding: 32px 0; border-top: 1px solid var(--line); }
+.feature-section h2 { scroll-margin-top: 20px; }
+.feature-section h2 a { text-decoration: none; }
+.feature-section h2 a:hover { color: var(--teal); text-decoration: underline; }
+.feature-section li { margin-bottom: 8px; }
+.feature-screenshot { max-width: 883px; }
 .changelog-intro { margin: 0 0 15px; color: var(--muted); line-height: 1.6; }
 .changelog > div + div, .download-options { margin-top: 32px; }
 .release-entry { padding: 26px 0; border-top: 1px solid var(--line); }

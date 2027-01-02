@@ -15,6 +15,7 @@
     <a class="brand" href="index.html" aria-label="YACMan home"><img src="assets/YACMan.ico" alt="" width="40" height="40"><span>YACMan</span></a>
     <nav aria-label="Main navigation">
       <a href="index.html">Home</a>
+      <a href="features.html">Features</a>
       <a href="about.html" aria-current="page">About</a>
       <a href="download.html">Download</a>
       <a href="changelog.html">Changelog</a>
@@ -41,7 +42,7 @@
       <p><strong>RDP:</strong> YACMan hosts the Remote Desktop client built into Windows. Available features depend on the Windows client, server and policy.</p>
       <p><strong>SSH:</strong> Use password or private-key-file authentication. YACMan asks you to verify unfamiliar or changed host keys; check the fingerprint before accepting it.</p>
       <p><strong>PowerShell:</strong> Connect to configured Windows remoting endpoints. Interactive sessions are not full terminal sessions; native interactive console apps and PSReadLine are not yet supported.</p>
-      <p><strong>Credentials:</strong> Saved passwords, SSH key passphrases and gateway tokens are protected using Windows DPAPI for the current Windows user. They may need to be entered again on another account or computer. Secrets entered when needed are cached only for the application session. SSH private keys remain in their files, and LAPS passwords are retrieved as needed and not saved or cached by YACMan. Connection details and usernames are not encrypted as a whole, so protect your connection files and Windows account as well.</p>
+      <p><strong>Credentials:</strong> Saved passwords, SSH key passphrases and gateway tokens can be protected using Windows DPAPI for the current Windows user or a certificate. DPAPI-protected secrets may need to be entered again on another account or computer; certificate-protected secrets require the matching certificate and private key. Secrets entered when needed are cached only for the application session. SSH private keys remain in their files, and LAPS passwords are retrieved as needed and not saved or cached by YACMan. Connection details and usernames are not encrypted as a whole, so protect your connection files and Windows account as well.</p>
     </section>
     <section aria-labelledby="start-title">
       <h2 id="start-title">Get started</h2>
