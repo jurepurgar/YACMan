@@ -60,6 +60,9 @@ public sealed class WorkspaceSession
     public int McpPort => global.McpPort;
     public McpApprovalMode McpApprovalMode => global.McpApprovalMode;
     public IReadOnlyList<string> McpAllowedTools => global.McpAllowedTools;
+    public bool SuppressWhatsNew => global.SuppressWhatsNew;
+    public string? LastWhatsNewVersion => global.LastWhatsNewVersion;
+    public bool HadApplicationStateAtStartup { get; private set; }
     public Func<SessionData>? CaptureSession { get; set; }
 
     public bool IsDirty(Guid fileId)
@@ -212,7 +215,7 @@ public sealed class WorkspaceSession
             return new(globalPath, storage, secrets, new ApplicationData(new(SettingsOverrides.Empty, [], []), new([])));
         }
 
-        WorkspaceSession session = new(globalPath, storage, secrets, restored.Application);
+        WorkspaceSession session = new(globalPath, storage, secrets, restored.Application) { HadApplicationStateAtStartup = true };
         RegisterSecrets(secrets, restored.Secrets);
         session.files.AddRange(restored.Files);
         session.failures.AddRange(restored.Failures);
@@ -437,7 +440,7 @@ public sealed class WorkspaceSession
             .Select(secret => rotated.GetValueOrDefault(secret.Reference, secret)), .. additions];
         GlobalData updated = new(defaults, global.Profiles, next, global.HostKeys, global.ServerSortOrder,
             global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb, global.UseModernVisualStyles, global.ShowSessionTabs,
-            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools);
+            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools, global.SuppressWhatsNew, global.LastWhatsNewVersion);
         secrets.AddRange(additions);
         try
         {
@@ -464,12 +467,13 @@ public sealed class WorkspaceSession
     }
 
     public void UpdateOptions(ServerSortOrder sortOrder, int? connectedIconColorArgb, int? disconnectedIconColorArgb,
-        bool useModernVisualStyles, bool? showSessionTabs = null)
+        bool useModernVisualStyles, bool? showSessionTabs = null, bool? suppressWhatsNew = null)
     {
         GlobalData updated = new(global.Defaults, global.Profiles,
             secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, sortOrder,
             connectedIconColorArgb, disconnectedIconColorArgb, useModernVisualStyles, showSessionTabs ?? global.ShowSessionTabs,
-            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools);
+            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools,
+            suppressWhatsNew ?? global.SuppressWhatsNew, global.LastWhatsNewVersion);
         SaveApplication(updated);
         global = updated;
     }
@@ -566,7 +570,7 @@ public sealed class WorkspaceSession
 
         GlobalData updated = new(global.Defaults, profiles, next, global.HostKeys, global.ServerSortOrder,
             global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb, global.UseModernVisualStyles, global.ShowSessionTabs,
-            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools);
+            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools, global.SuppressWhatsNew, global.LastWhatsNewVersion);
         SaveApplication(updated);
         if (newSecret is not null)
         {
@@ -586,7 +590,18 @@ public sealed class WorkspaceSession
         GlobalData updated = new(global.Defaults, global.Profiles,
             secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, global.ServerSortOrder,
             global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb, global.UseModernVisualStyles, global.ShowSessionTabs,
-            enabled, port, approvalMode ?? global.McpApprovalMode, allowedTools ?? global.McpAllowedTools);
+            enabled, port, approvalMode ?? global.McpApprovalMode, allowedTools ?? global.McpAllowedTools,
+            global.SuppressWhatsNew, global.LastWhatsNewVersion);
+        SaveApplication(updated);
+        global = updated;
+    }
+
+    public void UpdateWhatsNew(bool suppressWhatsNew, string version)
+    {
+        GlobalData updated = new(global.Defaults, global.Profiles,
+            secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, global.ServerSortOrder,
+            global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb, global.UseModernVisualStyles, global.ShowSessionTabs,
+            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools, suppressWhatsNew, version);
         SaveApplication(updated);
         global = updated;
     }
@@ -594,7 +609,7 @@ public sealed class WorkspaceSession
     public void SaveApplication() => SaveApplication(new GlobalData(global.Defaults, global.Profiles,
         secrets.Snapshot().Where(secret => secret.Reference.FileId is null), global.HostKeys, global.ServerSortOrder,
         global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb, global.UseModernVisualStyles, global.ShowSessionTabs,
-        global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools));
+        global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools, global.SuppressWhatsNew, global.LastWhatsNewVersion));
 
     public SshHostKeyDecision EvaluateHostKey(Guid fileId, SshHostKey presented) =>
         SshHostKeyPolicy.Evaluate(presented, Find(fileId).HostKeys, global.HostKeys);
@@ -651,7 +666,7 @@ public sealed class WorkspaceSession
         GlobalData updated = new(global.Defaults, global.Profiles,
             secrets.Snapshot().Where(secret => secret.Reference.FileId is null), globalKeys, global.ServerSortOrder,
             global.ConnectedIconColorArgb, global.DisconnectedIconColorArgb, global.UseModernVisualStyles, global.ShowSessionTabs,
-            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools);
+            global.McpEnabled, global.McpPort, global.McpApprovalMode, global.McpAllowedTools, global.SuppressWhatsNew, global.LastWhatsNewVersion);
         SaveApplication(updated);
         global = updated;
     }

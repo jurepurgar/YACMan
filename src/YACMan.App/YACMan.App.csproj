@@ -32,7 +32,11 @@
     <EmbeddedResource Update="MainForm.Sessions.resx" ManifestResourceName="YACMan.App.MainForm.Sessions" />
     <EmbeddedResource Update="MainForm.SessionTabs.resx" ManifestResourceName="YACMan.App.MainForm.SessionTabs" />
     <EmbeddedResource Include="YACMan.ico" />
+    <EmbeddedResource Include="..\..\.github\release-notes\v$(Version).md" LogicalName="YACMan.App.ReleaseNotes.md" />
   </ItemGroup>
+  <Target Name="ValidateReleaseNotes" BeforeTargets="PrepareResources">
+    <Error Condition="!Exists('..\..\.github\release-notes\v$(Version).md')" Text="Release notes for version $(Version) are missing." />
+  </Target>
   <ItemGroup>
     <ProjectReference Include="..\YACMan.Core\YACMan.Core.csproj" />
     <ProjectReference Include="..\YACMan.Laps\YACMan.Laps.csproj" />

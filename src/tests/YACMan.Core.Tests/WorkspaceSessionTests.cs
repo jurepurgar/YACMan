@@ -20,6 +20,58 @@ public sealed class WorkspaceSessionTests : IDisposable
     private SecretStore NewStore() => new([protector]);
 
     [Fact]
+    public void WhatsNewSettingsSurviveUnrelatedUpdatesAndReload()
+    {
+        string path = PathFor("whats-new.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        Assert.False(session.HadApplicationStateAtStartup);
+        Assert.Null(session.LastWhatsNewVersion);
+        Assert.False(session.SuppressWhatsNew);
+        session.UpdateWhatsNew(true, "1.4.0");
+        session.UpdateServerSortOrder(ServerSortOrder.Status);
+        session.UpdateMcpSettings(true, 5099);
+        session.UpdateGlobalSettings(SettingsOverrides.Empty);
+        session.SaveApplication();
+
+        using SecretStore restoredSecrets = NewStore();
+        WorkspaceSession restored = WorkspaceSession.Load(path, storage, restoredSecrets);
+        Assert.True(restored.HadApplicationStateAtStartup);
+        Assert.True(restored.SuppressWhatsNew);
+        Assert.Equal("1.4.0", restored.LastWhatsNewVersion);
+        restored.UpdateOptions(restored.ServerSortOrder, null, null, false, suppressWhatsNew: false);
+        Assert.False(storage.LoadApplication(path).Settings.SuppressWhatsNew);
+        Assert.Equal("1.4.0", storage.LoadApplication(path).Settings.LastWhatsNewVersion);
+    }
+
+    [Fact]
+    public void ExistingStateWithoutWhatsNewVersionIsRecognized()
+    {
+        string path = PathFor("legacy.json");
+        storage.SaveApplication(path, new(new(SettingsOverrides.Empty, [], []), new([])));
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        Assert.True(session.HadApplicationStateAtStartup);
+        Assert.Null(session.LastWhatsNewVersion);
+        Assert.False(session.SuppressWhatsNew);
+    }
+
+    [Fact]
+    public void WhatsNewSaveFailureDoesNotAcknowledgeVersionOrChangePreference()
+    {
+        string path = PathFor("failed-whats-new.json");
+        using SecretStore secrets = NewStore();
+        WorkspaceSession session = WorkspaceSession.Load(path, storage, secrets);
+        session.UpdateWhatsNew(false, "1.3.0");
+        File.WriteAllText(path, "invalid data");
+
+        Assert.ThrowsAny<JsonException>(() => session.UpdateWhatsNew(true, "1.4.0"));
+        Assert.False(session.SuppressWhatsNew);
+        Assert.Equal("1.3.0", session.LastWhatsNewVersion);
+        Assert.Equal("invalid data", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void GlobalMcpToolsSurviveUnrelatedSettingsUpdatesAndReload()
     {
         string path = PathFor("global-tools.json");

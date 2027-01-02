@@ -9,6 +9,7 @@ internal sealed class OptionsDialog : Form
     private readonly ComboBox sortOrder = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox useModernVisualStyles = new() { AutoSize = true, Text = "Use modern visual styles (restart required)" };
     private readonly CheckBox showSessionTabs = new() { AutoSize = true, Text = "Show session tabs" };
+    private readonly CheckBox suppressWhatsNew = new() { AutoSize = true, Text = "Don't show What's New after updates" };
     private readonly McpServerOptionsPage? mcpOptions;
     private readonly PictureBox connectedRdpPreview = CreatePreview("Active RDP icon color preview");
     private readonly PictureBox connectedSshPreview = CreatePreview("Active SSH icon color preview");
@@ -67,6 +68,7 @@ internal sealed class OptionsDialog : Form
         this.disconnectedIconColorArgb = disconnectedIconColorArgb;
         this.useModernVisualStyles.Checked = useModernVisualStyles;
         this.showSessionTabs.Checked = showSessionTabs;
+        suppressWhatsNew.Checked = workspace.SuppressWhatsNew;
         if (mcpServer.IsAvailable)
         {
             mcpOptions = new(workspace, mcpServer);
@@ -80,6 +82,8 @@ internal sealed class OptionsDialog : Form
         };
         TableLayoutPanel treeFields = DialogLayout.Fields();
         DialogLayout.AddRow(treeFields, "Server sort order:", sortOrder);
+        TableLayoutPanel generalFields = DialogLayout.Fields();
+        DialogLayout.AddRow(generalFields, "Updates:", suppressWhatsNew);
         TableLayoutPanel appearanceFields = DialogLayout.Fields();
         DialogLayout.AddRow(appearanceFields, "Style:", this.useModernVisualStyles);
         DialogLayout.AddRow(appearanceFields, "Sessions:", this.showSessionTabs);
@@ -94,6 +98,7 @@ internal sealed class OptionsDialog : Form
         UpdateColorEditors();
         DpiChanged += (_, _) => UpdateColorEditors();
         TabControl tabs = new();
+        tabs.TabPages.Add(DialogLayout.Page("General", generalFields));
         tabs.TabPages.Add(DialogLayout.Page("Tree", treeFields));
         tabs.TabPages.Add(DialogLayout.Page("Appearance", appearanceFields));
         if (mcpOptions is not null)
@@ -109,6 +114,7 @@ internal sealed class OptionsDialog : Form
     public int? DisconnectedIconColorArgb => disconnectedIconColorArgb;
     public bool UseModernVisualStyles => useModernVisualStyles.Checked;
     public bool ShowSessionTabs => showSessionTabs.Checked;
+    public bool SuppressWhatsNew => suppressWhatsNew.Checked;
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {

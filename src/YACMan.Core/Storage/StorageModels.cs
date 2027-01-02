@@ -26,10 +26,15 @@ public sealed class GlobalData
         IEnumerable<ProtectedSecret> secrets, IEnumerable<SshHostKey>? hostKeys = null, ServerSortOrder serverSortOrder = ServerSortOrder.Name,
         int? connectedIconColorArgb = null, int? disconnectedIconColorArgb = null, bool useModernVisualStyles = false,
         bool showSessionTabs = false, bool mcpEnabled = false, int mcpPort = 0,
-        McpApprovalMode mcpApprovalMode = McpApprovalMode.ApproveEveryCall, IEnumerable<string>? mcpAllowedTools = null)
+        McpApprovalMode mcpApprovalMode = McpApprovalMode.ApproveEveryCall, IEnumerable<string>? mcpAllowedTools = null,
+        bool suppressWhatsNew = false, string? lastWhatsNewVersion = null)
     {
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(profiles);
+        if (lastWhatsNewVersion is not null && !Version.TryParse(lastWhatsNewVersion, out _))
+        {
+            throw new ArgumentException("The last What's New version must be a valid version.", nameof(lastWhatsNewVersion));
+        }
         if (!Enum.IsDefined(serverSortOrder))
         {
             throw new ArgumentOutOfRangeException(nameof(serverSortOrder));
@@ -56,6 +61,8 @@ public sealed class GlobalData
         McpEnabled = mcpEnabled;
         McpPort = mcpPort;
         McpApprovalMode = mcpApprovalMode;
+        SuppressWhatsNew = suppressWhatsNew;
+        LastWhatsNewVersion = lastWhatsNewVersion;
         string[] tools = (mcpAllowedTools ?? McpToolIds.ReadOnly).ToArray();
         if (tools.Any(string.IsNullOrWhiteSpace) || tools.Any(id => !string.Equals(id, id.Trim(), StringComparison.Ordinal)) ||
             tools.Distinct(StringComparer.Ordinal).Count() != tools.Length)
@@ -82,6 +89,8 @@ public sealed class GlobalData
     public int McpPort { get; }
     public McpApprovalMode McpApprovalMode { get; }
     public IReadOnlyList<string> McpAllowedTools { get; }
+    public bool SuppressWhatsNew { get; }
+    public string? LastWhatsNewVersion { get; }
 }
 
 public sealed record ApplicationData(GlobalData Settings, SessionData Session);

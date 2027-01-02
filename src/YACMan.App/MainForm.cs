@@ -91,9 +91,11 @@ public partial class MainForm : Form
         checkForUpdatesItem.Click += CheckForUpdates_Click;
         updateService = new(this, () => shutdownInProgress);
         updateService.CheckingChanged += checking => checkForUpdatesItem.Enabled = !checking;
+        ToolStripMenuItem whatsNewItem = new("What's &New...");
+        whatsNewItem.Click += WhatsNew_Click;
         ToolStripMenuItem aboutItem = new("&About YACMan...");
         aboutItem.Click += About_Click;
-        helpMenu.DropDownItems.AddRange([documentationItem, checkForUpdatesItem, aboutItem]);
+        helpMenu.DropDownItems.AddRange([documentationItem, checkForUpdatesItem, whatsNewItem, aboutItem]);
         menuStrip.Items.Add(helpMenu);
         Shown += MainForm_Shown;
     }
@@ -117,6 +119,27 @@ public partial class MainForm : Form
     private async void CheckForUpdates_Click(object? sender, EventArgs e)
     {
         await updateService.CheckForUpdatesAsync(manual: true);
+    }
+
+    private void WhatsNew_Click(object? sender, EventArgs e)
+    {
+        ShowWhatsNew();
+    }
+
+    private void ShowWhatsNew()
+    {
+        if (workspace is null)
+        {
+            return;
+        }
+        using WhatsNewDialog dialog = new(ReleaseNotes.Read(), workspace.SuppressWhatsNew);
+        dialog.ShowDialog(this);
+        string version = ReleaseNotes.CurrentVersion.ToString();
+        if (workspace.LastWhatsNewVersion is { } saved && Version.Parse(saved) > ReleaseNotes.CurrentVersion)
+        {
+            version = saved;
+        }
+        RunFileAction(() => workspace.UpdateWhatsNew(dialog.SuppressWhatsNew, version));
     }
 
     private void About_Click(object? sender, EventArgs e)
@@ -148,11 +171,12 @@ public partial class MainForm : Form
             dialog.ConnectedIconColorArgb != workspace.ConnectedIconColorArgb ||
             dialog.DisconnectedIconColorArgb != workspace.DisconnectedIconColorArgb ||
             dialog.UseModernVisualStyles != workspace.UseModernVisualStyles ||
-            dialog.ShowSessionTabs != workspace.ShowSessionTabs;
+            dialog.ShowSessionTabs != workspace.ShowSessionTabs || dialog.SuppressWhatsNew != workspace.SuppressWhatsNew;
         if (optionsChanged)
         {
             if (!RunFileAction(() => workspace.UpdateOptions(dialog.ServerSortOrder,
-                dialog.ConnectedIconColorArgb, dialog.DisconnectedIconColorArgb, dialog.UseModernVisualStyles, dialog.ShowSessionTabs)))
+                dialog.ConnectedIconColorArgb, dialog.DisconnectedIconColorArgb, dialog.UseModernVisualStyles, dialog.ShowSessionTabs,
+                dialog.SuppressWhatsNew)))
             {
                 return;
             }
@@ -498,6 +522,15 @@ public partial class MainForm : Form
         await OfferReconnectAsync();
         if (!IsDisposed && !Disposing && !shutdownInProgress)
         {
+            if (ReleaseNotes.ShouldShow(workspace.LastWhatsNewVersion, ReleaseNotes.CurrentVersion,
+                workspace.HadApplicationStateAtStartup, workspace.SuppressWhatsNew))
+            {
+                ShowWhatsNew();
+            }
+            else if (ReleaseNotes.IsNewVersion(workspace.LastWhatsNewVersion, ReleaseNotes.CurrentVersion))
+            {
+                RunFileAction(() => workspace.UpdateWhatsNew(workspace.SuppressWhatsNew, ReleaseNotes.CurrentVersion.ToString()));
+            }
             await updateService.CheckForUpdatesAsync(manual: false);
         }
     }
